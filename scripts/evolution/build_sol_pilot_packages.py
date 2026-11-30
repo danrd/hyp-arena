@@ -10,8 +10,9 @@ from scripts.argon import generation_tasks
 from scripts.docs.build_evaluator_kit import build_kit
 from scripts.evolution.generate_sol_pilot import ARMS
 
-JUDGE_README = """# Независимый слепой судья v4
+JUDGE_README = """# Независимый слепой судья v4.1
 
+Проводите каждый проход в отдельной новой сессии судьи.
 Используйте один файл пар на проход. Во втором проходе передайте
 `judge_pairs_reversed.json` под именем `judge_pairs.json`.
 Сохраните ответы как `forward.json` и `reversed.json`.
@@ -83,7 +84,7 @@ def build(directory, output):
     output.mkdir(parents=True, exist_ok=True)
     (directory / "judge_blind_key.json").write_text(dump(key), encoding="utf-8")
     manual = output / "hyp-arena-v4.2-evaluation-Sol-20.zip"
-    judge = output / "hyp-arena-judge-v4-Sol-190.zip"
+    judge = output / "hyp-arena-judge-v4.1-Sol-190.zip"
     build_kit(manual, cutoff)
     with ZipFile(manual, "a", ZIP_DEFLATED) as z:
         z.writestr("judge_hypotheses_blind.json", dump(blind))
@@ -93,7 +94,7 @@ def build(directory, output):
         z.writestr("judge_hypotheses_blind.json", dump(blind))
         z.writestr("judge_pairs.json", dump(pair_list()))
         z.writestr("judge_pairs_reversed.json", dump(pair_list(reverse=True)))
-        z.write(root / "docs/method/judge-instructions-v4.md", "judge-instructions-v4.md")
+        z.write(root / "docs/method/judge-instructions-v4.1.md", "judge-instructions-v4.1.md")
         z.write(root / "scripts/calibration/judge_components.py", "judge_components.py")
     print(manual)
     print(judge)

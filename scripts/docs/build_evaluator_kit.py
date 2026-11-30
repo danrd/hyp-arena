@@ -1,7 +1,7 @@
 """Build the standalone Method v4.2 evaluator code archive (.zip).
 
 Packages `hyparena/`, `configs/`, `manual.md`, `changelog-v4.2.md`, `changelog-v4.1.md`, `changelog-v4.0.md`,
-`judge-instructions-v4.md`, `dossier-instructions-draft.md`, `calculate.py`, `make_report.py`,
+`judge-instructions-v4.1.md`, `dossier-instructions-draft.md`, `calculate.py`, `make_report.py`,
 `example_cases.json`, `requirements.txt`, and Russian `README.md` into a self-contained zip archive
 for external/blinded hypothesis evaluation.
 
@@ -385,7 +385,7 @@ def _readme_md(cutoff: str) -> str:
     return f"""# Пакет автономной оценки по мануалу HypArena v4.2 · {cutoff}
 
 Пакет предназначен для независимой оценки гипотез на срез **`{cutoff}`** (или иной заданный `--as-of YYYY-MM-DD`) по **методу v4.2**.
-Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4 — в `judge-instructions-v4.md`, требования к общему досье — в `dossier-instructions-draft.md`.
+Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4.1 — в `judge-instructions-v4.1.md`, требования к общему досье — в `dossier-instructions-draft.md`.
 
 При наличии `judge_hypotheses_blind.json` оцените все карточки с сохранением их ID и даты среза. Подготовьте `cases.json` по образцу `example_cases.json`, рассчитайте `results.json` через `calculate.py` и соберите пятистраничный русскоязычный отчёт `report.html` через `make_report.py`. Отдельно сформируйте единый `dossier.json` по `dossier-instructions-draft.md`.
 
@@ -823,7 +823,7 @@ def build_kit(out_zip: Path, cutoff: str) -> dict:
         _writefile(ROOT / "docs" / "method" / "changelog-v4.2.md", "changelog-v4.2.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.1.md", "changelog-v4.1.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.0.md", "changelog-v4.0.md")
-        _writefile(ROOT / "docs" / "method" / "judge-instructions-v4.md", "judge-instructions-v4.md")
+        _writefile(ROOT / "docs" / "method" / "judge-instructions-v4.1.md", "judge-instructions-v4.1.md")
         _writefile(ROOT / "docs" / "method" / "dossier-instructions-draft.md", "dossier-instructions-draft.md")
         _writestr("requirements.txt", REQUIREMENTS_TXT)
         _writestr("calculate.py", CALCULATE_PY)
