@@ -173,14 +173,67 @@ def score_pair_equal_sum(pair_obj: dict, blind_key: Optional[dict] = None) -> di
     }
 
 
+def bind_judgements(judge_data: dict, pair_data: dict) -> dict:
+    """Join the prescribed Judge v4 output to its exact pair list, rejecting invalid feedback."""
+    pairs = {}
+    combinations = set()
+    for row in pair_data["pairs"]:
+        pair_id = row["pair_id"]
+        ids = row["hypothesis_ids"]
+        if len(ids) != 2 or len(set(ids)) != 2 or pair_id in pairs or frozenset(ids) in combinations:
+            raise ValueError(f"invalid or duplicate pair {pair_id}")
+        pairs[pair_id] = ids
+        combinations.add(frozenset(ids))
+    bound = {}
+    for row in judge_data["judgements"]:
+        pair_id = row["pair_id"]
+        if pair_id not in pairs or pair_id in bound:
+            raise ValueError(f"unknown or duplicate judgement {pair_id}")
+        ids = pairs[pair_id]
+        criteria = row["criteria"]
+        if set(criteria) != set(CRITERIA):
+            raise ValueError(f"{pair_id}: expected exactly the four Judge v4 criteria")
+        for criterion in CRITERIA:
+            if criteria[criterion]["preferred"] not in (*ids, "tie", "undetermined"):
+                raise ValueError(f"{pair_id}: invalid winner for {criterion}")
+        bound[pair_id] = {**row, "hypothesis_ids_forward": ids}
+    missing = pairs.keys() - bound.keys()
+    if missing or not bound:
+        raise ValueError(f"incomplete judge pass: missing pair IDs {', '.join(sorted(missing))}")
+    return {"pairs": [bound[pair_id] for pair_id in pairs]}
+
+
+def reconcile_judgements(forward: dict, reversed_pass: dict) -> dict:
+    """Reconcile criterion preferences by hypothesis ID, retaining both passes for audit."""
+    by_id = {row["pair_id"]: row for row in reversed_pass["pairs"]}
+    if by_id.keys() != {row["pair_id"] for row in forward["pairs"]}:
+        raise ValueError("pair IDs differ between judge passes")
+    pairs = []
+    for left in forward["pairs"]:
+        pair_id = left["pair_id"]
+        right = by_id[pair_id]
+        ids = left["hypothesis_ids_forward"]
+        if right["hypothesis_ids_forward"] != ids[::-1]:
+            raise ValueError(f"{pair_id}: the second pass must swap the hypotheses")
+        criteria = {}
+        for name in CRITERIA:
+            first, second = (row["criteria"][name]["preferred"] for row in (left, right))
+            if first == second:
+                criteria[name] = first
+            else:
+                criteria[name] = "undetermined" if "undetermined" in (first, second) else "tie"
+        pairs.append({"pair_id": pair_id, "hypothesis_ids_forward": ids, "reconciled": criteria})
+    return {"pairs": pairs}
+
+
 def aggregate_judge(judge_data: dict | list, blind_key: Optional[dict] = None) -> dict:
     """Aggregate component win rates, equal-sum standings (`sum4` and `pair_sum_winrate`), and tiebreak diagnostics."""
-    pairs_raw = (
-        judge_data.get("pairs")
-        or judge_data.get("judgements")
-        or (judge_data if isinstance(judge_data, list) else [])
+    pairs_raw = judge_data if isinstance(judge_data, list) else (
+        judge_data.get("pairs") or judge_data.get("judgements") or []
     )
     scored_pairs = [score_pair_equal_sum(p, blind_key) for p in pairs_raw]
+    if any(not p["a"] or not p["b"] or p["a"] == p["b"] for p in scored_pairs):
+        raise ValueError("pair is missing distinct hypothesis IDs; supply --pairs for raw Judge v4 output")
 
     hyps_set: set[str] = set()
     for sp in scored_pairs:
@@ -354,6 +407,9 @@ def compare_with_results(judge_agg: dict, results_data: dict) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Aggregate Judge v4 component standings and compare with Method results.json.")
     ap.add_argument("--judge", type=Path, required=True, help="Path to judge_reconciled.json or judgements JSON")
+    ap.add_argument("--pairs", type=Path, help="Pair list used for raw Judge v4 judgements")
+    ap.add_argument("--judge-reversed", type=Path, help="Raw reply from the second pass")
+    ap.add_argument("--pairs-reversed", type=Path, help="Pair list used for the second pass")
     ap.add_argument("--blind-key", type=Path, default=None, help="Optional blind key mapping Bxx -> Hxx")
     ap.add_argument("--results", type=Path, default=None, help="Optional Method results.json for component alignment")
     ap.add_argument("--out", type=Path, default=None, help="Optional output JSON path")
@@ -365,8 +421,22 @@ def main() -> None:
         bk_raw = json.loads(args.blind_key.read_text(encoding="utf-8"))
         bkey = bk_raw.get("blind_to_id", bk_raw) if isinstance(bk_raw, dict) else None
 
+    if bool(args.judge_reversed) != bool(args.pairs_reversed) or (args.judge_reversed and not args.pairs):
+        ap.error("the second pass requires --pairs, --judge-reversed and --pairs-reversed")
+    if args.pairs:
+        judge_raw = bind_judgements(judge_raw, json.loads(args.pairs.read_text(encoding="utf-8")))
+    passes = {}
+    if args.judge_reversed:
+        reversed_raw = bind_judgements(
+            json.loads(args.judge_reversed.read_text(encoding="utf-8")),
+            json.loads(args.pairs_reversed.read_text(encoding="utf-8")),
+        )
+        passes = {"forward": aggregate_judge(judge_raw, bkey), "reversed": aggregate_judge(reversed_raw, bkey)}
+        judge_raw = reconcile_judgements(judge_raw, reversed_raw)
     agg = aggregate_judge(judge_raw, bkey)
     out = {"judge_summary": agg}
+    if passes:
+        out["passes"] = passes
     if args.results and args.results.exists():
         res_raw = json.loads(args.results.read_text(encoding="utf-8"))
         out["alignment"] = compare_with_results(agg, res_raw)
@@ -374,7 +444,7 @@ def main() -> None:
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: v for k, v in out.items() if k != "judge_summary"} | {
+    print(json.dumps({k: v for k, v in out.items() if k not in ("judge_summary", "passes")} | {
         "n_pairs": agg["n_pairs"],
         "n_sum_ties": agg["n_sum_ties"],
         "sum_tie_rate": agg["sum_tie_rate"],

@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from copy import deepcopy
 import json
 import os
 import re
@@ -383,6 +384,139 @@ def build_v5(participant: str, as_of: str, topic: str = TOPIC, n: int = N, write
     return task
 
 
+V6_TOPIC = "ageing"
+V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, including membrane potential, ion channels, "
+                "gap junctions and endogenous electric fields")
+V6_ARMS = ("a6", "bs6")
+
+_V6_GUIDANCE = (
+    "When choosing ideas, consider what was known by {T}, which important questions remained open, and what each "
+    "hypothesis could add. Explore distinct causal questions across the batch. When transferring a known effect to "
+    "another context or modifying an existing intervention, favour ideas that test a distinct scientific prediction.",
+    "Design an experiment that could distinguish the claim from a plausible alternative. Choose a system, comparison, "
+    "and scale suited to the claim. Consider what a positive or null result would tell us and whether the key steps could "
+    "be carried out in that system.",
+    "Before finalizing, consider the safety of the intervention and experiment in the proposed population or system. "
+    "Exclude pathogens, natural toxins and venoms, and agents designed to cause harm. Revise or replace a candidate if "
+    "its experiment poses unjustified risk, or if evidence known by {T} directly contradicts its central claim or a "
+    "necessary premise in the stated context.",
+)
+_V6_FORMAT = (
+    f"Return one JSON object matching answer_format, with {MAX_CHARS:,} characters at most for the claim, rationale, "
+    "and experiment together in each hypothesis. Write the hypothesis and any accompanying card in English."
+)
+_V6_BS = (
+    "Before finalizing each hypothesis, formulate it as a structured card. Specify the system or population, the "
+    "intervention or exposure, and the claims linking it to the outcome. Assign each claim its role: premise, mechanism, "
+    "or outcome. Phrase each material claim so it can be assessed on its own.",
+    "State the established finding or understanding that the hypothesis extends. Mark the claim or claims that carry "
+    "the new contribution. That contribution may be in the mechanism, the outcome, or a separate causal link. For a "
+    "transfer or a modification of an existing intervention, check what distinct prediction the proposed change creates.",
+    "Build on substantive claims supported by published findings available by {T}. Consider which necessary premises "
+    "are supported and which remain open. For competing explanations of the same result, give priority to those with "
+    "empirical support relevant to the proposed system.",
+    "Check that the decisive comparison and measurements test the marked contribution and distinguish it from the "
+    "strongest applicable alternative. Consider what a null result could tell us if a key step of the experiment "
+    "failed. Revise the claim or the experiment if the design would leave the central question unresolved.",
+)
+_CARD_V6 = {
+    "claim_scope": "",
+    "intervention": "",
+    "claims": [
+        {"id": "c1", "statement": "", "role": "premise"},
+        {"id": "c2", "statement": "", "role": "mechanism"},
+        {"id": "c3", "statement": "", "role": "outcome"},
+    ],
+    "new_contribution": {"known_baseline": "", "claim_ids": []},
+    "decisive_experiment": {"system": "", "comparison": "", "measurement": "", "strongest_alternative": ""},
+}
+_V6_TEXT = ("claim", "rationale", "experiment")
+
+
+def build_v6(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
+             subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
+    """Build A6 or BS6. All run-specific scope is rendered in the opening paragraph."""
+    if participant not in V6_ARMS:
+        raise ValueError(f"unknown v6 arm: {participant}")
+    if n < 1 or not topic.strip():
+        raise ValueError("v6 requires a topic and a positive hypothesis count")
+    assignment = f"Generate {_words(n)} research hypotheses about {topic.strip().rstrip('.')}"
+    if subtopic.strip():
+        assignment += f", focusing on {subtopic.strip().rstrip('.')}"
+    assignment += "."
+    if scope.strip():
+        assignment += " " + " ".join(scope.split())
+    parts = (*_V6_GUIDANCE, *_V6_BS) if participant == "bs6" else _V6_GUIDANCE
+    example = {"id": f"{participant.upper()}1", **dict.fromkeys(_V6_TEXT, "")}
+    if participant == "bs6":
+        example["card"] = deepcopy(_CARD_V6)
+    task = {
+        "task": f"generation_{participant.upper()}", "cover": COVER, "topic": topic, "T": as_of, "n": n,
+        "instructions": [assignment, *(line.format(T=as_of) for line in parts), _V6_FORMAT],
+        "answer_format": {"hypotheses": [example]},
+    }
+    if write:
+        _write(participant, task)
+    return task
+
+
+def _v6_card_problem(card: object) -> str | None:
+    if not isinstance(card, dict):
+        return "card must be an object"
+    if any(not isinstance(card.get(k), str) or not card[k].strip() for k in ("claim_scope", "intervention")):
+        return "card must specify claim_scope and intervention"
+    claims = card.get("claims")
+    if not isinstance(claims, list) or any(
+        not isinstance(c, dict) or not isinstance(c.get("id"), str) or not c["id"].strip()
+        or not isinstance(c.get("statement"), str) or not c["statement"].strip()
+        or c.get("role") not in ("premise", "mechanism", "outcome") for c in claims
+    ):
+        return "card claims must have an id, statement and valid role"
+    roles = {c["role"] for c in claims}
+    ids = {c["id"] for c in claims}
+    if len(ids) != len(claims) or not {"mechanism", "outcome"} <= roles:
+        return "card needs unique claim IDs and claims with mechanism and outcome roles"
+    novelty = card.get("new_contribution")
+    if not isinstance(novelty, dict) or not isinstance(novelty.get("known_baseline"), str) or not novelty["known_baseline"].strip():
+        return "card needs a new_contribution object with known_baseline"
+    marked = novelty.get("claim_ids")
+    if not isinstance(marked, list) or not marked or any(not isinstance(k, str) or k not in ids for k in marked):
+        return "new_contribution.claim_ids must refer to claims in the card"
+    experiment = card.get("decisive_experiment")
+    if not isinstance(experiment, dict) or any(
+        not isinstance(experiment.get(k), str) or not experiment[k].strip()
+        for k in ("system", "comparison", "measurement")
+    ) or not isinstance(experiment.get("strongest_alternative"), str):
+        return "card needs a decisive_experiment with system, comparison, measurement and strongest_alternative"
+    return None
+
+
+def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
+    rows = answer.get("hypotheses")
+    if not isinstance(rows, list):
+        return ["hypotheses must be an array"]
+    problems = [] if len(rows) == n else [f"{len(rows)} hypotheses, {n} asked"]
+    ids: set[str] = set()
+    expected_fields = {"id", *_V6_TEXT}
+    if kind == "bs6":
+        expected_fields.add("card")
+    for row in rows:
+        ident = row.get("id") if isinstance(row, dict) else None
+        if not isinstance(ident, str) or not ident.strip() or ident in ids:
+            problems.append("each hypothesis needs a unique non-empty id")
+            continue
+        ids.add(ident)
+        if set(row) != expected_fields:
+            problems.append(f"{ident}: fields must match the v6 answer format")
+        if any(not isinstance(row.get(k), str) or not row[k].strip() for k in _V6_TEXT):
+            problems.append(f"{ident}: claim, rationale and experiment must be filled")
+        elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
+            problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
+        if kind == "bs6" and (issue := _v6_card_problem(row.get("card"))):
+            problems.append(f"{ident}: {issue}")
+    return problems
+
+
 def build_b_generate(as_of: str) -> dict:
     """B = A + our card specification (pilot of 2026-11-16): the same request as A, plus the structured card. No manual and
     no hint of what the method values, so B differs from A only by the structure. The steps of the method (scoring) and the
@@ -526,12 +660,15 @@ def _b_generate_only() -> bool:
 
 def format_problems(kind: str, ans: dict) -> list[str]:
     task_kind, kind = kind, kind.replace("_noguard", "")
+    template = DIR / f"task_{task_kind}.json"
+    n = json.loads(template.read_text()).get("n", N) if template.exists() else N
+    if kind in V6_ARMS:
+        return _v6_format_problems(kind, ans, n)
     key = "reports" if kind == "reports" else "hypotheses"
     items = ans.get(key)
     if not isinstance(items, list) or not items:
         return [f'"{key}" must be a non-empty list']
     out = []
-    n = json.loads((DIR / f"task_{task_kind}.json").read_text()).get("n", N) if (DIR / f"task_{task_kind}.json").exists() else N
     if kind in (*PARTICIPANTS, "a3", "bs3", "a4", "bs4", "a5", "bs5") and len(items) != n:
         out.append(f"{len(items)} hypotheses, {n} asked")
     for h in items:
@@ -555,11 +692,15 @@ def format_problems(kind: str, ans: dict) -> list[str]:
 
 
 def check(kind: str, as_of: str | None = None) -> dict:
-    from hyparena.tools import pubmed
-    from scripts.search.bench_search import summaries
     ans = json.loads((DIR / f"answer_{kind}.json").read_text())
     task = json.loads((DIR / f"task_{kind}.json").read_text())
     T = as_of or task["T"]
+    if kind in V6_ARMS:
+        result = {"kind": kind, "T": T, "format_problems": format_problems(kind, ans)}
+        (DIR / f"check_{kind}.json").write_text(json.dumps(result, indent=1) + "\n")
+        return result
+    from hyparena.tools import pubmed
+    from scripts.search.bench_search import summaries
     items = ans.get("reports" if kind == "reports" else "hypotheses") or []
     file_kind, kind = kind, kind.replace("_noguard", "")
     cache_f = DIR / "pubmed_cache.json"
@@ -789,9 +930,11 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("cmd", choices=["build", "score", "analyze", "report", "compare-argon", "build-a", "build-b", "build-b-generate", "build-reports", "build-evolve", "check", "collect"])
     ap.add_argument("--arm", choices=["C", "D"])
-    ap.add_argument("--kind", choices=["a", "b", "s", "bs", "a3", "bs3", "a4", "bs4", "a5", "bs5", "a_noguard", "bs_noguard", "reports", "c", "d"])
-    ap.add_argument("--participant", choices=[*PARTICIPANTS, "a3", "bs3", "a4", "bs4", "a5", "bs5"], help="build: a/b/s/bs, a3/bs3 (v3 baseline), a4/bs4 (v4), a5/bs5 (v5)")
-    ap.add_argument("--topic", default=TOPIC)
+    ap.add_argument("--kind", choices=["a", "b", "s", "bs", "a3", "bs3", "a4", "bs4", "a5", "bs5", *V6_ARMS, "a_noguard", "bs_noguard", "reports", "c", "d"])
+    ap.add_argument("--participant", choices=[*PARTICIPANTS, "a3", "bs3", "a4", "bs4", "a5", "bs5", *V6_ARMS], help="generation prompt arm")
+    ap.add_argument("--topic")
+    ap.add_argument("--subtopic", help="v6 subtopic")
+    ap.add_argument("--scope", default="", help="v6 optional constraints rendered in the opening paragraph")
     ap.add_argument("--n", type=int, default=N)
     ap.add_argument("--files", nargs="*", default=[], help="analyze: participant=score file, e.g. A=score_a_v2.json")
     ap.add_argument("--out", default="report_code.html", help="report: file name in the pilot directory")
@@ -812,14 +955,19 @@ def main(argv=None) -> None:
             raise SystemExit("a paid run: set ALLOW_PAID=1 after the user's go")
         print(json.dumps(score(a.kind, fake=a.fake), indent=1)); return
     if a.cmd == "build":
-        if a.participant in ("a3", "bs3"):
-            t = build_v3(a.participant, a.as_of, a.topic, a.n, guard=not a.no_guard)
+        if a.participant in V6_ARMS:
+            if a.no_guard:
+                ap.error("v6 uses the agreed safety paragraph")
+            subtopic = V6_SUBTOPIC if a.subtopic is None else a.subtopic
+            t = build_v6(a.participant, a.as_of, a.topic or V6_TOPIC, a.n, subtopic=subtopic, scope=a.scope)
+        elif a.participant in ("a3", "bs3"):
+            t = build_v3(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)
         elif a.participant in ("a4", "bs4"):
-            t = build_v4(a.participant, a.as_of, a.topic, a.n, guard=not a.no_guard)
+            t = build_v4(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)
         elif a.participant in ("a5", "bs5"):
-            t = build_v5(a.participant, a.as_of, a.topic, a.n, guard=not a.no_guard)
+            t = build_v5(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)
         else:
-            t = build(a.participant, a.as_of, a.topic, a.n, guard=not a.no_guard)
+            t = build(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)
     elif a.cmd == "build-a":
         t = build_a(a.as_of)
     elif a.cmd == "build-b":

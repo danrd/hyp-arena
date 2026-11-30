@@ -24,9 +24,14 @@ API_LINE = ("You may use web search to find and check papers. Cite only papers p
             "PMIDs.")
 
 
+def allows_literature_search(task: dict) -> bool:
+    return task.get("task") not in {"generation_A6", "generation_BS6"}
+
+
 def prompt(task: dict) -> str:
     body = {k: v for k, v in task.items() if k != "cover"}
-    body["instructions"] = list(body.get("instructions") or []) + [API_LINE]
+    if allows_literature_search(task):
+        body["instructions"] = list(body.get("instructions") or []) + [API_LINE]
     return task["cover"] + "\n\n" + json.dumps(body, indent=1, ensure_ascii=False)
 
 
@@ -37,10 +42,12 @@ def cost(model: str, usage: dict, searches: int) -> float:
                  + usage.get("output_tokens", 0) / 1e6 * p["out"] + searches * p["search_per_call"], 4)
 
 
-def call(model: str, text: str) -> tuple[dict, dict]:
+def call(model: str, text: str, *, web_search: bool = True) -> tuple[dict, dict]:
     key = os.environ.get("COMET_API_KEY") or os.environ.get("COMETAPI_KEY")
-    body = {"model": model, "input": text, "tools": [{"type": "web_search"}], "max_tool_calls": 25,
+    body = {"model": model, "input": text,
             "max_output_tokens": 32000, "reasoning": {"effort": EFFORT[0]}}
+    if web_search:
+        body.update(tools=[{"type": "web_search"}], max_tool_calls=25)
     t0 = time.time()
     # streamed (2026-11-17): a long call with searches kept the connection silent for minutes and the server closed it
     # without a response; with stream the events keep it open and the final event carries the whole response
@@ -84,12 +91,14 @@ def billing():
         return None
 
 
-def call_background(model: str, text: str, poll: int = 15, limit: int = 3600) -> tuple[dict, dict]:
+def call_background(model: str, text: str, poll: int = 15, limit: int = 3600, *, web_search: bool = True) -> tuple[dict, dict]:
     """Background mode: the request is accepted at once and its result fetched by polling, so no stream limit applies."""
     key = os.environ.get("COMET_API_KEY") or os.environ.get("COMETAPI_KEY")
     h = {"Authorization": f"Bearer {key}"}
-    body = {"model": model, "input": text, "tools": [{"type": "web_search"}], "max_tool_calls": 25,
+    body = {"model": model, "input": text,
             "max_output_tokens": 32000, "reasoning": {"effort": EFFORT[0]}, "background": True}
+    if web_search:
+        body.update(tools=[{"type": "web_search"}], max_tool_calls=25)
     t0 = time.time()
     r = httpx.post(URL, json=body, headers=h, timeout=120)
     data = r.json() if r.headers.get("content-type", "").startswith("application/json") else {"error": r.text[:2000]}
@@ -133,7 +142,7 @@ def main() -> None:
         if log and a.pause:
             time.sleep(a.pause)
         task = json.loads((d / f"task_{kind}.json").read_text())
-        data, meta = (call_background if a.background else call)(a.model, prompt(task))
+        data, meta = (call_background if a.background else call)(a.model, prompt(task), web_search=allows_literature_search(task))
         (d / f"raw_{kind}.json").write_text(json.dumps(data, indent=1, ensure_ascii=False) + "\n")
         meta["usd"] = cost(a.model, meta["usage"], meta["searches"])
         spent += meta["usd"]
