@@ -106,7 +106,7 @@
 - **BioMCP** **[V]**: MIT-licensed; 24 tools (think/search/fetch + domain tools) over PubMed, PubTator, ClinicalTrials.gov, MyVariant.info, OncoKB; Python version ended at 0.7.3, project rewritten in Rust; TypeScript fork claims federation over 50+ APIs (incl. Europe PMC, ClinVar, Open Targets).
 - **Open Genes MCP** (community) **[V]**: read-only SQLite wrapper with four tables joined on HGNC symbols.
 - **ToolUniverse** (Harvard, Zitnik lab) **[seen as a link only]**: includes an IMPC tool; not evaluated.
-- **Other**: Biomni was not found in the search; do not assume.
+- **Biomni** [code inspected 2026-12-01]: general-purpose LLM agent with biomedical API/analysis tools; direct typed queries and optional MCP export are candidates for reuse. See [adaptation proposal](../plans/biomni-tools-integration-2026-12-01.md). Live compatibility and licence checks remain open.
 
 ---
 
