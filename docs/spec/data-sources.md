@@ -325,3 +325,108 @@ Mouse life phases follow The Jackson Laboratory, ["When are mice considered old?
 - JAX leaves gaps (6–10 and 15–18 months); a label that falls there ("late middle age") → the union of the neighbouring rows.
 - Worms and flies: verbal labels → `unknown`; papers on these species state ages in days.
 - A label not in the table → `unknown`; a frequent new label is added here with a source.
+
+> Historical source survey additions (2026-10-21 and 2026-11-06), consolidated 2026-12-01. These are candidate resources, not a statement of current integration, a validated method or verified current access. Recheck licences, endpoints, overlap and data vintages before use. In particular, observational associations, molecular proxies and safety signals do not establish intervention efficacy.
+
+## 20. Data that test the hypothesis itself, now (checked 2026-10-21)
+
+Purpose: judge a hypothesis "here and now" by how it survives tests that existing data already allow (Popper-style), not by waiting for new experiments. Selection criteria: trustworthy provenance, open or fast access, ability to falsify a consequence of the hypothesis. Checked by four parallel live passes from the sandbox; tags as in this note ([L] live call or download, [V] official/primary page, [U] unverified; [V-s] = official page seen only as a search snippet because the site blocked fetching). No raw datasets are included here.
+
+### 20.1 Animal intervention outcomes (individual-level, with nulls)
+
+| Source | What it holds | Access / terms | Trust / biases | Tests it enables | Status |
+|---|---|---|---|---|---|
+| **NIA ITP via Mouse Phenome Database** (project ITP1 + one per cohort, C2004–C2021) | lifespan in days per UM-HET3 mouse, sex, site, group, dose, age at start, censoring; 898 lifespan measures, 62 interventions; some cohorts with body weight, DXA, grip, rotarod, glucose, pathology; nulls included | open JSON API (`/api/pheno/measureinfo/ITP1`, `/api/pheno/animalvals/{measnum}`; needs a browser user agent, default curl gets 403); free reuse with citation | 3 sites, standard protocol, publishes nulls; one stock, drugs in food only; MPD release dates are re-release dates, use `projyear`/PMIDs for "as of T" | effect by sex and site; replication across sites/cohorts; later cohorts as held-out validation. Live check: C2011 metformin vs controls, log-rank p = 0.84 (F, 144 vs 288), p = 0.35 (M, 162 vs 306) | [L]; terms [V] phenome.jax.org/about/termsofuse |
+| **CITP** (citpaging.org portal + Figshare) | death age per worm, censoring, observation date, lab, plate, strain, compound, concentration; summary 478 compound × strain × dose rows, 50 compounds, 11 strains, 3 species, 154 significant / 324 not | open portal JSON; Figshare CC BY 4.0 | 3 labs, shared SOPs, all outcomes published; FUdR in primary assays | does a worm hit hold across strains, species, labs; leave-one-lab-out validation; worm base rates | [L]; design [V] PMC12181528 |
+| **DrugAge** (build 5, 2024-11-29) | 3,423 rows, 1,046 compounds, 664 PMIDs; 2,095 significant, 1,117 not | CC BY 3.0 CSV | curated with PMIDs; scope "anti-ageing", so nulls only inside positive-leaning papers; effect sizes, no curves | priors and translation base rates (worm/fly → mouse); dose and sex consistency | [L] |
+| **MPD JAX aging and diet studies** (Yuan2, Nelson1: DR in 44 ILSX/ILSXISS strains, Roy1: diet in 84 BXD strains) | lifespans across genetic backgrounds | open, same API | single site, standardized | does a claim hold across genotypes ("DR universally extends lifespan" is directly testable) | [L] project list, values not pulled |
+| **Open Genes** (`/api/research/lifespan-change`) | 2,497 records (worm 987, fly 985, mouse 504): 1,309 increase, 756 decrease, 91 no change; cohort sizes, lifespan stats, DOI/PMID | open API; licence not found | curated, gene-focused, no dates | gene/pathway hypotheses across species | [L]; licence [U] |
+| **RAID** | 333 rows (311 mouse, 22 rat), control and treated lifespans, n, p, age at start | open (public sheet → CSV); licence not found | positive-only by design | short-lived controls check: compare control lifespans with ITP and strain norms (section 19) | [L] |
+| **SynergyAge** (2020) | 6,988 lifespan values, mostly worm mutants, epistasis type | open; licence not found | not updated since 2020 | additivity / synergy of combinations | [L] |
+| Dog Aging Project / TRIAD | dog cohort data on Terra; TRIAD rapamycin trial | application + DUA | TRIAD outcomes probably still blinded | not an intervention test yet | [V]; TRIAD [U] |
+
+Dead or unavailable now: SurvCurv (retired), Lifespan Machine repository (TLS error), no open killifish collection found.
+
+### 20.2 Molecular and omics data
+
+| Source | What it holds | Access / terms | Trust / biases | Tests it enables | Status |
+|---|---|---|---|---|---|
+| **GSE292884, ITP liver RNA-seq** (linked to PMID 42203874) | 182 UM-HET3 livers at 22 months after long-term ITP compounds: rapamycin + acarbose, late-start rapamycin, 17α-estradiol, canagliflozin, captopril, MitoQ, NR, leucine, minocycline, 17-DMAG and others; old controls 24 per sex, young 6 per sex | open GEO | ITP compounds incl. lifespan-null ones; mostly 3 replicates per arm, one tissue; the same group likely trained clocks on it | candidate held-out test: do molecular scores separate ITP lifespan-positive from null compounds (labels from ITP papers / 20.1) | [L] |
+| **LINCS L1000 / CMap** (GSE92742, GSE70138) | 473,647 Phase I signatures; sirolimus 470 signatures in 62 cell lines, rilmenidine 84, resveratrol 170, metformin 36, acarbose 44, dasatinib 65, quercetin 33, navitoclax 59; absent: fisetin, canagliflozin, 17α-estradiol, NDGA; 978 measured genes | GEO open; clue.io: free for academic/non-profit, **commercial use needs a licence** | cancer cell lines, acute exposure, noisy | connectivity of compound X with lifespan signatures; do known geroprotectors cluster | [L] |
+| **Tyshkovskiy 2019 / 2023** (PMID 31353263, 37269831) | lifespan-extension and species-longevity signatures; raw data GSE131901 | papers not OA; signature tables via author manuscripts [U]; GENtervention app URLs 404 | same lab builds and applies signatures; overlap with test sets | correlation of a drug response with the lifespan signature | [V]/[L] |
+| **ARCHS4** | uniformly processed GEO RNA-seq (human 45 GB, mouse 36 GB) | open HDF5; licence [U] | free-text metadata, study batches | harvest intervention-vs-control pairs (GEO: 224 rapamycin + aging, 168 senolytic / D+Q series) | [L] |
+| **Tabula Muris Senis** (PMID 32669714) | single-cell, 23 tissues; bulk 947 samples, 17 organs, 1–27 months | open S3 / cellxgene | cross-sectional, male-skewed, no drugs | reference for the age direction of a gene in a tissue / cell type ("does X reverse age changes") | [L]/[V] |
+| **SenMayo** (PMID 35974106), **CellAge** (CC BY 3.0) | senescence gene sets (125 human / 119 mouse); 949 curated senescence entries | open | SASP-heavy; in-vitro / cancer bias | senolytic hypotheses: does the score fall in treated old tissue | [L] |
+| **Biolearn** (Biomarkers of Aging Consortium) | ~70 clock implementations, 48 datasets | BSD | clock training sets overlap with GEO | re-score intervention methylomes (DunedinPACE, GrimAge, PhenoAge) | [L] |
+| **ClockBase** | clocks over millions of samples, 43,602 intervention–control comparisons | web app; bulk export and licence not found | **preprint**, automated metadata parsing | fast prior "does compound X lower clock age anywhere"; not held-out | [V]/[L] |
+| GTEx v10/v11 | 946 donors, 54 tissues, 10-year age brackets | open API; exact ages controlled | post-mortem | human direction of age change | [L] |
+
+Held-out rule: record which GEO series each signature or clock was trained on and exclude them before calling a test independent (Tyshkovskiy signatures, the 2026 Nature clocks, ClockBase mostly share one lab's data).
+
+### 20.3 Human data
+
+| Source | What it holds | Access / terms | Trust / biases | Tests it enables | Status |
+|---|---|---|---|---|---|
+| **NHANES + NCHS public-use Linked Mortality Files** | prescriptions (drug name, duration), lab biomarkers, exams, mortality; public LMF covers 1999–2018 with follow-up to 2019-12-31 (2022 follow-up only restricted-use); 2005–06: 5,561 linkage-eligible, 1,027 deaths | open download | observational, baseline snapshot, confounding by indication; some synthetic follow-up times in public files (vital status unchanged) | drug users vs active comparator → all-cause death (e.g. metformin vs other diabetes drugs); does a biomarker / biological-age score predict mortality. Live: 225 linked metformin users, 81 deaths (crude count only) | [L]; [V] cdc.gov linked-data page |
+| **ClinicalTrials.gov posted results** (API v2) | arm-level results, adverse events; with results / total: metformin 781 / 3,129, rapamycin 338 / 1,032, NR 17 / 123, caloric restriction 53 / 794, "aging" 401 / 4,065 | open API | RCT but mostly surrogates, short, not aging-targeted | rapamycin in older adults: immune / vaccine response, AE by arm; pooled NR/NMN function outcomes | [L] |
+| **CALERIE** | randomized caloric restriction; behavioural data, SNP, DNA methylation, RNA (blood, muscle, fat) | data after registration (Duke); biospecimens by application | RCT, small, 2 years, healthy volunteers | does CR slow DunedinPACE / clocks by arm | [L] CT.gov; [V-s] calerie.duke.edu |
+| **openFDA / FAERS** | spontaneous adverse-event reports (updated 2026-07-30) | open API (1,000/day keyless, 120,000/day with free key) | no denominator, no causality (FDA) | only safety-signal falsification (disproportionality) | [L]; [V] open.fda.gov |
+| SHARE, HRS public files, NACDA (MIDUS), ELSA, CHARLS | panels of older adults: drugs, function, biomarkers | free registration (SHARE [V], others [V-s]); mortality linkages restricted | observational, self-report | medication / biomarker → grip, ADL, decline | [V]/[V-s] |
+| All of Us; UK Biobank | EHR / large cohort with proteomics, deaths | All of Us: institutional DUA, ~2 weeks [V]; UKB: application + £3,000–9,000 [V-s] | observational, healthy-volunteer bias | active-comparator new-user designs; proteomic clocks | next step once approval time exists |
+| Vivli / YODA | industry trial IPD | request + review | RCTs, not aging trials | drug class re-analysis for frailty / mortality secondaries | [V] |
+| Human Mortality Database | population life tables | free registration, CC BY 4.0 | aggregate only | population plausibility of claimed effect sizes | [L]/[V] |
+
+TAME: no ClinicalTrials.gov record found under its title [L]; not usable.
+
+### 20.4 Human genetics (quasi-causal tests)
+
+| Source | What it holds | Access / terms | Trust / biases | Tests it enables | Status |
+|---|---|---|---|---|---|
+| **Parental lifespan GWAS** (Timmers 2019, PMID 30642433; GCST009890) | ≥ 500,193 offspring, ~1M parental lifespans, GRCh37; effect = log hazard *protection* ratio (sign inverted vs HR) | open FTP + Edinburgh DataShare 10283/3209, CC BY 4.0 | best-powered lifespan outcome; European; dominated by CVD, APOE, smoking loci | drug-target MR: genetically proxied lower target expression / protein → parental lifespan | [L]/[V] |
+| Multivariate healthspan + lifespan + longevity (Timmers 2020, PMID 32678081) | ≥ 837,415 | DataShare 10283/3599, CC BY 4.0 | mixes phenotypes | one "aging" outcome to screen many targets | [L]/[V] |
+| Healthspan (PMID 30729179), extreme longevity (PMID 31413261), frailty (PMID 34431594), epigenetic age acceleration (PMID 34187551) | 300k / 11k cases / 175k / ~40k | open FTP | low power for longevity and clocks; frailty pleiotropy (BMI, smoking) | secondary outcomes, direction checks | [L]/[V] |
+| **mvAge** (Rosoff 2023, PMID 37550455) | composite of five aging traits, effective N ~1.9M; drug-target MR already done (metformin targets p = 8.4e-5, TZDs 3.5e-10, PCSK9 1.6e-6, ANGPTL4, beta blockers, CCBs; 122 of 3,947 genes prioritised) | full summary stats not found | strongest composite | **reference answers**: compare our verdicts on these targets with published MR | [V]; availability [U] |
+| **UKB-PPP pQTL** (PMID 37794186) | 54,219 people, 2,923 proteins, 14,287 primary pQTLs | Synapse; download needs an account [U] | best drug-target instruments; Olink epitope effects | genetically lower plasma protein (e.g. IGF1) → lifespan / healthspan | [L] listing |
+| IEU OpenGWAS | 50,174 datasets, MR-ready | **JWT token required since 2024-05-01**, free, 14-day validity; rate limits | harmonised | fastest two-sample MR against many outcomes | [L] |
+| eQTLGen, GTEx, eQTL Catalogue | blood eQTLs (31,684), tissue eQTLs, uniformly processed credible sets | open; eQTLGen host TLS certificate expired 2026-10-20; eQTL Catalogue REST retired (FTP/tabix only) | weak / blood-dominated cis instruments (e.g. MTOR) | instruments for targets without pQTL; colocalization | [L] |
+| FinnGen DF13; Pan-UK Biobank | 500,186 people, 2,755 endpoints (no longevity endpoint); 7,223 phenotypes, 6 ancestries, CC BY 4.0 | FinnGen summary stats via form; Pan-UKB open | founder population; UKB overlap | independent replication on age-related diseases; PheWAS of instruments for safety | [L] |
+| Open Targets (parental longevity EFO_0007796: 75 targets), gnomAD constraint (MTOR LOEUF 0.267, IGF1R 0.391) | prior genetic links; LoF intolerance | open APIs | association-level; constraint says nothing about partial inhibition | cheap per-target prior and safety flag | [L] |
+
+Already done by others: mvAge drug-target MR; proteome-wide MR on healthspan / parental lifespan (PMID 38575325); deCODE + FinnGen drug-target MR (PMID 38572516). No MTOR or IGF-1 MR study with a lifespan outcome found in Europe PMC title searches [V, search-limited]: open test cases, with weak instruments expected. Required before scoring: colocalization and Steiger filtering; beware UKB sample overlap between exposure and outcome.
+
+### 20.5 How this tests a hypothesis now
+
+| Hypothesis consequence | Strongest test available now | Strength |
+|---|---|---|
+| "X extends mouse lifespan" | ITP per-animal data (sex, site, cohort); held-out by cohort year | direct, if X was in ITP |
+| "X extends lifespan in worms (robustly)" | CITP per-worm data across strains, species, labs | direct |
+| "Worm / fly result X will translate to mice" | DrugAge + ITP base rates of translation | indirect (prior) |
+| "X slows aging, not only one disease" | GSE292884 molecular scores vs ITP outcomes; Tabula Muris Senis age direction; clocks via Biolearn | indirect, partly held-out |
+| "X acts like known geroprotectors" | L1000 connectivity with lifespan signatures | indirect, licence check |
+| "Target T matters for human lifespan" | drug-target MR on parental lifespan / mvAge outcomes with pQTL / eQTL instruments | quasi-causal |
+| "Drug X lowers mortality / improves function in humans" | NHANES-LMF active-comparator analysis; ClinicalTrials.gov posted results; CALERIE for CR | observational / RCT on surrogates |
+| "X is safe for long-term use" | FAERS disproportionality, gnomAD constraint, posted trial AEs | falsification only |
+
+For any proposed executable test, freeze the specification before inspecting outcomes and retain dataset provenance, statistics and caveats. Integration into the current scoring method requires a separate validated specification; this catalogue does not change the current rules.
+
+## 21. Resources on the Eternal Search big-data catalogue not yet covered here (checked 2026-11-06)
+
+Source of the list: the catalogue page https://eternalsearch.net/ru/directions/big-data (65 resources). 51 are already in the sections above; 12 had no row, and 2 were only mentioned in passing (CELLxGENE inside the Tabula Muris Senis row, HRS inside the list of older-adult panels in 20.3). All rows below are **[K]**: taken from the catalogue and general knowledge, none opened or called in this session. Terms and access rules must be checked before use (add to section 11).
+
+| Source | What it holds | Access / terms | Use for a hypothesis | Status |
+|---|---|---|---|---|
+| **WormBase** | *C. elegans* genes, phenotypes (incl. lifespan), interactions | open; part of the Alliance of Genome Resources | gene–lifespan annotations in worm; complements GenAge and DrugAge | [K] |
+| **FlyBase** | *Drosophila* genes, alleles, phenotypes | open; part of the Alliance | same, for fly | [K] |
+| **MGI** (Mouse Genome Informatics) | mouse genes, alleles, phenotype annotations | open | knockout phenotypes; overlaps IMPC (section 4) | [K] |
+| **SGD** (Saccharomyces Genome Database) | yeast genes, phenotypes (incl. replicative and chronological lifespan) | open | conserved-mechanism checks in yeast | [K] |
+| **Tabula Sapiens** | human multi-organ single-cell atlas | open; also via CELLxGENE | expression across tissues in humans; pair with Tabula Muris Senis (20.2) for the age direction | [K] |
+| **Human Cell Atlas** (data portal) | single-cell datasets across tissues and projects | open and controlled parts | cell-type-level expression; check which datasets carry age | [K] |
+| **CZ CELLxGENE Discover** | harmonised single-cell datasets with a query API | open | one access point for the atlases above; only mentioned in the Tabula Muris Senis row so far | [K] |
+| **BLSA** (Baltimore Longitudinal Study of Aging) | NIA longitudinal cohort: biomarkers, function, ageing | data on request | human longitudinal ageing measures; access is slow | [K] |
+| **International Database on Longevity** | validated ages of supercentenarians | check terms (registration likely) | extreme-age reference; little use for intervention hypotheses | [K] |
+| **dbGaP** | NCBI genotype–phenotype studies | controlled access (application) | human genetics beyond open GWAS (20.4); cost is access time | [K] |
+| **HRS** (Health and Retirement Study) | panel of older adults: health, drugs, function | free registration | covered only in the list in 20.3; deserves its own row if used | [K] |
+| **HMDB** | human metabolite reference database | check licence | metabolite identity and context for mechanism steps | [K] |
+| **AlphaFold DB**, **RCSB PDB** | predicted and experimental protein structures | open | target plausibility (binding, domains), not outcome tests; low priority | [K] |
+
+**Reading.** Only the four model-organism databases and Tabula Sapiens add something the pipeline can use for falsification tests now; the rest are access-limited or structural context. Suggested order if extended: WormBase/FlyBase/SGD via the Alliance (one set of terms), Tabula Sapiens via CELLxGENE, then dbGaP/BLSA only if a human-cohort test needs them.
