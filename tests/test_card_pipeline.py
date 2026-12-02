@@ -577,7 +577,7 @@ def test_cross_link_reads_the_other_searches_papers_rated_for_the_claim(monkeypa
     monkeypatch.setattr(srch, "relevance", lambda client, avoid, c, card, q, ids, recs, log=None: (rated.append(list(ids)), {"3": 3, "4": 1, "5": 2})[1])
     read = []
 
-    def vc(client, family, avoid, c, card, as_of, log=None, fallback=None, expert_pmids=None, search="", template_version=""):
+    def vc(client, family, avoid, c, card, as_of, log=None, fallback=None, expert_pmids=None, search="", template_version="", sources=None):
         read.append([p for p, _ in expert_pmids])
         cv = ClaimVerification(id=c.id)
         cv.evidence = []

@@ -478,7 +478,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
                  as_of: Optional[str] = None, retmax: int = RETMAX, log: Optional[list] = None,
                  fallback: Optional[str] = None, expert_pmids: Optional[list[tuple[str, str]]] = None,
                  check_subgroups: bool = True, search: str = "keywords", template_version: str = "",
-                 relevance_check: bool = False) -> ClaimVerification:
+                 relevance_check: bool = False, sources=None) -> ClaimVerification:
     """`fallback`: the family asked when `family`'s reply is cut off with no complete record (gemini stops in
     the middle of verbatim quotes, most likely its recitation filter)."""
     cv = ClaimVerification(id=claim.id)
@@ -495,7 +495,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         pass
     elif search == "two_stage":                            # Method v4: 2 canonical mechanism queries + 2 novel contribution queries within CAP
         from hyparena.search.search import retrieve_two_stage
-        pmids, stage_provenance = retrieve_two_stage(claim, card, as_of=as_of, retmax=retmax, log=log)
+        pmids, stage_provenance = retrieve_two_stage(claim, card, as_of=as_of, retmax=retmax, log=log, sources=sources)
     elif search == "filtered":                             # 2026-11-14: wider candidates, BM25, citations, cheap relevance filter
         from hyparena.search.search import retrieve_filtered
         pmids = retrieve_filtered(client, family, avoid, claim, card, as_of, log=log)
@@ -519,6 +519,20 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             ft = pmc.excerpt(p_)
             if ft:
                 abstracts[p_] = {**a_, "abstract": a_["abstract"] + "\n\n[FULL TEXT: methods and results]\n" + ft}
+    if sources is not None:
+        abstracts = {pmid: abstracts[pmid] for pmid in pmids if pmid in abstracts}
+        primary = [(pmid, article) for pmid, article in abstracts.items() if not pubmed.is_review(article)]
+        for pmid, article in primary[:2]:
+            context = sources.article_context(pmid, article["abstract"], full_text=not full_text)
+            if log is not None:
+                log.append({"kind": "article_sources", "claim": claim.id, "pmid": pmid,
+                            "sources": context.provenance})
+            enriched = {**article, "trial_context": context.trial_results, "trial_ids": context.trial_ids}
+            if context.full_text:
+                enriched["original_abstract"] = article["abstract"]
+                enriched["abstract"] += f"\n\n[Open methods and results: {context.pmcid}]\n{context.full_text}"
+                enriched["pmcid"] = context.pmcid
+            abstracts[pmid] = enriched
     if log is not None:
         log.append({"kind": "search", "claim": claim.id, "queries": queries(claim, card), "as_of": as_of,
                     "date_guard_dropped": dropped, "expert_pmids": list(by_expert),
@@ -547,7 +561,9 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
                                            for i in p.intervention) or "unknown",
                  "comparator": p.comparator.label,
                  "abstracts": [{"pmid": k, "year": a["year"], "title": a["title"], "abstract": a["abstract"],
-                                "review": pubmed.is_review(a)} for k, a in abstracts.items()]}
+                                "review": pubmed.is_review(a),
+                                **({"trial_context": a["trial_context"]} if a.get("trial_context") else {})}
+                               for k, a in abstracts.items()]}
     version = template_version or TEMPLATE[1]
     keep_no_stance = int(version.lstrip("v") or 0) >= 6     # v3 templates
     v18 = int(version.lstrip("v") or 0) >= 18               # the record fields: outcome match, measure, effect numbers
@@ -613,13 +629,23 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             flags=[f for f in (r.get("flags") or []) if isinstance(f, str)], retrieved_at=a.get("year", ""),
             notes=f"extracted by {fam}" + (f"; source given by expert decision {by_expert[pmid]}" if pmid in by_expert else ""))
         contexts.flag(rec, a["title"] + " " + a["abstract"])
-        if keep_no_stance:                                # v3: papers of one trial are one source (OHF independence groups)
+        if a.get("trial_ids"):
+            rec.lab_or_cohort = "+".join(sorted(a["trial_ids"]))
+        elif keep_no_stance and "trial_ids" not in a:        # legacy grouping outside the enrichment budget
             trials = set(re.findall(r"\b(NCT\d{8}|ISRCTN\d{8})\b", a["title"] + " " + a["abstract"]))
             if len(trials) == 1:
                 rec.lab_or_cohort = trials.pop()
         if pubmed.is_retracted(a):
             rec.flags.append("retracted_pubmed")          # read by the v3.1 rules (section 12, point 7); v2 and v3 unchanged
         v3_fields(rec, r, a["title"] + " " + a["abstract"], review, abstract=a["abstract"])
+        if a.get("pmcid"):
+            original = _norm(a["title"] + " " + a["original_abstract"])
+            location = f"{a['pmcid']}: methods/results"
+            if _norm(quote) not in original:
+                rec.source, rec.location, rec.linked_pmid = "PMC", location, pmid
+            for fragment in rec.weight_quotes.values():
+                if _norm(fragment.text) not in original:
+                    fragment.location = location
         # 2026-11-11: PubMed's own publication types decide the review kind and a meta-analysis; its GRADE certainty by code
         from hyparena.reading.review_kind import certainty_from_abstract, design_from_pubtypes
         rec.design, rec.review_kind = design_from_pubtypes(rec.design, a.get("pubtypes", []))
@@ -686,7 +712,8 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             cv.no_stance.append(rec)                      # v3: kept, not scored (sensitivity analysis only)
     mark_subgroup(cv.evidence, cv.counterevidence)
     if check_subgroups:
-        check_subgroup(client, family, avoid, claim, card, cv, log=log, fallback=fallback)
+        check_subgroup(client, family, avoid, claim, card, cv, log=log, fallback=fallback,
+                       include_registry=sources is None)
     if rejected:
         cv.notes = (cv.notes + "; " if cv.notes else "") + f"quotes not found verbatim, dropped: {', '.join(rejected)}"
     if (value or {}).get("truncated"):
@@ -697,7 +724,8 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
 
 
 def check_subgroup(client, family: str, avoid: frozenset, claim, card: HypothesisCard, cv: ClaimVerification,
-                   log: Optional[list] = None, fallback: Optional[str] = None) -> None:
+                   log: Optional[list] = None, fallback: Optional[str] = None,
+                   include_registry: bool = True) -> None:
     """Spec 7, "Subgroup-only support" (2026-10-21): when all the support is subgroup-only and no null or negative
     finding was found, one targeted query asks the same papers' abstracts, and the ClinicalTrials.gov record of a
     registered trial, for the whole-sample result on the primary outcome. Null or negative → counterevidence
@@ -712,7 +740,7 @@ def check_subgroup(client, family: str, avoid: frozenset, claim, card: Hypothesi
     for p, a in abstracts.items():
         sources.append({"id": f"PMID:{p}", "kind": f"abstract, {a.get('year', '')}",
                         "text": f"{a['title']}\n{a['abstract']}"})
-        for nct in dict.fromkeys(NCT.findall(a["abstract"])):
+        for nct in dict.fromkeys(NCT.findall(a["abstract"])) if include_registry else ():
             text = trials.registry_text(nct)
             if text:
                 sources.append({"id": nct, "kind": f"ClinicalTrials.gov record of PMID {p}", "text": text})
@@ -809,10 +837,11 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
            log: Optional[list] = None, map_fn=map,
            expert_sources: Optional[dict[str, list[tuple[str, str]]]] = None,
            fallback_families: Optional[list[str]] = None, disease_restore: frozenset = frozenset(),
-           search: str = "keywords", template_version: str = "", probes: bool = True) -> Verification:
+           search: str = "keywords", template_version: str = "", probes: bool = True, sources=None) -> Verification:
     """All declared claims, the rejected alternatives of a contrast (checked like claims, spec 7), plus analog
     probes; the verifier's family is never the writer's (its records feed the ranking)."""
     log = log if log is not None else []                  # its search entries give searched_pmids
+    log_start = len(log)
     allowed = [f for f in families if f != writer] or families
     # mouse probes are method v2 (effect level below the human rungs); method v3 does not use them (H49 walkthrough 2026-11-11)
     probes = analog_probes(card) if probes else []
@@ -829,12 +858,12 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
     expert_sources = expert_sources or {}
     cvs = list(map_fn(lambda t: verify_claim(client, t[1], frozenset({writer}), t[0], card, as_of, log=log,
                                              fallback=t[2], expert_pmids=expert_sources.get(t[0].id), search=search,
-                                             template_version=template_version), tasks))
+                                             template_version=template_version, sources=sources), tasks))
     added = {c.id for c in probes}
     for cv, c in zip(cvs, claims):
         if cv.id in added:
             cv.claim = c
-    searched = [p for e in (log or []) if e.get("kind") == "search" for p in e.get("pmids", [])]
+    searched = [p for e in log[log_start:] if e.get("kind") == "search" for p in e.get("pmids", [])]
     ver = Verification(card_id=card.id, claims=cvs, searched_pmids=list(dict.fromkeys(searched)))
     return add_strain_analogs(card, add_disease_analogs(card, ver, disease_restore))
 

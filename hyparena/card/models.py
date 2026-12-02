@@ -381,6 +381,7 @@ class EvidenceRecord(BaseModel):
     lab_or_cohort: str = ""                      # robustness counts distinct values
     derived_from: str = ""                       # set for reviews / reanalyses / curated copies: does not add robustness
     linked_pmid: str = ""                        # curated records: the paper they come from
+    pmid_provenance: str = ""                   # literature retrieval stage
     species: str = UNKNOWN
     strain: str = UNKNOWN                        # as reported: UM-HET3, C57BL/6J, N2 ...
     sex: Literal["male", "female", "both", "unknown"] = "unknown"   # of the animals or participants of the finding

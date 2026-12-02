@@ -30,7 +30,7 @@ def queries_of(log: list, claim_id: str) -> list[str]:
 
 def cross_read(client, family: str, avoid: frozenset, card: HypothesisCard, cvs: list[ClaimVerification],
                searched: dict[str, list[str]], as_of: Optional[str], template_version: str, log: Optional[list] = None,
-               fallback: Optional[str] = None, queries: Optional[dict[str, list[str]]] = None) -> tuple[list[ClaimVerification], dict]:
+               fallback: Optional[str] = None, queries: Optional[dict[str, list[str]]] = None, sources=None) -> tuple[list[ClaimVerification], dict]:
     """The claims' verifications with the records of the cross-link reading added, and what was read per claim."""
     from hyparena.reading.verifier import verify_claim
     from hyparena.search import search as srch, search_rank as rank
@@ -53,7 +53,7 @@ def cross_read(client, family: str, avoid: frozenset, card: HypothesisCard, cvs:
         if pick:
             new_cv = verify_claim(client, family, avoid, claim, card, as_of, log=log, fallback=fallback,
                                   expert_pmids=[(p, "cross-link: another search of the hypothesis") for p in pick],
-                                  search="fixed", template_version=template_version)
+                                  search="fixed", template_version=template_version, sources=sources)
             seen = {r.record_id for r in cv.evidence + cv.counterevidence}
             cv.evidence += [r for r in new_cv.evidence if r.record_id not in seen]
             cv.counterevidence += [r for r in new_cv.counterevidence if r.record_id not in seen]

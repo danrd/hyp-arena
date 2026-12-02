@@ -62,3 +62,24 @@ For retrospective cutoff T, use versioned releases available by T, or reconstruc
 ## Deliverables and decision
 
 First deliver a source-by-source adapter feasibility matrix and cached fixtures; then a frozen pilot protocol and shadow-run report (including negative results, source failures and costs). Do not launch paid runs until the user approves the protocol and budget. No new method version or scoring rule is proposed here. Use the existing computational pilot for actual data analysis. The near-term choice is between a minimal typed Open Targets + UniProt/Reactome implementation and an isolated upstream MCP prototype; compare engineering effort and evidence traceability before committing to either.
+
+## Initial pipeline integration
+
+The v4 configuration enables `external_sources: true`. Existing configurations without this key use the original reader and search. One shared cache stores the provider, request, retrieval date, source version when provided and response digest. Failed requests appear in the run log. Cached snapshots can be replayed without network access.
+
+For an explicit target and supported taxon, UniProt supplies reviewed identifiers and synonyms. The Reactome cross-reference supplies a pathway term through UniProt. Open Targets contributes up to five PMID leads when the human gene and disease resolve unambiguously. The two PubMed query stages remain the baseline. At most three additional candidates enter the same result cap, after deduplication and the PubMed date check. Current UniProt and Open Targets snapshots contribute historical search leads only when the captured snapshot predates or falls on the cutoff. For historical offline pathway tests use the dated Reactome distribution.
+
+For each reading pass the existing reader receives dated material for up to two primary articles, in candidate order. Europe PMC supplies access metadata and up to 4,500 characters of open methods and results per paper. On temporary failures the open text can also be read through the official NCBI PMC endpoint. ClinicalTrials.gov provides context on linked studies, including the planned endpoint and posted comparisons, groups and intervals. The reader grounds evidence in the article text, with the source location marked for a PMC quote. Trial context is separate from the citation text. Confirmed trial IDs carry the independence group where available. The registry attachment checks the declared study ID, its link to the article, the public version date and the result posting date. The live endpoint may supply a historical result when its last public update is within T. For open full texts, the cached text itself must be available by T in historical runs.
+
+The implementation uses bounded source requests and the usual reader call. Read coverage and judgement quality are measured separately. The source log records candidate provenance and the status of each attempted lookup. An external-source outage leaves baseline candidates and the available article text usable.
+
+
+The integration smoke test used five articles from the saved pools. Three yielded open methods or results and three distinct registered studies yielded posted results. One open article recovered through NCBI after a Europe PMC timeout. The CFTR–COPD lookup returned a Reactome pathway and five Open Targets PMID leads. Offline replay reproduced the source outputs, including the recorded timeout and recovery. The November cutoff admitted the already posted trial version and withheld the new full-text and target snapshots. The smoke test used no model calls. The paired calibration remains the test of changes in reader accuracy.
+
+## Future work: knowledge graph
+
+Extend the existing `longevity-kg` observation store and article skeleton with versioned connections between article, registry entry, study, cohort, comparison and measured outcome. Store groups, timepoint, effect estimate, uncertainty and source fragment on the measured observation. Keep both reports when they concern the same cohort. Model overlapping and pooled cohorts explicitly so that a secondary analysis does not become an independent replication.
+
+Index UniProt identifiers, species and Reactome pathway memberships for retrieval. Attach Open Targets leads to the corresponding literature. Use a separate assertion linking a dated observation to a hypothesis claim and preserve the reader decision and its provenance there. When a new claim reuses a known study, use the saved study facts and resolve the comparison in that new context.
+
+Start with the paired reading calibration on the same PMIDs and a fixed set of overlap and mismatch examples. Measure precision, recall, duplicate evidence, model reads and retrieval time. Reuse the current SQLite storage and paper skeleton for this experiment. Model-assisted matching remains important given the measured coverage gap of the prior skeleton experiment. [Reading benchmark](../method/reading.md)

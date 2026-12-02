@@ -144,6 +144,16 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
             raise ValueError("custom client requires explicit verifiers, the run's call cap, and fake=False")
         client, families = llm_client, list(dict.fromkeys([normalizer_family, *verifiers]))
     cfg_extra = yaml.safe_load(Path(config).read_text()) or {}
+    sources = None
+    source_http = None
+    if cfg_extra.get("external_sources") and not fake:
+        from httpx import Client
+        from hyparena.tools.external_sources import ExternalSources
+        from hyparena.tools.source_cache import SourceCache
+
+        source_http = Client(timeout=8, follow_redirects=True)
+        source_root = Path(__file__).resolve().parents[1] / "data" / "cache" / "sources"
+        sources = ExternalSources(SourceCache(source_root, source_http), as_of)
     search_mode = cfg_extra.get("search", "keywords")                  # `search: model` in the config
     if cfg_extra.get("full_text") == "pmc":                            # sources experiment arm B: read PMC full texts where allowed
         search_mode += "+fulltext"
@@ -226,7 +236,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
         ver = verify(client, verifiers or families, writer, card, as_of=as_of, log=log, map_fn=pool.map, search=search_mode,
                      template_version=verify_version,
                      expert_sources=ex.sources(layer, card.id), fallback_families=families,
-                     disease_restore=ex.restored_records(layer, card.id), probes=legacy)
+                     disease_restore=ex.restored_records(layer, card.id), probes=legacy, sources=sources)
         ver.alternatives += alternatives.competitor_rows(
             [by_card[h] for h in rivals.get(card.id, []) if h not in dup_of])
         if v3_like:                                         # alternatives proposed over the abstracts read for this card
@@ -251,14 +261,14 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                             role="premise", source_span="", note=ALTERNATIVE_NOTE)
                 alt_ver[alt.id] = _vc(client, checker, frozenset({writer}), ac, card, as_of, log=log,
                                       expert_pmids=[(p, "proposed alternative support") for p in alt.support_pmids],
-                                      search=search_mode, template_version=verify_version)
+                                      search=search_mode, template_version=verify_version, sources=sources)
             if cross_link:                                  # 2026-11-15: an outcome or step also reads the alternatives' papers
                 from hyparena.reading import cross_link as xl
                 own_log = log[log_start:]
                 searched = xl.searched_by_claim(own_log)
                 cvs, x["cross_link"] = xl.cross_read(client, checker, frozenset({writer}), card, x["verification"].claims,
                                                      searched, as_of, verify_version, log=log, fallback=None,
-                                                     queries={c: xl.queries_of(own_log, c) for c in searched})
+                                                     queries={c: xl.queries_of(own_log, c) for c in searched}, sources=sources)
                 x["verification"] = xl.refinalize(card, x["verification"], cvs)
             x["v3"] = rules_v3.evaluate(card, x["verification"].claims, alt_ver).as_dict()
             x["v3_alternatives"] = {k: v.model_dump(by_alias=True) for k, v in alt_ver.items()}
@@ -305,6 +315,8 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
         triples.append((card, x["verification"], x["extra"]))
         on_stage(f"{card.id} проверена; вызовов: {client.calls}")
     pool.shutdown()
+    if source_http is not None:
+        source_http.close()
     gap = []
     try:
         ranking = rank(triples, K=K, k_top=k_top, prefer=ex.preferences(layer)) if triples else None
@@ -337,6 +349,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                      "admission": "graded" if _rules.GRADED_CONTEXT else "strict", "method": method,
                      **({"method_version": METHOD_V4_VERSION if method == "v4" else METHOD_VERSION,
                          "propose_alternatives_version": proposal_version} if v3_like else {}),
+                     **({"external_sources": True} if sources is not None else {}),
                      "as_of": as_of, "fake": fake, "k_top": k_top, **({"spec": spec_entry} if spec_entry else {}),
                      "indicator_set": {"sha256": iset, "ids": [s.id for s in ind.INDICATORS]},
                      "profiles": {n: {"tiers": p.tiers, "version": p.version, "description": p.description}

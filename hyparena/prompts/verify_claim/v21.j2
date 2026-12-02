@@ -34,6 +34,12 @@ Abstracts:
 {% for a in abstracts %}
 [PMID {{ a.pmid }}] {{ a.year }}{% if a.review %} (review){% endif %}. {{ a.title }}
 {{ a.abstract }}
+{% if a.trial_context is defined %}
+Registry context for this paper (study linkage, endpoints, timing and uncertainty). Use this to check what was
+tested. Quote the paper excerpt above for any evidence record. Registration describes the plan.
+{% for trial in a.trial_context %}{{ trial }}
+{% endfor %}
+{% endif %}
 
 {% endfor %}
 For every abstract that contains a sentence relevant to this claim, return one record:

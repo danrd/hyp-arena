@@ -12,7 +12,10 @@ for the keyword queries; relevance labels on 16 claims: 3.8 directly relevant pa
 from __future__ import annotations
 
 from collections import Counter
+from itertools import zip_longest
 from typing import Optional
+
+import httpx
 
 TOP_SEEDS, KEEP_SEEDS = 5, 10
 PER_QUERY, LINKED_MAX, RATED, FILL, CAP = 200, 600, 100, 10, 20      # search mode "filtered" (retrieve_filtered)
@@ -317,6 +320,7 @@ def retrieve_two_stage(
     retmax: int = CAP,
     log: Optional[list] = None,
     search_fn=None,
+    sources=None,
 ) -> tuple[list[str], dict[str, str]]:
     """Run the 2+2 two-stage retrieval within the same CAP budget and return (pmids, provenance_by_pmid).
 
@@ -347,6 +351,30 @@ def retrieve_two_stage(
         if len(merged) >= retmax:
             break
 
+    source_trace: list[dict] = []
+    if sources is not None and plan["stage_1_mechanism"]:
+        leads = sources.search_leads(claim, card, plan["stage_1_mechanism"][0], source_trace)
+        optional = {"open_targets": leads.pmids}
+        for origin, query in leads.queries:
+            try:
+                optional[origin] = [str(p) for p in (search_fn(query, min(5, retmax), as_of) or [])]
+                source_trace.append({"source": origin, "query": query, "candidates": optional[origin]})
+            except (httpx.HTTPError, RuntimeError):
+                source_trace.append({"source": origin, "status": "search_unavailable"})
+        extra: dict[str, str] = {}
+        for hits in zip_longest(*optional.values()):
+            for origin, hit in zip(optional, hits):
+                if hit and hit.isascii() and hit.isdigit() and hit not in provenance:
+                    extra.setdefault(hit, origin)
+        try:
+            dated = _dated(list(extra), as_of)
+        except (httpx.HTTPError, RuntimeError):
+            dated = []
+            source_trace.append({"source": "pubmed", "status": "lead_date_check_unavailable"})
+        selected = dated[:min(3, max(0, retmax - 1))]
+        merged = merged[:retmax - len(selected)] + selected
+        provenance = {pmid: extra[pmid] if pmid in extra else provenance[pmid] for pmid in merged}
+
     if log is not None:
         log.append(
             {
@@ -357,6 +385,7 @@ def retrieve_two_stage(
                 "stage_2_queries": plan["stage_2_contribution"],
                 "selected": merged,
                 "pmid_provenance": provenance,
+                **({"external_sources": source_trace} if source_trace else {}),
             }
         )
     return merged, provenance

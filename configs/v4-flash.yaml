@@ -17,6 +17,7 @@ models:
      generation: {max_tokens: 4000, extra_body: {thinking: {type: disabled}}}}
 
 search: two_stage
+external_sources: true
 admission: graded
 method: v4
 normalize_version: v19

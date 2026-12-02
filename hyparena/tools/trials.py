@@ -9,6 +9,7 @@ import json
 import threading
 import time
 import urllib.parse
+from datetime import date
 from pathlib import Path
 from typing import Optional
 
@@ -92,6 +93,62 @@ def _record_text(study: dict) -> str:
             lines.append(f"Analysis: {a.get('statisticalMethod', '')}, p = {a.get('pValue', '')}. "
                          f"{a.get('pValueComment', '') or ''}".strip())
     return "\n".join(lines)
+
+
+def outcome_snapshot(study: dict, as_of: date) -> dict:
+    """Project a dated registry snapshot into protocol and posted outcome records.
+
+    A current record updated after the cutoff needs a historical version before
+    it can be used for an as-of claim. A merely submitted result is unavailable.
+    """
+    protocol = study.get("protocolSection") or {}
+    status = protocol.get("statusModule") or {}
+    snapshot = {
+        "nct_id": (protocol.get("identificationModule") or {}).get("nctId"),
+        "as_of": as_of.isoformat(),
+        "record_first_posted": _posted(status, "studyFirstPostDateStruct"),
+        "snapshot_posted": _posted(status, "lastUpdatePostDateStruct"),
+        "results_first_posted": _posted(status, "resultsFirstPostDateStruct"),
+    }
+    first, version, published = (snapshot[k] for k in (
+        "record_first_posted", "snapshot_posted", "results_first_posted",
+    ))
+    cutoff = snapshot["as_of"]
+    if not first or not version:
+        return {**snapshot, "status": "record_date_unknown"}
+    if first > cutoff:
+        return {**snapshot, "status": "record_after_cutoff"}
+    if version > cutoff:
+        return {**snapshot, "status": "historical_version_needed"}
+
+    results = study.get("resultsSection") or {}
+    rows = (results.get("outcomeMeasuresModule") or {}).get("outcomeMeasures") or []
+    protocol_outcomes = protocol.get("outcomesModule") or {}
+    design = protocol.get("designModule") or {}
+    projected = {
+        **snapshot,
+        "registered_primary": protocol_outcomes.get("primaryOutcomes") or [],
+        "registered_secondary": protocol_outcomes.get("secondaryOutcomes") or [],
+        "design": design.get("designInfo") or {},
+        "enrollment": design.get("enrollmentInfo") or {},
+        "arms_and_interventions": protocol.get("armsInterventionsModule") or {},
+    }
+    if not published or published > cutoff:
+        return {**projected, "status": "protocol_only"}
+    return {
+        **projected,
+        "status": "posted_results" if rows else "protocol_only",
+        "primary_results": [row for row in rows if row.get("type") == "PRIMARY"],
+        "secondary_results": [row for row in rows if row.get("type") == "SECONDARY"],
+    }
+
+
+def _posted(status: dict, key: str) -> Optional[str]:
+    value = (status.get(key) or {}).get("date")
+    try:
+        return date.fromisoformat(value).isoformat()
+    except (TypeError, ValueError):
+        return None
 
 
 def registry_text(nct: str) -> Optional[str]:
