@@ -6,18 +6,28 @@ both outcomes, and keeps at most 5. The support of each alternative is checked b
 """
 from __future__ import annotations
 
+import re
 import typing
 from typing import Optional
 
 from hyparena.card.llm import ask
 from hyparena.alternatives.informativeness import _norm
 from hyparena.alternatives.threats import is_methodological
-from hyparena.card.models import HypothesisCard, ProposedAlternative, Relation
+from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative, Relation
 from hyparena.scoring.rules_v32 import THREAT_CHECKLIST
 
 MAX_ALTERNATIVES = 5
 MAX_ABSTRACTS = 25
 GROUNDED_VERSION = "v3"
+I_TRIAL_A_REF = 0.50
+I_TRIAL_TOP_K = 3
+
+_ALT_STOPWORDS = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "than",
+    "rather", "effect", "effects", "via", "due", "not", "can", "may", "are", "was", "were",
+    "has", "have", "been", "does", "only", "same", "other", "both", "all", "its", "their",
+    "change", "changes", "result", "results", "study", "trial", "group", "groups",
+})
 
 
 def _experiment(card: HypothesisCard) -> str:
@@ -207,3 +217,229 @@ def propose(client, family: str, card: HypothesisCard, abstracts: dict[str, dict
             continue
         out.append(alt)
     return out
+
+
+def _stem_token(tok: str) -> str:
+    if len(tok) > 5 and tok.endswith("ies"):
+        return tok[:-3] + "y"
+    if len(tok) > 4 and tok.endswith("es") and tok[-3] in ("s", "x", "z", "h"):
+        return tok[:-2]
+    if len(tok) > 4 and tok.endswith("s") and not tok.endswith("ss"):
+        return tok[:-1]
+    return tok
+
+
+def _content_tokens(*texts: str) -> set[str]:
+    words = re.findall(r"[a-z0-9]{3,}", " ".join(texts).lower())
+    return {_stem_token(w) for w in words if w not in _ALT_STOPWORDS and _stem_token(w) not in _ALT_STOPWORDS}
+
+
+def _jaccard(a: set[str], b: set[str]) -> float:
+    if not a or not b:
+        return 0.0
+    return len(a & b) / len(a | b)
+
+
+def _alt_signature(alt: ProposedAlternative) -> tuple[str, str, str]:
+    return (_norm(alt.subject.label), str(alt.relation), _norm(alt.object.label))
+
+
+def _same_explanation(a: ProposedAlternative, b: ProposedAlternative) -> bool:
+    """True when two proposed alternatives are duplicates or paraphrases of the same competing mechanism."""
+    if _alt_signature(a) == _alt_signature(b):
+        return True
+    core_a = _content_tokens(a.subject.label, a.object.label)
+    core_b = _content_tokens(b.subject.label, b.object.label)
+    if _jaccard(core_a, core_b) >= 0.55:
+        return True
+    full_a = _content_tokens(a.subject.label, a.object.label, a.prediction_alternative)
+    full_b = _content_tokens(b.subject.label, b.object.label, b.prediction_alternative)
+    if _jaccard(full_a, full_b) >= 0.55:
+        return True
+    pmids_a = {str(p).replace("PMID:", "").strip() for p in (a.support_pmids or []) if str(p).strip()}
+    pmids_b = {str(p).replace("PMID:", "").strip() for p in (b.support_pmids or []) if str(p).strip()}
+    if pmids_a and pmids_a == pmids_b and (a.on_positive, a.on_negative) == (b.on_positive, b.on_negative):
+        wide_a = _content_tokens(a.subject.label, a.object.label, a.rationale, a.prediction_alternative)
+        wide_b = _content_tokens(b.subject.label, b.object.label, b.rationale, b.prediction_alternative)
+        if _jaccard(wide_a, wide_b) >= 0.25:
+            return True
+    return False
+
+
+def _merge_unique_records(recs: list[EvidenceRecord]) -> list[EvidenceRecord]:
+    """Keep one record per record_id so duplicated alternatives never double-count the same paper."""
+    seen: dict[str, EvidenceRecord] = {}
+    out: list[EvidenceRecord] = []
+    for r in recs:
+        key = r.record_id or f"anon:{_norm(r.quote)}"
+        if key not in seen:
+            seen[key] = r
+            out.append(r)
+    return out
+
+
+def deduplicate_alternatives(
+    alts: list[ProposedAlternative],
+    alt_verifications: Optional[dict[str, ClaimVerification]] = None,
+    *,
+    dedup: bool = True,
+    exclude_methodological: bool = True,
+) -> list[dict]:
+    """Cluster duplicate/paraphrased competing explanations and compute deduplicated support `a` and
+    conservative discrimination `d` for each unique group.
+    """
+    from hyparena.scoring import rules_v32 as r32, v3_levels as lv
+
+    filtered = [
+        alt for alt in (alts or [])
+        if not (exclude_methodological and THREAT_CHECKLIST and is_methodological(alt))
+    ]
+    clusters: list[list[ProposedAlternative]] = []
+    for alt in filtered:
+        if dedup:
+            placed = False
+            for cl in clusters:
+                if any(_same_explanation(alt, member) for member in cl):
+                    cl.append(alt)
+                    placed = True
+                    break
+            if not placed:
+                clusters.append([alt])
+        else:
+            clusters.append([alt])
+
+    alt_ver = alt_verifications or {}
+    groups: list[dict] = []
+    with r32.method(v36=True):
+        for cl in clusters:
+            rep = cl[0]
+            a_claim = Claim(
+                id=rep.id,
+                subject=rep.subject,
+                relation=rep.relation,
+                object=rep.object,
+                qualifiers=rep.qualifiers,
+                role="premise",
+                source_span="",
+            )
+            ev_recs = _merge_unique_records([r for m in cl for r in (alt_ver[m.id].evidence if m.id in alt_ver else [])])
+            ct_recs = _merge_unique_records([r for m in cl for r in (alt_ver[m.id].counterevidence if m.id in alt_ver else [])])
+            F = r32.side_weight(ev_recs, a_claim, False, True, True)
+            A = r32.side_weight(ct_recs, a_claim, True, True, True)
+            a_val = max(0.0, 2.0 * (r32.link_point(F, A) - 0.5))
+            d_vals = [
+                max(lv.weight("discrimination", m.on_positive), lv.weight("discrimination", m.on_negative))
+                for m in cl
+            ]
+            d_val = min(d_vals) if d_vals else 0.0
+            pmids = sorted({
+                str(p).replace("PMID:", "").strip()
+                for m in cl
+                for p in (m.support_pmids or [])
+                if str(p).strip()
+            })
+            loophole = next((m.loophole for m in cl if (m.loophole or "").strip()), "")
+            groups.append({
+                "id": rep.id,
+                "ids": [m.id for m in cl],
+                "label": f"{rep.subject.label} — {rep.relation} — {rep.object.label}",
+                "a": round(a_val, 4),
+                "d": round(d_val, 4),
+                "F": round(F, 4),
+                "A": round(A, 4),
+                "on_positive": rep.on_positive,
+                "on_negative": rep.on_negative,
+                "support_pmids": pmids,
+                "loophole": loophole,
+                "is_open": d_val < 1.0,
+            })
+    return groups
+
+
+def trial_informativeness(
+    card: HypothesisCard,
+    alt_verifications: Optional[dict[str, ClaimVerification]] = None,
+    *,
+    a_ref: float = I_TRIAL_A_REF,
+    top_k: Optional[int] = I_TRIAL_TOP_K,
+    dedup: bool = True,
+    exclude_methodological: bool = True,
+) -> dict:
+    """Smoothed trial informativeness `I_trial = Σ(a_g · d_g) / (Σ a_g + A_ref)` after deduplication.
+
+    Selection rule when `top_k` is set: keeps the Top-`top_k` highest-support discriminated groups (`d > 0`)
+    PLUS all open competing groups (`d == 0`), preventing both weak-row spamming and hiding a strong open
+    competitor behind closed alternatives. Returns `status = 'unassessed'` and `I_trial = None` when no
+    supported alternative exists.
+    """
+    raw_alts = [
+        alt for alt in (card.proposed_alternatives or [])
+        if not (exclude_methodological and THREAT_CHECKLIST and is_methodological(alt))
+    ]
+    groups = deduplicate_alternatives(
+        raw_alts,
+        alt_verifications,
+        dedup=dedup,
+        exclude_methodological=False,
+    )
+    supported = [g for g in groups if g["a"] > 0.0]
+
+    open_groups = [g for g in supported if g["d"] < 1.0]
+    strongest_open = None
+    if open_groups:
+        top_open = max(open_groups, key=lambda g: (1 if g["d"] == 0.0 else 0, g["a"] * (1.0 - g["d"]), g["a"]))
+        strongest_open = {
+            "id": top_open["id"],
+            "ids": top_open["ids"],
+            "label": top_open["label"],
+            "a": top_open["a"],
+            "d": top_open["d"],
+            "open_mass": round(top_open["a"] * (1.0 - top_open["d"]), 4),
+            "support_pmids": top_open["support_pmids"],
+            "loophole": top_open["loophole"],
+        }
+
+    if not supported:
+        return {
+            "status": "unassessed",
+            "I_trial": None,
+            "I_alt": None,
+            "A_ref": a_ref,
+            "top_k": top_k,
+            "total_support": 0.0,
+            "discriminated_support": 0.0,
+            "n_raw": len(raw_alts),
+            "n_dedup": len(groups),
+            "n_supported": 0,
+            "n_used": 0,
+            "strongest_open_competitor": None,
+            "groups": groups,
+        }
+
+    if top_k is None:
+        used = sorted(supported, key=lambda g: (-g["a"], g["d"], g["id"]))
+    else:
+        closed_or_weak = sorted([g for g in supported if g["d"] > 0.0], key=lambda g: (-g["a"], g["d"], g["id"]))[:top_k]
+        fully_open = sorted([g for g in supported if g["d"] == 0.0], key=lambda g: (-g["a"], g["id"]))
+        used = sorted([*closed_or_weak, *fully_open], key=lambda g: (-g["a"], g["d"], g["id"]))
+
+    total_a = sum(g["a"] for g in used)
+    disc_a = sum(g["a"] * g["d"] for g in used)
+    i_alt = round(disc_a / total_a, 4) if total_a > 0 else None
+    i_trial = round(disc_a / (total_a + a_ref), 4) if (total_a + a_ref) > 0 else None
+
+    return {
+        "status": "assessed",
+        "I_trial": i_trial,
+        "I_alt": i_alt,
+        "A_ref": a_ref,
+        "top_k": top_k,
+        "total_support": round(total_a, 4),
+        "discriminated_support": round(disc_a, 4),
+        "n_raw": len(raw_alts),
+        "n_dedup": len(groups),
+        "n_supported": len(supported),
+        "n_used": len(used),
+        "strongest_open_competitor": strongest_open,
+        "groups": used,
+    }

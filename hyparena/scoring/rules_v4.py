@@ -80,6 +80,10 @@ class V4Result:
     feasibility: float = 0.0
     execution_readiness: dict = field(default_factory=dict)
     routed_contradicting_alt_pmids: dict[str, list[str]] = field(default_factory=dict)
+    trial_informativeness: Optional[dict] = None
+    precision_diagnostic: Optional[dict] = None
+    operational_feasibility: Optional[dict] = None
+    i_unassessed: bool = False
 
     def as_dict(self) -> dict:
         return asdict(self)
@@ -348,8 +352,20 @@ def evaluate(
     implementation: Optional[dict] = None,
     as_of: str = "",
     experiment_text: str = "",
+    use_i_trial: bool = False,
+    use_operational_feasibility: bool = False,
+    candidate_v43: bool = False,
 ) -> V4Result:
-    """Evaluate one hypothesis under Method v4.2 (`V4Result`)."""
+    """Evaluate one hypothesis under Method v4.2 (`V4Result`), always attaching Patch 2 (`trial_informativeness`)
+    and Patch 3 (`precision_diagnostic`, `operational_feasibility`) diagnostics.
+
+    Pass `candidate_v43=True` (or `use_i_trial=True` / `use_operational_feasibility=True`) to score `I` and/or
+    `feasibility` with the calibrated candidate rules for A/B comparison against the frozen `v4.2` baseline.
+    """
+    if candidate_v43:
+        use_i_trial = True
+        use_operational_feasibility = True
+
     c4, cvs4, alt_ver4, routed_pmids, bg_refuted = prepare_for_v4(
         card, ver_claims, alt_verifications, experiment_text=experiment_text
     )
@@ -367,8 +383,15 @@ def evaluate(
         gate = "filtered"
         gate_reason = "unsafe_protocol"
 
+    trial_info = alternatives_v3.trial_informativeness(c4, alt_ver4)
+    i_unassessed = bool(use_i_trial and trial_info["I_trial"] is None)
+    raw_i = (
+        (float(trial_info["I_trial"]) if trial_info["I_trial"] is not None else 0.0)
+        if use_i_trial
+        else base.I
+    )
     aligned_i = _align_informativeness_v42(
-        base.I, card, c4, implementation=implementation, source_text=experiment_text
+        raw_i, card, c4, implementation=implementation, source_text=experiment_text
     )
 
     orig_card_copy = copy.deepcopy(card)
@@ -384,14 +407,28 @@ def evaluate(
         chain_sum["background_gate"]["gate_ok"] = False
 
     ck_diag = threats.checklist_diagnostic(c4, parse_preclinical=True)
-    feas_score = v3_extra.feasibility(
-        c4, as_of, implementation, claim_aligned=True, experiment_text=experiment_text
-    )
     feas_diag = v3_extra.feasibility_diagnostic(c4, as_of, implementation)
+    raw_r_sc = feas_diag["execution_readiness"]["readiness_score"]
+    raw_r_rsn = feas_diag["execution_readiness"]["readiness_reason"]
+    op_feas = v3_extra.operational_feasibility(
+        c4,
+        as_of,
+        implementation,
+        claim_aligned=True,
+        experiment_text=experiment_text,
+        offline_readiness=(raw_r_sc, raw_r_rsn),
+    )
+    feas_score = (
+        op_feas["score"]
+        if use_operational_feasibility
+        else v3_extra.feasibility(
+            c4, as_of, implementation, claim_aligned=True, experiment_text=experiment_text
+        )
+    )
     r_sc, r_rsn = v3_extra.safety_readiness_cap(
         c4,
-        feas_diag["execution_readiness"]["readiness_score"],
-        feas_diag["execution_readiness"]["readiness_reason"],
+        raw_r_sc,
+        raw_r_rsn,
         implementation,
         experiment_text,
     )
@@ -406,7 +443,7 @@ def evaluate(
         P_lo=base.P_lo,
         P_hi=base.P_hi,
         I=aligned_i,
-        raw_I=base.I,
+        raw_I=raw_i,
         headroom_I=base.headroom_I,
         V=round(base.P * aligned_i, 6) if gate == "pass" else 0.0,
         scope=base.scope,
@@ -423,4 +460,8 @@ def evaluate(
         feasibility=feas_score,
         execution_readiness=feas_diag["execution_readiness"],
         routed_contradicting_alt_pmids=routed_pmids,
+        trial_informativeness=trial_info,
+        precision_diagnostic=op_feas["precision"],
+        operational_feasibility=op_feas,
+        i_unassessed=i_unassessed,
     )

@@ -1597,3 +1597,230 @@ def test_v23_related_vs_insufficient_boundary_and_guard():
     novelty_cvs = rules_v4.novelty_verifications_v4(c4, raw, prepared)
     assert prepared[0].evidence == []
     assert novelty_cvs[0].evidence == []
+
+
+def test_patch2_trial_informativeness_invariants(monkeypatch):
+    from hyparena.alternatives import alternatives_v3
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative
+    from hyparena.scoring import rules_v4, v3_extra
+
+    monkeypatch.setattr(v3_extra, "readiness_assessment", lambda card, *a, **kw: (1.0, "approved"))
+
+    def _rec(pmid: str, *, design: str = "rct", n: int = 120, eff: str = "medium") -> EvidenceRecord:
+        return EvidenceRecord(
+            source="PubMed",
+            record_id=f"PMID:{pmid}",
+            design=design,
+            comparison="between_groups" if design == "rct" else "within_group",
+            n_total=n,
+            species="human",
+            quote=f"Study {pmid} showed {eff} effect on the competing pathway.",
+            quote_role="finding",
+            effect_class=eff,
+            outcome_match="same",
+            qualifiers_match={"intervention_match": "exact"},
+        )
+
+    def _alt(aid: str, subj: str, obj: str, pmids: list[str], *, pos: str = "eliminated") -> ProposedAlternative:
+        return ProposedAlternative(
+            id=aid,
+            subject=subj,
+            relation="other",
+            object=obj,
+            support_pmids=pmids,
+            control_span="Include direct muscle stimulation as an active control to isolate neuromuscular transmission.",
+            prediction_hypothesis="Improves nerve-evoked force selectively.",
+            prediction_alternative="Improves both nerve-evoked and direct force equally.",
+            loophole="" if pos == "eliminated" else "Uncontrolled alternative pathway.",
+            loophole_ruled_out_why="Direct stimulation control isolates synaptic effect." if pos == "eliminated" else "",
+            discrimination_version="v4",
+            on_positive=pos,
+            on_negative="unchanged",
+        )
+
+    base = _synthetic_v313_case()
+    base["card"]["proposed_alternatives"] = []
+    empty_card = HypothesisCard.model_validate(base["card"])
+    cvs = [ClaimVerification.model_validate(v) for v in base["verifications"].values()]
+
+    # 1. Zero supported alternatives -> unassessed (I_trial is None)
+    ti_empty = alternatives_v3.trial_informativeness(empty_card, {})
+    assert ti_empty["status"] == "unassessed" and ti_empty["I_trial"] is None and ti_empty["strongest_open_competitor"] is None
+    r_empty = rules_v4.evaluate(empty_card, cvs, {}, candidate_v43=True, experiment_text=empty_card.decisive_experiment.span)
+    assert r_empty.i_unassessed is True and r_empty.raw_I == 0.0
+
+    # 2. Exact duplicate + paraphrase -> 0.0000 drift
+    a1 = _alt("p1", "NMD670", "direct muscle contractility", ["30001"])
+    a1_dup = _alt("p2", "NMD670", "direct muscle contractility", ["30001"])
+    a1_para = _alt("p3", "NMD670 compound", "direct muscle contractility mechanism", ["30001"])
+    c_one = empty_card.model_copy(deep=True, update={"proposed_alternatives": [a1]})
+    c_dup = empty_card.model_copy(deep=True, update={"proposed_alternatives": [a1, a1_dup, a1_para]})
+    ver_one = {"p1": ClaimVerification(id="p1", evidence=[_rec("30001")])}
+    ver_dup = {
+        "p1": ClaimVerification(id="p1", evidence=[_rec("30001")]),
+        "p2": ClaimVerification(id="p2", evidence=[_rec("30001")]),
+        "p3": ClaimVerification(id="p3", evidence=[_rec("30001")]),
+    }
+    ti_one = alternatives_v3.trial_informativeness(c_one, ver_one)
+    ti_dup = alternatives_v3.trial_informativeness(c_dup, ver_dup)
+    assert ti_dup["n_dedup"] == 1
+    assert ti_dup["I_trial"] == ti_one["I_trial"]
+
+    # 3. Weak rows alone cannot reach high I_trial (unlike unsmoothed I_alt == 1.0)
+    w1 = _alt("w1", "circadian drift", "diurnal force variance", ["40001"])
+    w2 = _alt("w2", "room temperature", "skin impedance shift", ["40002"])
+    c_weak = empty_card.model_copy(deep=True, update={"proposed_alternatives": [w1, w2]})
+    ver_weak = {
+        "w1": ClaimVerification(id="w1", evidence=[_rec("40001", design="cells", n=10, eff="small")]),
+        "w2": ClaimVerification(id="w2", evidence=[_rec("40002", design="cells", n=10, eff="small")]),
+    }
+    ti_weak = alternatives_v3.trial_informativeness(c_weak, ver_weak)
+    assert ti_weak["I_alt"] == 1.0
+    assert ti_weak["I_trial"] is not None and ti_weak["I_trial"] < 0.30
+
+    # 4. Adding 4 distinct weak closed rows on top of 3 strong closed rows -> 0.0000 drift (Top-3 cap)
+    s1 = _alt("s1", "direct contractility", "sarcomere calcium sensitivity", ["50001"])
+    s2 = _alt("s2", "central motor drive", "cortical arousal gain", ["50002"])
+    s3 = _alt("s3", "glycogen sparing", "mitochondrial ATP turnover", ["50003"])
+    weak_extra = [
+        _alt("x1", "hydration status", "plasma osmolality drift", ["60001"]),
+        _alt("x2", "caffeine intake", "acute adenosine blockade", ["60002"]),
+        _alt("x3", "ambient humidity", "electrode contact drift", ["60003"]),
+        _alt("x4", "sleep duration", "overnight fatigue recovery", ["60004"]),
+    ]
+    ver_s3 = {f"s{i}": ClaimVerification(id=f"s{i}", evidence=[_rec(f"5000{i}")]) for i in (1, 2, 3)}
+    ver_s3_plus = {
+        **ver_s3,
+        **{f"x{i}": ClaimVerification(id=f"x{i}", evidence=[_rec(f"6000{i}", design="cells", n=10, eff="small")]) for i in (1, 2, 3, 4)},
+    }
+    ti_s3 = alternatives_v3.trial_informativeness(empty_card.model_copy(deep=True, update={"proposed_alternatives": [s1, s2, s3]}), ver_s3)
+    ti_s3_plus = alternatives_v3.trial_informativeness(empty_card.model_copy(deep=True, update={"proposed_alternatives": [s1, s2, s3, *weak_extra]}), ver_s3_plus)
+    assert ti_s3["n_dedup"] == 3
+    assert ti_s3_plus["I_trial"] == ti_s3["I_trial"]
+
+    # 5. Strong OPEN competitor cannot be hidden even behind 3 strong closed alternatives
+    open_comp = _alt("o1", "vascular perfusion", "microvascular oxygen delivery", ["70001"], pos="unchanged")
+    ver_open = {**ver_s3, "o1": ClaimVerification(id="o1", evidence=[_rec("70001")])}
+    ti_open = alternatives_v3.trial_informativeness(empty_card.model_copy(deep=True, update={"proposed_alternatives": [s1, s2, s3, open_comp]}), ver_open)
+    assert ti_open["I_trial"] < ti_s3["I_trial"] - 0.10
+    assert ti_open["strongest_open_competitor"] is not None
+    assert ti_open["strongest_open_competitor"]["id"] == "o1"
+    assert ti_open["strongest_open_competitor"]["d"] == 0.0
+
+
+def test_patch3_adequacy_mde_and_operational_feasibility(monkeypatch):
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative
+    from hyparena.scoring import rules_v4, v3_extra
+
+    monkeypatch.setattr(v3_extra, "readiness_assessment", lambda card, *a, **kw: (1.0, "approved"))
+
+    base = _synthetic_v313_case()
+    cvs = [ClaimVerification.model_validate(v) for v in base["verifications"].values()]
+    alt_rec = EvidenceRecord(
+        source="PubMed",
+        record_id="PMID:91001",
+        design="rct",
+        comparison="between_groups",
+        n_total=120,
+        species="human",
+        quote="Placebo expectation improved walking speed by 0.08 m/s.",
+        quote_role="finding",
+        effect_class="medium",
+        outcome_match="same",
+        qualifiers_match={"intervention_match": "exact"},
+    )
+
+    # 1. Control-arm tradeoff: adding a 3rd sham/reversed arm raises adequacy (I_trial) while lowering operational_feasibility
+    two_arm_dict = copy.deepcopy(base["card"])
+    two_arm_dict["decisive_experiment"]["arms"] = ["Active stimulation", "Usual care"]
+    two_arm_dict["decisive_experiment"]["span"] = "Randomize 60 older adults to active stimulation or usual care for 12 weeks."
+    two_arm_dict["proposed_alternatives"] = [
+        ProposedAlternative(
+            id="p1",
+            subject="cutaneous peripheral sensory drive",
+            relation="other",
+            object="nonspecific sympathetic arousal improving gait",
+            support_pmids=["91001"],
+            control_span="",
+            loophole="No reversed-polarity or matched-sensation control arm.",
+            discrimination_version="v4",
+            on_positive="unchanged",
+            on_negative="unchanged",
+        ).model_dump()
+    ]
+    three_arm_dict = copy.deepcopy(two_arm_dict)
+    three_arm_dict["decisive_experiment"]["arms"] = ["Active stimulation", "Reversed control", "Sham"]
+    three_arm_dict["decisive_experiment"]["span"] = (
+        "Randomize 90 older adults to active stimulation, reversed control, or sham for 12 weeks."
+    )
+    three_arm_dict["proposed_alternatives"][0].update({
+        "control_span": "active stimulation, reversed control, or sham",
+        "prediction_hypothesis": "Active outperforms both reversed control and sham.",
+        "prediction_alternative": "Active, reversed, and sham improve equally.",
+        "loophole": "",
+        "loophole_ruled_out_why": "Matched sham and reversed arms control sensation and expectation.",
+        "on_positive": "eliminated",
+    })
+    alt_vers = {"p1": ClaimVerification(id="p1", evidence=[alt_rec])}
+    c2 = HypothesisCard.model_validate(two_arm_dict)
+    c3 = HypothesisCard.model_validate(three_arm_dict)
+    r2 = rules_v4.evaluate(c2, cvs, alt_vers, candidate_v43=True, experiment_text=c2.decisive_experiment.span)
+    r3 = rules_v4.evaluate(c3, cvs, alt_vers, candidate_v43=True, experiment_text=c3.decisive_experiment.span)
+    assert r3.I > r2.I
+    assert r3.feasibility < r2.feasibility
+    assert r3.operational_feasibility["arm_count"] == 3 and r3.operational_feasibility["arm_burden_mult"] == 0.90
+
+    # No double counting when population_or_model is already insufficient in implementation
+    insuff_impl = {
+        "resource_tier": "3_human_ex_vivo_or_pilot",
+        "overall_evidence_status": "insufficient",
+        "min_readiness_score": 0.0,
+        "component_checks": [{"component": "population_or_model", "evidence_status": "insufficient"}],
+    }
+    op_insuff = v3_extra.operational_feasibility(c3, implementation=insuff_impl, experiment_text=c3.decisive_experiment.span)
+    assert op_insuff["arm_burden_mult"] == 1.0 and op_insuff["arm_burden_reason"] == "captured_by_model_readiness"
+
+    # 2. Bare N=24 without justification gives 0.000 delta on operational_feasibility & honest precision tier
+    bare_none_dict = copy.deepcopy(two_arm_dict)
+    bare_none_dict["decisive_experiment"]["n_planned"] = None
+    bare_none_dict["decisive_experiment"]["primary_outcome"] = "novel proprietary composite index"
+    bare_none_dict["decisive_experiment"]["span"] = "Randomize older adults to active stimulation or usual care for 12 weeks."
+    bare_n24_dict = copy.deepcopy(bare_none_dict)
+    bare_n24_dict["decisive_experiment"]["n_planned"] = 24
+    c_none = HypothesisCard.model_validate(bare_none_dict)
+    c_n24 = HypothesisCard.model_validate(bare_n24_dict)
+    op_none = v3_extra.operational_feasibility(c_none, experiment_text=c_none.decisive_experiment.span)
+    op_n24 = v3_extra.operational_feasibility(c_n24, experiment_text=c_n24.decisive_experiment.span)
+    assert op_n24["score"] == op_none["score"]
+    assert op_none["precision"]["tier"] == "unknown" and op_none["precision"]["null_inference_supported"] is False
+    assert op_n24["precision"]["tier"] == "resolvable_d_only"
+    assert op_n24["precision"]["clinical_mde_known"] is False
+    assert op_n24["precision"]["precision_class"] == "underpowered_for_typical"
+    assert op_n24["precision"]["d_min_80power"] > 1.0
+
+    # 3. 4-tier MDE waterfall: protocol_target, mcid_catalog, and paired vs parallel d_min sharpness
+    proto_dict = copy.deepcopy(bare_n24_dict)
+    proto_dict["decisive_experiment"]["n_planned"] = 80
+    proto_dict["decisive_experiment"]["precision_basis"] = "Powered at 80% for 0.1 m/s difference (SD 0.15 m/s)."
+    p_proto = v3_extra.precision_diagnostic(HypothesisCard.model_validate(proto_dict))
+    assert p_proto["tier"] == "protocol_target" and p_proto["null_inference_supported"] is True
+
+    mcid_dict = copy.deepcopy(bare_n24_dict)
+    mcid_dict["decisive_experiment"]["n_planned"] = 80
+    mcid_dict["decisive_experiment"]["primary_outcome"] = "Short Physical Performance Battery (SPPB)"
+    p_mcid = v3_extra.precision_diagnostic(HypothesisCard.model_validate(mcid_dict))
+    assert p_mcid["tier"] == "mcid_catalog"
+    assert p_mcid["mcid_match"]["measure"] == "SPPB" and p_mcid["mcid_match"]["mcid"] == 0.5
+    assert p_mcid["mcid_match"]["individual_vs_group_caveat"] is True
+
+    par_dict = copy.deepcopy(bare_n24_dict)
+    par_dict["decisive_experiment"]["n_planned"] = 40
+    par_dict["decisive_experiment"]["span"] = "Parallel two-arm RCT of 40 older adults."
+    pair_dict = copy.deepcopy(par_dict)
+    pair_dict["decisive_experiment"]["span"] = "Double-blind crossover within-subject RCT of 40 older adults."
+    p_par = v3_extra.precision_diagnostic(HypothesisCard.model_validate(par_dict))
+    p_pair = v3_extra.precision_diagnostic(HypothesisCard.model_validate(pair_dict))
+    assert p_par["design_pairing"] == "parallel" and p_pair["design_pairing"] == "paired"
+    assert p_pair["d_min_95ci"] < p_par["d_min_95ci"]
+    assert p_pair["d_min_95ci"] == round(1.96 / (40 ** 0.5), 3)
+    assert p_par["d_min_95ci"] == round(1.96 * ((2 / 20) ** 0.5), 3)

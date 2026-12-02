@@ -14,6 +14,8 @@ Candidates (user, 2026-11-05: compute all of them on the calibration for a rough
 """
 from __future__ import annotations
 
+import math
+import re
 from typing import Optional
 
 from hyparena.scoring import rules_v3 as r3
@@ -535,4 +537,255 @@ def feasibility_diagnostic(
         },
         "external_validity_flags": list(getattr(e, "external_validity_flags", None) or []),
         "safety_flags": list(getattr(e, "safety_flags", None) or []),
+    }
+
+
+ARM_BURDEN_MULT = {2: 1.0, 3: 0.90, 4: 0.82}
+_PAIRED_TOKENS = (
+    "crossover", "cross-over", "within-subject", "within-patient", "within-participant",
+    "paired", "split-body", "split-mouth", "contralateral",
+)
+_PSEUDOREPL_TOKENS = (
+    "cells per", "slices per", "sections per", "fields per", "replicates per",
+    "technical replicates", "measurements per",
+)
+_PROTOCOL_MDE_RE = re.compile(
+    r"(?:powered\s+(?:for|to\s+detect)|(?:80|85|90)\s*%\s*power|\bmcid\b|minimal\s+clinically\s+important|"
+    r"detect\s+(?:a|an)\s+[^.;]{1,50}?(?:difference|change|effect|reduction|increase|improvement))",
+    re.I,
+)
+
+
+def _parse_experiment_arms(e: DecisiveExperiment, text: str) -> int:
+    """Count distinct experimental arms from structured fields or protocol text."""
+    explicit = [str(a).strip() for a in (e.arms or []) if str(a).strip()]
+    if len(explicit) >= 2:
+        return len(explicit)
+    reg_arms = (e.registry or {}).get("arms") if isinstance(e.registry, dict) else None
+    if isinstance(reg_arms, list) and len(reg_arms) >= 2:
+        return len(reg_arms)
+    low = (text or e.span or "").lower()
+    if re.search(r"\b2\s*[x×]\s*2\b|\bfactorial\b|\b(?:four|4)[- ]arms?\b", low):
+        return 4
+    if re.search(r"\b(?:three|3)[- ]arms?\b", low):
+        return 3
+    if re.search(r"\b(?:two|2)[- ]arms?\b", low):
+        return 2
+    if e.design == "single_arm" or re.search(r"\bsingle[- ]arm\b", low):
+        return 1
+    if e.control in ("placebo", "active", "usual_care"):
+        return 2
+    return max(1, len(explicit))
+
+
+def _parse_independent_n(
+    e: DecisiveExperiment,
+    text: str,
+    arm_count: int,
+    is_paired: bool,
+) -> tuple[Optional[int], str]:
+    """Return `(n_per_contrast_unit, source)` without inflating by total multi-arm N."""
+    npc = str(getattr(e, "n_per_contrast", None) or "").strip()
+    if npc:
+        m = re.search(r"\b(\d+)\b", npc)
+        if m:
+            val = int(m.group(1))
+            if val > 0:
+                if "total" in npc.lower() and not is_paired and arm_count >= 2:
+                    return max(1, val // arm_count), "n_per_contrast_total_divided"
+                return val, "n_per_contrast"
+    low = (text or e.span or "").lower()
+    m_arm = re.search(r"\b(\d+)\s*(?:participants?|patients?|subjects?|adults?|mice|animals?|donors?)?\s*(?:per|/)\s*(?:arm|group)\b", low)
+    if m_arm:
+        val = int(m_arm.group(1))
+        if val > 0:
+            return val, "text_per_arm"
+    if e.n_planned is not None and e.n_planned > 0:
+        if is_paired or arm_count <= 1:
+            return int(e.n_planned), "n_planned_paired_or_single"
+        return max(1, int(e.n_planned) // arm_count), "n_planned_per_arm"
+    return None, "missing"
+
+
+def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> dict:
+    """4-tier precision & MDE diagnostic for the proposed decisive experiment:
+    1. `protocol_target`: author states target effect / precision basis for the contrast.
+    2. `mcid_catalog`: outcome matches a published clinical MCID in `effect_class._MCIDS`
+       (with explicit individual-vs-group caveat).
+    3. `resolvable_d_only`: independent unit count & pairing allow scale-free `d_min` diagnostic
+       (`1.96 * sqrt(2/n)` parallel vs `1.96 / sqrt(n)` paired), without clinical MDE.
+    4. `unknown`: missing independent N / variance / target — null inference unsupported.
+    """
+    from hyparena.reading import effect_class as ec
+
+    e = card.decisive_experiment
+    exp_txt = experiment_text or e.span or ""
+    reg_model = str((e.registry or {}).get("model") or "").lower() if isinstance(e.registry, dict) else ""
+    is_paired = ("crossover" in reg_model) or any(tok in exp_txt.lower() for tok in _PAIRED_TOKENS)
+    arm_count = _parse_experiment_arms(e, exp_txt)
+    n_unit, n_source = _parse_independent_n(e, exp_txt, arm_count, is_paired)
+
+    d_min_95ci: Optional[float] = None
+    d_min_80power: Optional[float] = None
+    precision_class = "unknown"
+    if n_unit is not None and n_unit >= 2:
+        se = (1.0 / math.sqrt(n_unit)) if is_paired else math.sqrt(2.0 / n_unit)
+        d_min_95ci = round(1.96 * se, 3)
+        d_min_80power = round(2.80 * se, 3)
+        if d_min_80power <= 0.35:
+            precision_class = "high"
+        elif d_min_80power <= 0.65:
+            precision_class = "moderate"
+        elif d_min_80power <= 1.0:
+            precision_class = "coarse"
+        else:
+            precision_class = "underpowered_for_typical"
+
+    outcome_hay = " ".join([
+        e.primary_outcome or "",
+        " ".join(e.primary_outcomes or []),
+        card.pico.outcome.metric or "",
+    ])
+    mcid_match: Optional[dict] = None
+    for name, rx, _num_rx, mcid in ec._MCIDS:
+        if re.search(rx, outcome_hay, re.I):
+            mcid_match = {
+                "measure": name,
+                "mcid": mcid,
+                "unit": ec._MCID_UNITS[name],
+                "individual_vs_group_caveat": True,
+            }
+            break
+
+    proto_basis = (getattr(e, "precision_basis", "") or "").strip()
+    proto_status = getattr(e, "precision_status", None)
+    has_protocol_target = bool(
+        proto_basis
+        or proto_status == "stated_for_contrast"
+        or _PROTOCOL_MDE_RE.search(exp_txt)
+    )
+
+    if has_protocol_target:
+        tier = "protocol_target"
+        mde_source = "protocol"
+        clinical_mde_known = True
+        null_inference_supported = bool(n_unit is not None and n_unit >= 2)
+    elif mcid_match is not None:
+        tier = "mcid_catalog"
+        mde_source = "mcid_catalog"
+        clinical_mde_known = True
+        null_inference_supported = bool(n_unit is not None and n_unit >= 2)
+    elif n_unit is not None and n_unit >= 2:
+        tier = "resolvable_d_only"
+        mde_source = "standardized_d_only"
+        clinical_mde_known = False
+        null_inference_supported = False
+    else:
+        tier = "unknown"
+        mde_source = "unknown"
+        clinical_mde_known = False
+        null_inference_supported = False
+
+    exp_unit = (getattr(e, "experimental_unit", "") or "").strip()
+    pseudorepl = any(tok in exp_txt.lower() for tok in _PSEUDOREPL_TOKENS) or (
+        bool(exp_unit) and any(tok in exp_unit.lower() for tok in ("cell", "slice", "section", "field", "well"))
+        and "donor" not in exp_unit.lower() and "animal" not in exp_unit.lower()
+    )
+
+    return {
+        "tier": tier,
+        "mde_source": mde_source,
+        "clinical_mde_known": clinical_mde_known,
+        "null_inference_supported": null_inference_supported,
+        "design_pairing": "paired" if is_paired else "parallel",
+        "arm_count": arm_count,
+        "n_per_contrast_unit": n_unit,
+        "n_source": n_source,
+        "d_min_95ci": d_min_95ci,
+        "d_min_80power": d_min_80power,
+        "precision_class": precision_class,
+        "protocol_basis": proto_basis,
+        "mcid_match": mcid_match,
+        "experimental_unit": exp_unit,
+        "pseudoreplication_risk": pseudorepl,
+    }
+
+
+def _model_already_insufficient(implementation: Optional[dict]) -> bool:
+    if not isinstance(implementation, dict) or not implementation.get("component_checks"):
+        return False
+    return any(
+        isinstance(cc, dict)
+        and str(cc.get("component") or "").lower() in ("population_or_model", "system_or_population_fit")
+        and str(cc.get("evidence_status") or "").lower() == "insufficient"
+        for cc in implementation["component_checks"]
+    )
+
+
+def operational_feasibility(
+    card: HypothesisCard,
+    as_of: str = "",
+    implementation: Optional[dict] = None,
+    *,
+    claim_aligned: bool = True,
+    experiment_text: str = "",
+    offline_readiness: Optional[tuple[Optional[float], str]] = None,
+) -> dict:
+    """Operational feasibility decoupled from raw sample-size (`n_score`) bonus:
+    - Uses claim-aligned `system`, `duration` (with `PRECLINICAL_SCALE_FEE` for human prerequisites),
+      and weak-link `readiness` (including safety caps and readiness floor multiplier).
+    - Bare `n_planned` no longer adds a free feasibility boost; statistical precision is reported
+      separately in `precision_diagnostic`.
+    - Adds a non-double-counted multi-arm control burden (`3` arms -> `0.90x`, `4+` arms -> `0.82x`)
+      unless `population_or_model` is already penalized as `insufficient` in readiness.
+    """
+    e = card.decisive_experiment
+    exp_txt = experiment_text or e.span or ""
+    is_hum = claim_is_human(card, exp_txt) if claim_aligned else False
+    is_prereq = _is_human_prerequisite(card, implementation, exp_txt) if claim_aligned else False
+    sys_score = 0.0 if (claim_aligned and is_hum and e.system in SYSTEM_COST) else SYSTEM_COST.get(e.system)
+    dur_raw = DURATION_COST.get(e.duration_class)
+    dur_score = (dur_raw * PRECLINICAL_SCALE_FEE) if (is_prereq and dur_raw is not None) else dur_raw
+
+    if offline_readiness is not None:
+        r_score, r_reason = offline_readiness
+    else:
+        r_score, r_reason = readiness_assessment(card, as_of, implementation)
+    if claim_aligned:
+        r_score, r_reason = safety_readiness_cap(card, r_score, r_reason, implementation, exp_txt)
+
+    known = [p for p in (sys_score, dur_score) if p is not None]
+    r_val = r_score or 0.0
+    base = (sum(known) + r_val) / (len(known) + 1)
+
+    r_mult = 1.0
+    if claim_aligned and (r_score is not None or isinstance(implementation, dict)):
+        r_mult = round(READINESS_FLOOR_MULT + (1.0 - READINESS_FLOOR_MULT) * r_val, 3)
+        base *= r_mult
+
+    arm_count = _parse_experiment_arms(e, exp_txt)
+    if arm_count <= 2:
+        arm_mult = 1.0
+        arm_reason = "standard_arms"
+    elif _model_already_insufficient(implementation):
+        arm_mult = 1.0
+        arm_reason = "captured_by_model_readiness"
+    else:
+        arm_mult = ARM_BURDEN_MULT.get(arm_count, ARM_BURDEN_MULT[4])
+        arm_reason = f"multi_arm_{arm_count}"
+
+    score = round(base * arm_mult, 3)
+    prec = precision_diagnostic(card, experiment_text=exp_txt)
+    return {
+        "score": score,
+        "system_score": round(sys_score, 3) if sys_score is not None else None,
+        "duration_score": round(dur_score, 3) if dur_score is not None else None,
+        "readiness_score": round(r_score, 3) if r_score is not None else None,
+        "readiness_reason": r_reason,
+        "readiness_multiplier": r_mult,
+        "arm_count": arm_count,
+        "arm_burden_mult": arm_mult,
+        "arm_burden_reason": arm_reason,
+        "n_score_excluded": True,
+        "precision": prec,
     }
