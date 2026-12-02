@@ -1,5 +1,5 @@
 {% extends "verify_claim/v21.j2" %}
-{% block weight_quote_schema %}, "weight_quotes": {}, "actual_contrast": "", "actual_system": "", "actual_outcome": "", "relation_to_claim": "related", "study_mode": "unknown", "worst_domain_risk": "unknown"{% endblock %}
+{% block weight_quote_schema %}, "weight_quotes": {}, "actual_contrast": "", "actual_system": "", "actual_outcome": "", "relation_to_claim": "related", "study_mode": "unknown", "report_type": "unknown", "cohort_or_trial_id": "", "risk_domains": [], "worst_domain_risk": "unknown"{% endblock %}
 {% block weight_quote_instructions %}
 For each record, add short verbatim fragments from the supplied abstract under "weight_quotes" when supported:
 - design: the actual study type, allocation, or experimental system;
@@ -13,6 +13,7 @@ Calibration v23 two-step relation rules (mandatory for every record):
    - actual_contrast: the exact groups, doses, or conditions compared in the quoted result;
    - actual_system: the exact species, sex, disease/age state, and in_vivo/ex_vivo/in_vitro setting;
    - actual_outcome: the exact endpoint/measure reported for that comparison.
+   A multi-outcome paper may return multiple records, one per distinct comparison or measured outcome.
    For every record with quote_role "finding", `quote` must state an actual study result (an observed effect, null finding, or comparison), never merely a study aim, objective, rationale, or protocol sentence.
 2. Then set relation_to_claim from ["direct_support", "direct_contradiction", "related", "irrelevant", "insufficient"]:
    - "direct_support": the study tests the SAME causal question (matching intervention, species/sex/population context, comparison, and outcome or a narrower measure of it) and supports the claimed direction.
@@ -22,5 +23,8 @@ Calibration v23 two-step relation rules (mandatory for every record):
    - "insufficient": the accessible text lacks enough information about what comparison, outcome, or result occurred to classify. Do NOT use "insufficient" when the text clearly reports a finding on a confirmed different outcome, species, or population — classify that as "related".
 3. Also record:
    - study_mode: "confirmatory" (pre-specified multi-site trial, phase 2/3 RCT on primary outcome, or explicit replication) | "exploratory" (discovery/mechanistic experiment, post-hoc/secondary subgroup, observational association) | "unknown";
-   - worst_domain_risk: "low" | "some_concerns" | "high" | "unknown" | "not_applicable" (RoB 2 / ROBINS-I / SYRCLE style risk of bias for this specific result, judged separately from relation_to_claim).
+   - report_type: "primary_study" (independent primary trial or experiment) | "secondary_analysis" (secondary/post-hoc reanalysis or subgroup report of an existing trial/cohort) | "follow_up_same_cohort" (extended follow-up or repeat publication from the same cohort/trial) | "unknown";
+   - cohort_or_trial_id: exact trial acronym, cohort name, or registry ID explicitly stated in the text (e.g. "NCT01234567", "LIFE study", "UK Biobank"), else "";
+   - risk_domains: design-matched risk-of-bias domains for THIS specific result — use "rob2" for RCTs, "robins_i" for non-randomized/observational human studies, and "syrcle" or "arrive" for preclinical animal studies (allocation/randomization, blinding/assessor, confounding, attrition/missing data, independent unit/pseudoreplication, selective reporting). For each material domain supported by the supplied text, output {"framework": "rob2|robins_i|syrcle|arrive|other", "domain": "...", "judgment": "low|some_concerns|high|unknown", "quote": "<exact verbatim quote>", "implication": "<concise effect on the conclusion>"}; omit domains not evidenced in the text;
+   - worst_domain_risk: "low" | "some_concerns" | "high" | "unknown" | "not_applicable" (worst judgment across the material domains for this specific result, judged separately from relation_to_claim).
 {% endblock %}

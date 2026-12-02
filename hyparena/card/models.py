@@ -436,6 +436,9 @@ class EvidenceRecord(BaseModel):
     relation_to_claim: Optional[RelationToClaim] = None
     study_mode: Optional[StudyMode] = None
     worst_domain_risk: Optional[WorstDomainRisk] = None
+    report_type: Literal["primary_study", "secondary_analysis", "follow_up_same_cohort", "unknown"] = "unknown"
+    cohort_or_trial_id: str = ""                 # trial acronym, registry ID, or cohort name when explicitly stated
+    risk_domains: list[dict] = Field(default_factory=list)   # verified domain-level RoB 2 / ROBINS-I / SYRCLE / ARRIVE entries
 
     @model_validator(mode="before")
     @classmethod

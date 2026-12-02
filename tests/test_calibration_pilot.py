@@ -862,7 +862,7 @@ def test_rules_v4_end_to_end_and_config():
     from hyparena.scoring import rules_v4
 
     assert METHOD_VERSION == "v3.13"
-    assert METHOD_V4_VERSION == "v4.2"
+    assert METHOD_V4_VERSION == "v4.3"
     cfg_v4 = yaml.safe_load((REPO_ROOT / "configs" / "v4-flash.yaml").read_text(encoding="utf-8"))
     assert cfg_v4["method"] == "v4"
     assert cfg_v4["normalize_version"] == "v19"
@@ -895,7 +895,7 @@ def test_rules_v4_end_to_end_and_config():
         },
         experiment_text=card.decisive_experiment.span,
     )
-    assert r_base.method_version == "v4.2"
+    assert r_base.method_version == "v4.3"
     assert r_base.gate == "pass"
     assert r_base.resource_tier == "4_clinical_in_vivo"
     assert r_base.execution_readiness["readiness_score"] == 0.5
@@ -1182,7 +1182,7 @@ def test_method_v41_calibrated_rules(monkeypatch):
     # 1 observed slot (c1) + 2 required missing slots (c2 novel_contribution + c3 cross-species human outcome) => denominator 3
     assert r_mj.coverage_counts == (1, 3)
 
-    # Genuine animal-claim card retains full mouse system score (0.875) and full I
+    # Genuine animal-claim card retains full mouse system score: v4.3 operational (0.5 + 1.0 + 1.0) / 3 = 0.833; v4.2 compat = 0.875
     animal_dict = copy.deepcopy(mouse_jump["card"])
     animal_dict["claim_plain"] = "NMD670 improves rotarod retention in aged C57BL/6 mice."
     animal_dict["pico"]["population"] = {"taxon": "Mus musculus", "label": "aged C57BL/6 mice"}
@@ -1193,7 +1193,8 @@ def test_method_v41_calibrated_rules(monkeypatch):
     )
     animal_card = HypothesisCard.model_validate(animal_dict)
     r_anim = rules_v4.evaluate(animal_card, mj_cvs, mj_alts, experiment_text=animal_card.decisive_experiment.span)
-    assert r_anim.feasibility == 0.875
+    assert r_anim.feasibility == 0.833
+    assert rules_v4.evaluate(animal_card, mj_cvs, mj_alts, experiment_text=animal_card.decisive_experiment.span, v42_compat=True).feasibility == 0.875
     assert r_anim.I == r_anim.raw_I
     # Even if normalizer sets taxon='Mus musculus', an opening human clinical thesis in source_text still triggers mouse-jump alignment
     r_disguised = rules_v4.evaluate(
@@ -1824,3 +1825,85 @@ def test_patch3_adequacy_mde_and_operational_feasibility(monkeypatch):
     assert p_pair["d_min_95ci"] < p_par["d_min_95ci"]
     assert p_pair["d_min_95ci"] == round(1.96 / (40 ** 0.5), 3)
     assert p_par["d_min_95ci"] == round(1.96 * ((2 / 20) ** 0.5), 3)
+
+
+def test_v23_cohort_folding_and_verified_risk_domains():
+    from hyparena.card.models import Claim, EvidenceRecord
+    from hyparena.reading import verifier
+    from hyparena.scoring import rules_v32
+
+    prompt_text = (REPO_ROOT / "hyparena" / "prompts" / "verify_claim" / "v23.j2").read_text(encoding="utf-8")
+    assert '"report_type"' in prompt_text and '"cohort_or_trial_id"' in prompt_text and '"risk_domains"' in prompt_text
+    assert "A multi-outcome paper may return multiple records" in prompt_text
+
+    source_text = (
+        "In the LIFE study randomized trial (n=1635), outcome assessors were blinded to group assignment, "
+        "but 22% of participants were lost to follow-up at 24 months."
+    )
+    verified = verifier.verify_risk_domains(
+        [
+            {
+                "framework": "rob2",
+                "domain": "measurement_of_outcome",
+                "judgment": "low",
+                "quote": "outcome assessors were blinded to group assignment",
+                "implication": "Low detection bias for functional endpoint.",
+            },
+            {
+                "framework": "rob2",
+                "domain": "missing_outcome_data",
+                "judgment": "high",
+                "quote": "22% of participants were lost to follow-up at 24 months",
+                "implication": "Differential attrition could bias long-term effect estimate.",
+            },
+            {
+                "framework": "rob2",
+                "domain": "selective_reporting",
+                "judgment": "high",
+                "quote": "This quote was fabricated and does not appear in the abstract.",
+                "implication": "Should be dropped by verifier.",
+            },
+        ],
+        source_text,
+    )
+    assert len(verified) == 2
+    assert {d["domain"] for d in verified} == {"measurement_of_outcome", "missing_outcome_data"}
+    assert verifier.reconcile_worst_domain_risk("some_concerns", verified) == "high"
+    assert verifier.reconcile_worst_domain_risk("unknown", verified[:1]) == "low"
+
+    # Two publications from the same cohort (primary + secondary_analysis) fold into ONE independent source
+    cl = Claim(id="c1", subject="exercise", relation="improves_healthspan_in", object="older adults", role="outcome", link="outcome")
+    r_primary = EvidenceRecord(
+        source="PubMed",
+        record_id="PMID:44001",
+        design="rct",
+        comparison="between_groups",
+        n_total=1635,
+        species="human",
+        quote="Structured exercise improved mobility in the LIFE study.",
+        quote_role="finding",
+        effect_class="medium",
+        outcome_match="same",
+        report_type="primary_study",
+        cohort_or_trial_id="LIFE study",
+        qualifiers_match={"intervention_match": "exact"},
+    )
+    r_secondary = r_primary.model_copy(
+        update={
+            "record_id": "PMID:44002",
+            "report_type": "secondary_analysis",
+            "cohort_or_trial_id": "LIFE Study",
+        }
+    )
+    with rules_v32.method(v36=True):
+        w_one = rules_v32.side_weight([r_primary], cl, False, fold=True, v34=True)
+        w_two_same_cohort = rules_v32.side_weight([r_primary, r_secondary], cl, False, fold=True, v34=True)
+        w_two_distinct = rules_v32.side_weight(
+            [r_primary, r_secondary.model_copy(update={"cohort_or_trial_id": "SPRINT trial"})],
+            cl,
+            False,
+            fold=True,
+            v34=True,
+        )
+    assert w_two_same_cohort == w_one
+    assert w_two_distinct > w_one

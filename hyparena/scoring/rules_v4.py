@@ -1,6 +1,6 @@
-"""Method v4.2 scorer and evaluator (`v4.2`, adopted 2026-11-28).
+"""Method v4.3 scorer and evaluator (`v4.3`, adopted 2026-12-02).
 
-Core architectural principles (`Method v4.2`):
+Core architectural principles (`Method v4.3`):
   1. Hard gate ONLY from proven findings:
      - `gate = 'filtered'` triggers strictly on proven top-design refutations (`refuted_chain`,
        `refuted_background`) or proven irreversible safety risk in living humans (`unsafe_protocol`).
@@ -9,24 +9,27 @@ Core architectural principles (`Method v4.2`):
        stronger aspects of a hypothesis still differentiate it.
   2. Relation-to-claim enforcement (`verify_claim/v23` + adjacent mechanism & organismal outcome priors):
      - Applies `verifier.enforce_relation_to_claim(rec, claim)` (preserving `direct_contradiction`
-       on prepared between-group records with verbatim quotes, `M6`).
+       on prepared between-group records with verbatim quotes, `M6`, and normalizing confirmed
+       different-outcome `insufficient` findings to `related`).
      - Intermediate `mechanism` claims admit verified `relation_to_claim == 'related'` supporting
        records at `0.5x` adjacent context without demoting novelty `N`.
      - `outcome` claims additionally admit verified intact-organism `related` prior trials
        (excluding cell/slice/review records, upstream-duplicated papers, and AE-only safety quotes)
        at `0.5x` adjacent context (`context_v34`) AND pass them to `novelty_v34` so prior trials in
        adjacent cohorts/species/classes map accurately to `new_context` / `translation` / `analog`.
-  3. Localized uncertainty fees on `I`, `feasibility`, and `novelty`:
-     - Translational `I` fee: `0.5x` for non-human experiments on human claims, `0.75x` for
-       `human ex vivo` `prerequisite` (`0.5x` for `unclear`).
-     - Model/assay readiness uncertainty fee on `I`: `UNOBTAINABLE_MODEL_I_FACTOR = 0.25` when
-       `population_or_model` is `'insufficient'` (retaining discrimination differences across designs
-       rather than collapsing `I` to `0.0`), and `0.5x` when delivery/assay is `'insufficient'`.
-     - Novelty uncertainty cap (`cap_novelty_v4`): when `population_or_model == 'insufficient'`,
-       `new_link` is capped at `new_combination` so unverified models cannot top `Frontier` by emptiness.
-     - Feasibility uncertainty fee (`v3_extra.feasibility(..., claim_aligned=True)`): human-claim
-       prerequisites pay `PRECLINICAL_SCALE_FEE = 0.5` on proxy `duration` and `sample_size`
-       (alongside `sys_score = 0.0`), and unverified readiness applies `0.5 + 0.5 * readiness`.
+     - Cohort/trial IDs (`cohort_or_trial_id`) fold repeat/secondary reports of the same cohort into
+       one independent source (`rules_v32.group_key`).
+  3. Smoothed deduplicated informativeness (`I_trial`) & decoupled operational feasibility (`v4.3`):
+     - `I` uses `alternatives_v3.trial_informativeness` (`I_trial = Σ(a_g·d_g) / (Σ a_g + 0.50)` over
+       deduplicated Top-3 discriminated groups plus all open competitors, with `i_unassessed=True` when
+       no supported alternative exists and `strongest_open_competitor` surfaced explicitly; threat
+       checklist remains diagnostic without additive credit to `I`).
+     - `feasibility` uses `v3_extra.operational_feasibility` (removing the bare `n_score` bonus,
+       applying a non-double-counted multi-arm control burden `0.90x` for 3 arms / `0.82x` for 4+ arms,
+       and reporting statistical precision separately via the 4-tier `precision_diagnostic` waterfall).
+     - Localized uncertainty fees on `I`, `feasibility`, and `novelty` remain active (`0.5x` / `0.75x`
+       translational fees, `0.25x` / `0.5x` readiness fees, `cap_novelty_v4`, `PRECLINICAL_SCALE_FEE = 0.5`,
+       and `READINESS_FLOOR_MULT = 0.5`). Pass `v42_compat=True` to reproduce exact Method v4.2 baseline scores.
 """
 from __future__ import annotations
 
@@ -352,17 +355,21 @@ def evaluate(
     implementation: Optional[dict] = None,
     as_of: str = "",
     experiment_text: str = "",
-    use_i_trial: bool = False,
-    use_operational_feasibility: bool = False,
+    use_i_trial: bool = True,
+    use_operational_feasibility: bool = True,
     candidate_v43: bool = False,
+    v42_compat: bool = False,
 ) -> V4Result:
-    """Evaluate one hypothesis under Method v4.2 (`V4Result`), always attaching Patch 2 (`trial_informativeness`)
-    and Patch 3 (`precision_diagnostic`, `operational_feasibility`) diagnostics.
+    """Evaluate one hypothesis under Method v4.3 (`V4Result`), using smoothed deduplicated `I_trial`
+    and `operational_feasibility` by default alongside full diagnostics (`trial_informativeness`,
+    `precision_diagnostic`, `operational_feasibility`).
 
-    Pass `candidate_v43=True` (or `use_i_trial=True` / `use_operational_feasibility=True`) to score `I` and/or
-    `feasibility` with the calibrated candidate rules for A/B comparison against the frozen `v4.2` baseline.
+    Pass `v42_compat=True` to reproduce the frozen Method v4.2 baseline (`base.I` + legacy `v3_extra.feasibility`).
     """
-    if candidate_v43:
+    if v42_compat:
+        use_i_trial = False
+        use_operational_feasibility = False
+    elif candidate_v43:
         use_i_trial = True
         use_operational_feasibility = True
 

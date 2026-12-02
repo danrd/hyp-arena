@@ -677,9 +677,20 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             sm = str(r.get("study_mode") or "").strip()
             if sm in ("confirmatory", "exploratory", "unknown"):
                 rec.study_mode = sm
+            rt = str(r.get("report_type") or "").strip()
+            if rt in ("primary_study", "secondary_analysis", "follow_up_same_cohort", "unknown"):
+                rec.report_type = rt
+            cid = _text(r.get("cohort_or_trial_id"))
+            if cid:
+                cid_norm = cid.upper() if re.fullmatch(r"(?:NCT|ISRCTN)\d+", cid, re.I) else cid
+                rec.cohort_or_trial_id = cid_norm
+                if rec.lab_or_cohort == f"PMID:{pmid}":
+                    rec.lab_or_cohort = cid_norm
+            rec.risk_domains = verify_risk_domains(r.get("risk_domains"), a["title"] + " " + a["abstract"])
             wdr = str(r.get("worst_domain_risk") or "").strip()
             if wdr in ("low", "some_concerns", "high", "unknown", "not_applicable"):
                 rec.worst_domain_risk = wdr
+            rec.worst_domain_risk = reconcile_worst_domain_risk(rec.worst_domain_risk, rec.risk_domains)
             rec = enforce_relation_to_claim(rec, claim)
             if rec.relation_to_claim == "direct_support":
                 stance = "supports"
@@ -910,6 +921,52 @@ def enforce_relation_to_claim(record: EvidenceRecord, claim: Claim) -> EvidenceR
         if "outcome_mismatch" in reasons:
             out.flags = list(dict.fromkeys([*out.flags, "direct_outcome_mismatch"]))
     return out
+
+
+def verify_risk_domains(raw_domains, source_text: str) -> list[dict]:
+    """Keep only design-matched risk-of-bias domain entries whose quote appears verbatim in `source_text`."""
+    if not isinstance(raw_domains, list):
+        return []
+    norm_src = _norm(source_text or "")
+    out: list[dict] = []
+    for item in raw_domains:
+        if not isinstance(item, dict):
+            continue
+        fw = str(item.get("framework") or "other").strip().lower()
+        if fw not in ("rob2", "robins_i", "syrcle", "arrive", "other"):
+            fw = "other"
+        dom = _text(item.get("domain"))
+        judg = str(item.get("judgment") or "unknown").strip().lower()
+        if judg not in ("low", "some_concerns", "high", "unknown"):
+            judg = "unknown"
+        q = str(item.get("quote") or "").strip()
+        imp = _text(item.get("implication"))
+        if not dom or not q or _norm(q) not in norm_src:
+            continue
+        out.append({
+            "framework": fw,
+            "domain": dom,
+            "judgment": judg,
+            "quote": q,
+            "implication": imp,
+        })
+    return out
+
+
+_RISK_ORDER = {"low": 1, "some_concerns": 2, "high": 3}
+
+
+def reconcile_worst_domain_risk(current: Optional[str], risk_domains: list[dict]) -> Optional[str]:
+    """Ensure `worst_domain_risk` is at least as severe as the worst verified entry in `risk_domains`."""
+    worst_val = _RISK_ORDER.get(current or "", 0)
+    worst_lbl = current
+    for item in risk_domains or []:
+        j = str(item.get("judgment") or "")
+        v = _RISK_ORDER.get(j, 0)
+        if v > worst_val:
+            worst_val = v
+            worst_lbl = j
+    return worst_lbl
 
 
 def classify_search_state(ver: Optional[ClaimVerification], searched_pmids: Optional[list[str]] = None) -> str:

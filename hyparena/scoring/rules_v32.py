@@ -49,7 +49,12 @@ FOLD_REST = 0.0         # fold=True: further records of one independence group (
 
 
 def group_key(rec: EvidenceRecord) -> str:
-    return rec.reports_trial or rec.lab_or_cohort or rec.record_id
+    cid = (getattr(rec, "cohort_or_trial_id", "") or "").strip()
+    if rec.reports_trial:
+        return rec.reports_trial
+    if cid:
+        return cid.lower()
+    return rec.lab_or_cohort or rec.record_id
 
 
 def side_weight(recs: list[EvidenceRecord], claim: Claim, against: bool, fold: bool, v34: bool = False) -> float:

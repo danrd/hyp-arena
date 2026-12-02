@@ -230,11 +230,12 @@ def test_manual_worked_example_threat_checklist_line():
 
 def test_manual_v40_constants_equal_the_code():
     from hyparena import METHOD_V4_VERSION
+    from hyparena.alternatives import alternatives_v3
     from hyparena.reading import implementation as impl_mod
     from hyparena.scoring import rules_v4, trend_genetics, v3_extra
 
     v40 = _constants()["v40"]
-    assert v40["method_version"] == METHOD_V4_VERSION == "v4.2"
+    assert v40["method_version"] == METHOD_V4_VERSION == "v4.3"
     assert v40["component_readiness_scores"] == impl_mod.COMPONENT_SCORE_V4
     ia = v40["v42_uncertainty_fees"]
     assert ia == {
@@ -245,6 +246,11 @@ def test_manual_v40_constants_equal_the_code():
         "unvalidated_component_i_factor": rules_v4.UNVALIDATED_COMPONENT_I_FACTOR,
         "preclinical_scale_fee": v3_extra.PRECLINICAL_SCALE_FEE,
         "readiness_floor_mult": v3_extra.READINESS_FLOOR_MULT,
+    }
+    assert v40["v43_informativeness_and_feasibility"] == {
+        "i_trial_a_ref": alternatives_v3.I_TRIAL_A_REF,
+        "i_trial_top_k": alternatives_v3.I_TRIAL_TOP_K,
+        "arm_burden_mult": v3_extra.ARM_BURDEN_MULT,
     }
     assert v40["attention_momentum"] == {
         "min_pubmed_base": trend_genetics.MIN_PUBMED_BASE,

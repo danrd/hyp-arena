@@ -821,6 +821,7 @@ def build_kit(out_zip: Path, cutoff: str) -> dict:
 
         _writestr("README.md", _readme_md(cutoff))
         _writefile(ROOT / "docs" / "method" / "manual.md", "manual.md")
+        _writefile(ROOT / "docs" / "method" / "changelog-v4.3.md", "changelog-v4.3.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.2.md", "changelog-v4.2.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.1.md", "changelog-v4.1.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.0.md", "changelog-v4.0.md")
