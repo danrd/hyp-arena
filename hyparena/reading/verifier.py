@@ -869,9 +869,23 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
 
 
 def enforce_relation_to_claim(record: EvidenceRecord, claim: Claim) -> EvidenceRecord:
-    """Keep direct verdicts only when the reported comparison matches the claim."""
+    """Keep direct verdicts only when the reported comparison matches the claim; normalize confirmed different-outcome `insufficient` to `related`."""
     out = record.model_copy(deep=True)
     direct = out.relation_to_claim
+    if direct == "insufficient":
+        im = (out.qualifiers_match or {}).get("intervention_match")
+        if (
+            out.outcome_match == "other"
+            and out.actual_outcome.strip()
+            and out.actual_contrast.strip()
+            and out.quote_role == "finding"
+            and out.quote.strip()
+            and im in ("exact", "dose_differs", "regimen_differs", "class", "same_class", "related_compound")
+        ):
+            out.relation_to_claim = "related"
+            tag = "normalized insufficient -> related (confirmed different outcome)"
+            out.notes = f"{out.notes}; {tag}" if out.notes else tag
+        return out
     if direct not in ("direct_support", "direct_contradiction"):
         return out
 

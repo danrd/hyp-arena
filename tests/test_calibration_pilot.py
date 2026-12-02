@@ -1552,3 +1552,48 @@ def test_wrong_outcome_cannot_enter_v4_as_evidence_and_surrogate_has_fixed_level
             assert all(r.relation_to_claim == "related" for r in prepared[0].evidence)
     assert aspid_v3._known_level("endpoint_clinical", "surrogate") == "biomarker"
     assert v3_extra.endpoint_for_experiment("surrogate", "human") == "biomarker"
+
+
+def test_v23_related_vs_insufficient_boundary_and_guard():
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard
+    from hyparena.reading import verifier
+    from hyparena.scoring import rules_v4
+
+    prompt_text = (REPO_ROOT / "hyparena" / "prompts" / "verify_claim" / "v23.j2").read_text(encoding="utf-8")
+    assert "confirmed different outcome/measure" in prompt_text
+    assert 'Do NOT use "insufficient" when the text clearly reports a finding' in prompt_text
+    assert "never merely a study aim, objective, rationale, or protocol sentence" in prompt_text
+
+    card = HypothesisCard.model_validate(_synthetic_v313_case()["card"])
+    claim = card.claims[1]
+
+    # Confirmed different outcome with actual finding & contrast -> normalized to "related"
+    diff_outcome_rec = EvidenceRecord(
+        source="PubMed",
+        record_id="PMID:8801",
+        design="rct",
+        comparison="between_groups",
+        species="human",
+        quote="Active treatment reduced biomarker X by 15% compared with placebo (p=0.01).",
+        quote_role="finding",
+        actual_contrast="NMD670 vs placebo",
+        actual_system="Aged adults",
+        actual_outcome="biomarker X",
+        outcome_match="other",
+        relation_to_claim="insufficient",
+        qualifiers_match={"intervention_match": "exact"},
+    )
+    guarded = verifier.enforce_relation_to_claim(diff_outcome_rec, claim)
+    assert guarded.relation_to_claim == "related"
+    assert "confirmed different outcome" in guarded.notes
+
+    # Missing actual_contrast or non-finding quote stays "insufficient"
+    incomplete_rec = diff_outcome_rec.model_copy(update={"actual_contrast": "", "quote": "We aimed to test NMD670.", "quote_role": "background"})
+    assert verifier.enforce_relation_to_claim(incomplete_rec, claim).relation_to_claim == "insufficient"
+
+    # Normalized related record with outcome_match="other" must NOT enter v4 scoring or novelty priors
+    raw = [ClaimVerification(id=claim.id, evidence=[diff_outcome_rec])]
+    c4, prepared, *_ = rules_v4.prepare_for_v4(card, raw)
+    novelty_cvs = rules_v4.novelty_verifications_v4(c4, raw, prepared)
+    assert prepared[0].evidence == []
+    assert novelty_cvs[0].evidence == []
