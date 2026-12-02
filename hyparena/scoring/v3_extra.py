@@ -106,6 +106,9 @@ def endpoint_for_experiment(
     implementation: Optional[dict] = None,
 ) -> Optional[str]:
     """Clinical endpoint levels apply only to in vivo studies in living humans (v3.13 / v4.0)."""
+    from hyparena.scoring.aspid_v3 import endpoint_level
+
+    endpoint = endpoint_level(endpoint)
     if endpoint in ("patient_reported", "function", "clinical_event"):
         if system and system != "human":
             return "biomarker"

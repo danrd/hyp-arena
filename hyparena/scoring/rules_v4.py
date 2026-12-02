@@ -31,6 +31,7 @@ Core architectural principles (`Method v4.2`):
 from __future__ import annotations
 
 import copy
+import re
 from dataclasses import asdict, dataclass, field
 from typing import Optional
 
@@ -112,14 +113,20 @@ def _is_organismal_outcome_prior(rec: EvidenceRecord, upstream_pmids: set[str]) 
     """
     if rec.record_id in upstream_pmids:
         return False
-    if r3.record_design(rec) in ("cells", "review", "other"):
+    if rec.system in ("ex_vivo", "in_vitro") or r3.record_design(rec) in ("cells", "review", "other"):
         return False
     if rec.outcome_match == "other":
         return False
     im = (rec.qualifiers_match or {}).get("intervention_match")
-    if im in ("no", "different", "none"):
+    if im not in ("exact", "dose_differs", "regimen_differs", "class", "same_class", "related_compound"):
         return False
-    ql = (rec.quote or "").lower()
+    ql = rec.quote.casefold().strip()
+    if rec.quote_role != "finding" or not ql or re.match(
+        r"^(?:background|rationale|objectives?|methods?|aims?)\s*:|^eligible participants were randomly allocated", ql
+    ):
+        return False
+    if re.fullmatch(r".+ was used as the (?:primary|secondary) [\w -]*outcome[.]?", ql):
+        return False
     if "adverse event" in ql and not any(w in ql for w in _EFFICACY_CUES):
         return False
     return True
@@ -145,7 +152,7 @@ def _filter_records_v4(
             out.append(guarded)
         elif is_mech and rel == "related":
             im = (guarded.qualifiers_match or {}).get("intervention_match")
-            if im not in ("no", "different", "none") and guarded.outcome_match != "other":
+            if im not in ("no", "different", "none", "other") and guarded.outcome_match != "other" and "direct_outcome_mismatch" not in guarded.flags:
                 out.append(guarded)
         elif is_out and rel == "related":
             if _is_organismal_outcome_prior(guarded, up_set):
@@ -164,6 +171,31 @@ def has_unobtainable_model(implementation: Optional[dict]) -> bool:
         and str(cc.get("evidence_status") or "").lower() == "insufficient"
         for cc in implementation["component_checks"]
     )
+
+
+def novelty_verifications_v4(
+    card: HypothesisCard, raw: list[ClaimVerification], prepared: list[ClaimVerification],
+) -> list[ClaimVerification]:
+    """Recover organismal outcome priors for novelty only, on both sides of the comparison."""
+    outcomes = {c.id for c in card.claims if c.role == "outcome" or c.link == "outcome"}
+    by_id = {cv.id: cv for cv in raw}
+    result = []
+    for cv in prepared:
+        if cv.id not in outcomes or cv.id not in by_id:
+            result.append(cv)
+            continue
+        original = by_id[cv.id]
+
+        def eligible(records, candidates):
+            existing = {r.record_id for r in records}
+            return [*records, *(r for r in candidates if r.record_id not in existing
+                                and r.relation_to_claim == "related" and _is_organismal_outcome_prior(r, set()))]
+
+        result.append(cv.model_copy(update={
+            "evidence": eligible(cv.evidence, original.evidence),
+            "counterevidence": eligible(cv.counterevidence, original.counterevidence),
+        }))
+    return result
 
 
 def cap_novelty_v4(

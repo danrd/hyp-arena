@@ -170,9 +170,9 @@ def propose(client, family: str, card: HypothesisCard, abstracts: dict[str, dict
             avoid=frozenset(), log: Optional[list] = None, version: str = "v1",
             registry_text: str = "") -> list[ProposedAlternative]:
     """`abstracts`: PMID -> {title, abstract, year} of the papers read for this hypothesis (already dated by T)."""
-    allowed = {str(p) for p in abstracts}
     items = [{"pmid": p, "year": a.get("year", ""), "title": a.get("title", ""), "abstract": a.get("abstract", "")[:1500]}
              for p, a in list(abstracts.items())[:MAX_ABSTRACTS]]
+    allowed = {str(item["pmid"]) for item in items}
     chain = [c for c in card.claims if c.link or c.role in ("outcome", "mechanism", "premise")]
     experiment_text = registry_text or card.decisive_experiment.span
     precision_status = getattr(card.decisive_experiment, "precision_status", None) or "missing"

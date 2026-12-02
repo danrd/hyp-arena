@@ -869,34 +869,32 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
 
 
 def enforce_relation_to_claim(record: EvidenceRecord, claim: Claim) -> EvidenceRecord:
-    """Calibration guardrail (verify_claim/v23 diagnostic rule):
-    Forbid `direct_contradiction` when the extracted factual study question mismatches the claim
-    (different species, different intervention, different outcome, or missing extracted factual contrast).
-    Returns a copy (never mutates caller's record in place).
-    """
+    """Keep direct verdicts only when the reported comparison matches the claim."""
     out = record.model_copy(deep=True)
-    if out.relation_to_claim != "direct_contradiction":
+    direct = out.relation_to_claim
+    if direct not in ("direct_support", "direct_contradiction"):
         return out
 
-    reasons: list[str] = []
-    qm = out.qualifiers_match or {}
-    if qm.get("species") == "no" or qm.get("species_match") == "no":
+    qm = out.qualifiers_match
+    reasons = [f"{key}_mismatch" for key in ("species", "population", "comparator", "sex", "dose", "strain")
+               if qm.get(key) == "no"]
+    if qm.get("species_match") == "no" and "species_mismatch" not in reasons:
         reasons.append("species_mismatch")
-    if qm.get("intervention_match") == "no":
+    if qm.get("intervention_match") in ("no", "different", "none", "other", "class", "same_class", "related_compound"):
         reasons.append("intervention_mismatch")
-    if out.outcome_match == "other":
+    if out.outcome_match in ("other", "broader") or (direct == "direct_contradiction" and out.outcome_match == "narrower"):
         reasons.append("outcome_mismatch")
-    has_v23_meta = bool((out.actual_system or "").strip() or (out.actual_outcome or "").strip())
-    prepared_bg_quote = (not has_v23_meta) and out.comparison == "between_groups" and bool((out.quote or "").strip())
-    if not (out.actual_contrast or "").strip() and not prepared_bg_quote:
+    has_v23_meta = bool(out.actual_system.strip() or out.actual_outcome.strip())
+    prepared_bg_quote = not has_v23_meta and out.comparison == "between_groups" and bool(out.quote.strip())
+    if not out.actual_contrast.strip() and (has_v23_meta or (direct == "direct_contradiction" and not prepared_bg_quote)):
         reasons.append("missing_actual_contrast")
-    if claim.role == "outcome" and out.endpoint not in ("unknown", "lifespan", "healthspan", "disease") and out.outcome_match not in ("same", ""):
-        reasons.append("non_matching_endpoint")
 
     if reasons:
         out.relation_to_claim = "related"
-        tag = "downgraded direct_contradiction -> related (" + ", ".join(reasons) + ")"
+        tag = f"downgraded {direct} -> related (" + ", ".join(reasons) + ")"
         out.notes = f"{out.notes}; {tag}" if out.notes else tag
+        if "outcome_mismatch" in reasons:
+            out.flags = list(dict.fromkeys([*out.flags, "direct_outcome_mismatch"]))
     return out
 
 

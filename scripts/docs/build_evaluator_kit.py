@@ -122,9 +122,10 @@ for case in cases:
         card=card_v4,
         implementation=impl,
     )
+    novelty_cvs = rules_v4.novelty_verifications_v4(card_v4, cvs_raw, cvs_v4)
     nov = rules_v4.cap_novelty_v4(
         card_v4,
-        cvs_v4,
+        novelty_cvs,
         base_v32,
         implementation=impl,
         absence=case.get("absence"),
@@ -168,8 +169,8 @@ for case in cases:
         "headroom_I": r4.headroom_I,
         "scope": r4.scope,
         "novelty": nov,
-        "novelty_source": novelty_source(card_v4, cvs_v4, paper_outcomes=po),
-        "link_novelty": link_levels(card_v4, cvs_v4),
+        "novelty_source": novelty_source(card_v4, novelty_cvs, paper_outcomes=po),
+        "link_novelty": link_levels(card_v4, novelty_cvs),
         "feasibility": feas,
         "feasibility_breakdown": feasibility_breakdown(card_v4, as_of=args.as_of, implementation=impl, claim_aligned=True, experiment_text=exp_text),
         "feasibility_diagnostic": {"resource_tier": r4.resource_tier, "execution_readiness": r4.execution_readiness},

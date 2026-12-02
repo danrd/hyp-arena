@@ -74,9 +74,16 @@ def values_of(v3: dict, extra: Optional[dict] = None) -> dict:
             "trend_pubmed": None if e.get("trend_pubmed") is None else min(1.5, max(-0.5, e["trend_pubmed"]))}
 
 
+def endpoint_level(value: Optional[str]) -> Optional[str]:
+    """Historical surrogate labels denote a biomarker until a validated scale is calibrated."""
+    return "biomarker" if value in ("surrogate", "validated_surrogate", "exploratory_biomarker") else value
+
+
 def _known_level(k: str, v):
     """An ordinal value outside the indicator's levels (a model's "other") is unknown: drawn over the whole range,
     except novelty N, where unknown novelty sits at the bottom of the scale so missing novelty cannot beat translation."""
+    if k == "endpoint_clinical":
+        v = endpoint_level(v)
     spec = SPECS.get(k)
     if spec is not None and spec.kind == "ordinal" and v is not None and v not in spec.levels:
         v = None

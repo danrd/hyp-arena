@@ -104,6 +104,26 @@ def test_grounded_proposal_checks_cited_controls_and_surviving_alternatives(monk
     assert historical[1].on_positive == "eliminated"
 
 
+def test_proposal_only_accepts_citations_shown_in_the_prompt(monkeypatch):
+    card, _ = _case("ex3_rapamycin_mechanism")
+    abstracts = {str(n): {"title": "A study", "abstract": "A finding", "year": 2020}
+                 for n in range(1, av.MAX_ABSTRACTS + 2)}
+    hidden = str(av.MAX_ABSTRACTS + 1)
+
+    def ask(*args, **kwargs):
+        shown = {item["pmid"] for item in kwargs["variables"]["abstracts"]}
+        assert len(shown) == av.MAX_ABSTRACTS
+        assert "1" in shown and hidden not in shown
+        return {"alternatives": [{
+            "subject": {"label": "perfusion"}, "relation": "promotes", "object": {"label": "recovery"},
+            "support_pmids": ["PMID:1", hidden, "999"],
+        }]}, "fake"
+
+    monkeypatch.setattr(av, "ask", ask)
+    result = av.propose(None, "fake", card, abstracts, "2024-01-01", version="v4")
+    assert [a.support_pmids for a in result] == [["1"]]
+
+
 ABSTRACT = {"pmid": "9", "year": "2015", "title": "Resveratrol and food intake.",
             "abstract": "Pair-fed controls did not differ. Lifespan was extended in resveratrol-treated mice relative to pair-fed controls."}
 

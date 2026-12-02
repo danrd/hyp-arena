@@ -285,11 +285,13 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         gate_val = v4_res.gate if v4_res is not None else res.gate
         labels = r3.evaluate(card, cvs, alts, variant="v3.1").links
         by = {c.id: c for c in cvs}
+        novelty_cvs = rules_v4.novelty_verifications_v4(card, cvs_raw, cvs) if is_v4 else cvs
+        novelty_by = {c.id: c for c in novelty_cvs}
         chain = []
         for cl in r3.chain(card):
             cv = by.get(cl.id)
             recs = _weighted_records(cv, cl)
-            novelty_level, novelty_record = nv.link_basis(cl, cv)
+            novelty_level, novelty_record = nv.link_basis(cl, novelty_by.get(cl.id))
             S, lo, hi, F, A = res.links[cl.id]
             chain.append({"id": cl.id, "link": cl.link, "text": f"{cl.subject.label} — {cl.relation.replace('_', ' ')} — {cl.object.label}",
                           "hallmark": cl.object.hallmark, "S": S, "lo": lo, "hi": hi, "F": F, "A": A,
@@ -324,7 +326,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         N = (
             rules_v4.cap_novelty_v4(
                 card,
-                cvs,
+                novelty_cvs,
                 res,
                 implementation=it.get("implementation_readiness"),
                 absence=it.get("absence"),
@@ -348,7 +350,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                    "unchecked": [c["id"] for c in chain if not c["checked"]], "experiment": {"design": de.design, "endpoint": de.endpoint, "n": de.n_planned},
                    "endpoint_clinical": sc.get("endpoint_clinical"), "trend_pubmed": sc.get("trend_pubmed"), "ai_role": sc.get("ai_role"),
                    "ai_span": ai_lev_span or card.ai_role_span, "aspid": {p: sc.get(f"aspid_{p}") for p in profiles}, "N": N,
-                   "N_pmid": nv.novelty_source(card, cvs, paper_outcomes=it.get("paper_outcomes")),
+                   "N_pmid": nv.novelty_source(card, novelty_cvs, paper_outcomes=it.get("paper_outcomes")),
                    "link_levels": {c["id"]: c["novelty_level"] for c in chain},
                    "flags": res_flags(it),
                    # text and the normalised card as words (report v2: the cards tab shows text only, user 2026-11-11)

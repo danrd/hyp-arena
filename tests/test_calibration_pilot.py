@@ -1512,3 +1512,43 @@ def test_method_v42_contradictions_outcome_priors_attention_ai_and_judge(monkeyp
 
 
 
+
+
+def test_v4_restores_exact_outcome_prior_for_novelty_only():
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard
+    from hyparena.novelty.novelty_v34 import novelty_source
+    from hyparena.scoring import rules_v4
+
+    case = _synthetic_v313_case()
+    card = HypothesisCard.model_validate(case["card"])
+    upstream = ClaimVerification.model_validate(case["verifications"]["c1"])
+    exact = EvidenceRecord(source="PubMed", record_id=upstream.evidence[0].record_id, design="rct",
+                           comparison="between_groups", n_total=120, species="human", effect_class="none",
+                           relation_to_claim="related", outcome_match="broader", quote="The clinical result was null.",
+                           qualifiers_match={"intervention_match": "exact"})
+    wrong = exact.model_copy(update={"record_id": "PMID:99", "qualifiers_match": {"intervention_match": "other"}})
+    raw = [upstream, ClaimVerification(id="c2", counterevidence=[wrong, exact])]
+    c4, prepared, *_ = rules_v4.prepare_for_v4(card, raw)
+    novelty_cvs = rules_v4.novelty_verifications_v4(c4, raw, prepared)
+    assert prepared[1].counterevidence == []
+    assert novelty_cvs[1].counterevidence == [exact]
+    assert rules_v4.cap_novelty_v4(c4, novelty_cvs) == "new_context"
+    assert novelty_source(c4, novelty_cvs) == exact.record_id.removeprefix("PMID:")
+
+
+def test_wrong_outcome_cannot_enter_v4_as_evidence_and_surrogate_has_fixed_level():
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard
+    from hyparena.scoring import aspid_v3, rules_v4, v3_extra
+
+    card = HypothesisCard.model_validate(_synthetic_v313_case()["card"])
+    rec = EvidenceRecord(source="PubMed", record_id="PMID:7", design="rct",
+                         relation_to_claim="direct_support", outcome_match="broader",
+                         quote="A different outcome improved.", qualifiers_match={"intervention_match": "exact"})
+    for link in card.claims:
+        _, prepared, *_ = rules_v4.prepare_for_v4(card, [ClaimVerification(id=link.id, evidence=[rec])])
+        if link.link != "outcome":
+            assert prepared[0].evidence == []
+        else:
+            assert all(r.relation_to_claim == "related" for r in prepared[0].evidence)
+    assert aspid_v3._known_level("endpoint_clinical", "surrogate") == "biomarker"
+    assert v3_extra.endpoint_for_experiment("surrogate", "human") == "biomarker"
