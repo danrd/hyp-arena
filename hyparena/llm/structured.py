@@ -6,9 +6,10 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass
-from typing import Any, Callable, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from agent_kit.refine import RefineResult, loop
+if TYPE_CHECKING:
+    from agent_kit.refine import RefineResult
 
 from hyparena.coscientist.state import Provenance
 
@@ -46,6 +47,8 @@ def ask_json(ctx, *, role: str, family: str, template: str, version: str, variab
              strategy: str = "", avoid: tuple[str, ...] = ()) -> Structured:
     """Call, parse as JSON, validate; on complaints ask again with them. Returns the best attempt
     (a value that reads, then the fewest complaints) together with the provenance of that call."""
+    from agent_kit.refine import loop
+
     calls: list[Provenance] = []
 
     def ask(call: dict[str, Any]) -> str:

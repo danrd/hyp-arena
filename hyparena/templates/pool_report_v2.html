@@ -592,6 +592,21 @@
     const FEAS_LABELS = {system: 'Система', duration: 'Длительность', sample_size: 'Плановая выборка', readiness: 'Готовность вмешательства'};
     function feasibilityBlock(r) {
       const fb = r.feasibility_breakdown;
+      if (fb?.n_score_excluded) {
+        const precision = r.precision_diagnostic || {};
+        const rows = [
+          ['Система', fb.system_score], ['Длительность', fb.duration_score],
+          ['Готовность вмешательства', fb.readiness_score],
+          ['Множитель готовности', fb.readiness_multiplier], ['Множитель числа групп', fb.arm_burden_mult],
+          ['Итоговая реализуемость', fb.score]
+        ].map(([label, value]) => `<tr><td>${label}</td><td>${value == null ? '—' : f(value, 2)}</td></tr>`).join('');
+        const n = precision.n_per_contrast_unit;
+        const d = precision.d_min_80power;
+        const info = r.i_unassessed ? '<p>Информативность не оценена. Подтверждённых альтернатив нет.</p>' : '';
+        return `<div class="mt-3 text-xs"><h5 class="font-semibold">Из чего складывается реализуемость</h5><table class="tbl w-full"><tbody>${rows}</tbody></table>
+          <h5 class="font-semibold mt-2">Точность эксперимента</h5>
+          <p>Независимые единицы решающего сравнения — ${n == null ? 'не указаны' : esc(n)}. Минимальный стандартизованный эффект при мощности 80% — ${d == null ? 'не рассчитан' : f(d, 2)}.</p>${info}</div>`;
+      }
       if (!fb || !(fb.parts || []).length) return '';
       const rows = fb.parts.map(p => {
         let val = 'не указана';

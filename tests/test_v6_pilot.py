@@ -67,3 +67,21 @@ def test_raw_judge_v4_joins_and_reconciles_190_pairs():
     assert Counter(row["resolved_criteria"] for row in summary["pairs"]) == {4: 190}
     first = summary["pairs"][0]
     assert (first["score_a"], first["score_b"], first["sum_winner"]) == (3.0, 1.0, "H01")
+
+
+def test_v7_only_changes_experiment_guidance():
+    for old_arm, new_arm in (("a6", "a7"), ("bs6", "bs7")):
+        v6 = generation.build_v6(old_arm, T, scope="Use human skeletal muscle.", write=False)
+        v7 = generation.build_v7(new_arm, T, scope="Use human skeletal muscle.", write=False)
+        assert v6["instructions"][:2] == v7["instructions"][:2]
+        assert v6["instructions"][3:] == v7["instructions"][3:]
+        experiment = v7["instructions"][2]
+        assert "independent experimental unit" in experiment
+        assert "planned sample size" in experiment
+        assert "failure of the test from evidence against the claim" in experiment
+        old_fields = v6["answer_format"]["hypotheses"][0]
+        new_fields = v7["answer_format"]["hypotheses"][0]
+        assert {k: v for k, v in old_fields.items() if k != "id"} == {
+            k: v for k, v in new_fields.items() if k != "id"
+        }
+        assert "tools" not in request_body(v7)

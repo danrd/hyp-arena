@@ -388,6 +388,16 @@ V6_TOPIC = "ageing"
 V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, including membrane potential, ion channels, "
                 "gap junctions and endogenous electric fields")
 V6_ARMS = ("a6", "bs6")
+V7_ARMS = ("a7", "bs7")
+OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS)
+
+_V7_EXPERIMENT = (
+    "Design an experiment that could distinguish the main prediction from a plausible alternative. Choose a system "
+    "and comparison suited to the claim. State the independent experimental unit and the planned sample size for the "
+    "decisive comparison. Choose a scale that supports the intended conclusion, whether exploratory or confirmatory. "
+    "Consider which step is most likely to make the result inconclusive. Include a way to tell whether that step "
+    "worked, so the result can distinguish failure of the test from evidence against the claim."
+)
 
 _V6_GUIDANCE = (
     "When choosing ideas, consider what was known by {T}, which important questions remained open, and what each "
@@ -438,17 +448,31 @@ def build_v6(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
     """Build A6 or BS6. All run-specific scope is rendered in the opening paragraph."""
     if participant not in V6_ARMS:
         raise ValueError(f"unknown v6 arm: {participant}")
+    return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
+
+
+def build_v7(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
+             subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
+    """Build A7 or BS7 with a planned sample and a check of the decisive comparison."""
+    if participant not in V7_ARMS:
+        raise ValueError(f"unknown v7 arm: {participant}")
+    return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
+
+
+def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
+                      subtopic: str, scope: str, write: bool) -> dict:
     if n < 1 or not topic.strip():
-        raise ValueError("v6 requires a topic and a positive hypothesis count")
+        raise ValueError("generation requires a topic and a positive hypothesis count")
     assignment = f"Generate {_words(n)} research hypotheses about {topic.strip().rstrip('.')}"
     if subtopic.strip():
         assignment += f", focusing on {subtopic.strip().rstrip('.')}"
     assignment += "."
     if scope.strip():
         assignment += " " + " ".join(scope.split())
-    parts = (*_V6_GUIDANCE, *_V6_BS) if participant == "bs6" else _V6_GUIDANCE
+    guidance = (_V6_GUIDANCE[0], _V7_EXPERIMENT, _V6_GUIDANCE[2]) if participant in V7_ARMS else _V6_GUIDANCE
+    parts = (*guidance, *_V6_BS) if participant.startswith("bs") else guidance
     example = {"id": f"{participant.upper()}1", **dict.fromkeys(_V6_TEXT, "")}
-    if participant == "bs6":
+    if participant.startswith("bs"):
         example["card"] = deepcopy(_CARD_V6)
     task = {
         "task": f"generation_{participant.upper()}", "cover": COVER, "topic": topic, "T": as_of, "n": n,
@@ -498,7 +522,7 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
     problems = [] if len(rows) == n else [f"{len(rows)} hypotheses, {n} asked"]
     ids: set[str] = set()
     expected_fields = {"id", *_V6_TEXT}
-    if kind == "bs6":
+    if kind.startswith("bs"):
         expected_fields.add("card")
     for row in rows:
         ident = row.get("id") if isinstance(row, dict) else None
@@ -507,12 +531,12 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
             continue
         ids.add(ident)
         if set(row) != expected_fields:
-            problems.append(f"{ident}: fields must match the v6 answer format")
+            problems.append(f"{ident}: fields must match the requested answer format")
         if any(not isinstance(row.get(k), str) or not row[k].strip() for k in _V6_TEXT):
             problems.append(f"{ident}: claim, rationale and experiment must be filled")
         elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
             problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
-        if kind == "bs6" and (issue := _v6_card_problem(row.get("card"))):
+        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"))):
             problems.append(f"{ident}: {issue}")
     return problems
 
@@ -662,7 +686,7 @@ def format_problems(kind: str, ans: dict) -> list[str]:
     task_kind, kind = kind, kind.replace("_noguard", "")
     template = DIR / f"task_{task_kind}.json"
     n = json.loads(template.read_text()).get("n", N) if template.exists() else N
-    if kind in V6_ARMS:
+    if kind in OPEN_SCOPE_ARMS:
         return _v6_format_problems(kind, ans, n)
     key = "reports" if kind == "reports" else "hypotheses"
     items = ans.get(key)
@@ -695,7 +719,7 @@ def check(kind: str, as_of: str | None = None) -> dict:
     ans = json.loads((DIR / f"answer_{kind}.json").read_text())
     task = json.loads((DIR / f"task_{kind}.json").read_text())
     T = as_of or task["T"]
-    if kind in V6_ARMS:
+    if kind in OPEN_SCOPE_ARMS:
         result = {"kind": kind, "T": T, "format_problems": format_problems(kind, ans)}
         (DIR / f"check_{kind}.json").write_text(json.dumps(result, indent=1) + "\n")
         return result
@@ -930,11 +954,11 @@ def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("cmd", choices=["build", "score", "analyze", "report", "compare-argon", "build-a", "build-b", "build-b-generate", "build-reports", "build-evolve", "check", "collect"])
     ap.add_argument("--arm", choices=["C", "D"])
-    ap.add_argument("--kind", choices=["a", "b", "s", "bs", "a3", "bs3", "a4", "bs4", "a5", "bs5", *V6_ARMS, "a_noguard", "bs_noguard", "reports", "c", "d"])
-    ap.add_argument("--participant", choices=[*PARTICIPANTS, "a3", "bs3", "a4", "bs4", "a5", "bs5", *V6_ARMS], help="generation prompt arm")
+    ap.add_argument("--kind", choices=["a", "b", "s", "bs", "a3", "bs3", "a4", "bs4", "a5", "bs5", *OPEN_SCOPE_ARMS, "a_noguard", "bs_noguard", "reports", "c", "d"])
+    ap.add_argument("--participant", choices=[*PARTICIPANTS, "a3", "bs3", "a4", "bs4", "a5", "bs5", *OPEN_SCOPE_ARMS], help="generation prompt arm")
     ap.add_argument("--topic")
-    ap.add_argument("--subtopic", help="v6 subtopic")
-    ap.add_argument("--scope", default="", help="v6 optional constraints rendered in the opening paragraph")
+    ap.add_argument("--subtopic", help="v6/v7 subtopic")
+    ap.add_argument("--scope", default="", help="v6/v7 optional constraints rendered in the opening paragraph")
     ap.add_argument("--n", type=int, default=N)
     ap.add_argument("--files", nargs="*", default=[], help="analyze: participant=score file, e.g. A=score_a_v2.json")
     ap.add_argument("--out", default="report_code.html", help="report: file name in the pilot directory")
@@ -955,11 +979,12 @@ def main(argv=None) -> None:
             raise SystemExit("a paid run: set ALLOW_PAID=1 after the user's go")
         print(json.dumps(score(a.kind, fake=a.fake), indent=1)); return
     if a.cmd == "build":
-        if a.participant in V6_ARMS:
+        if a.participant in OPEN_SCOPE_ARMS:
             if a.no_guard:
-                ap.error("v6 uses the agreed safety paragraph")
+                ap.error("v6 and v7 use the agreed safety paragraph")
             subtopic = V6_SUBTOPIC if a.subtopic is None else a.subtopic
-            t = build_v6(a.participant, a.as_of, a.topic or V6_TOPIC, a.n, subtopic=subtopic, scope=a.scope)
+            build_open_scope = build_v7 if a.participant in V7_ARMS else build_v6
+            t = build_open_scope(a.participant, a.as_of, a.topic or V6_TOPIC, a.n, subtopic=subtopic, scope=a.scope)
         elif a.participant in ("a3", "bs3"):
             t = build_v3(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)
         elif a.participant in ("a4", "bs4"):

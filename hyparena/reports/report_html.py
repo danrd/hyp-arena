@@ -269,9 +269,10 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         v4_res = None
         if is_v4:
             from hyparena.scoring import rules_v4
-            exp_txt = texts.get(h, "")
+            exp_txt = it.get("scoring_experiment_text") or texts.get(h, "")
             card, cvs, alts, _, _ = rules_v4.prepare_for_v4(card_raw, cvs_raw, alts, experiment_text=exp_txt)
-            v4_res = rules_v4.evaluate(
+            saved_v4 = it.get("evaluation_v4")
+            v4_res = rules_v4.V4Result(**saved_v4) if saved_v4 is not None else rules_v4.evaluate(
                 card_raw,
                 cvs_raw,
                 alts,
@@ -342,8 +343,11 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         v_val = v4_res.V if v4_res is not None else res.V
         ai_lev_span = (it.get("ai_leverage") or {}).get("bottleneck_span") if isinstance(it.get("ai_leverage"), dict) else ""
         hyps[h] = {**base, "plain": card.claim_plain, "P": res.P, "P_lo": res.P_lo, "P_hi": res.P_hi, "I": i_val, "V": v_val,
-                   "scope": res.scope, "gate": gate_val, "chain": chain, "alternatives": alt_rows, "checklist": res.checklist,
-                   **({"resource_tier": v4_res.resource_tier, "worst_domain_risk": v4_res.worst_domain_risk, "chain_summary": v4_res.chain_summary} if v4_res is not None else {}),
+                   "scope": res.scope, "gate": gate_val, "chain": chain, "alternatives": alt_rows,
+                   "checklist": v4_res.checklist if v4_res is not None else res.checklist,
+                   **({"resource_tier": v4_res.resource_tier, "worst_domain_risk": v4_res.worst_domain_risk, "chain_summary": v4_res.chain_summary,
+                       "operational_feasibility": v4_res.operational_feasibility, "precision_diagnostic": v4_res.precision_diagnostic,
+                       "i_unassessed": v4_res.i_unassessed} if v4_res is not None else {}),
                    "weakest": weakest["id"] if weakest else None, "strongest": strongest["id"] if strongest else None,
                    "P_if_weakest_moderate": raise_to, "raise_link": raise_link, "support_share": res.support_share, "coverage": res.coverage,
                    "coverage_counts": res.coverage_counts,
@@ -378,7 +382,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         cvs = [ClaimVerification.model_validate(c) for c in it["verification"]["claims"]]
         impl = it.get("implementation_readiness")
         as_of_h = run[h]["meta"].get("as_of") or ""
-        exp_txt_h = texts.get(h, "")
+        exp_txt_h = it.get("scoring_experiment_text") or texts.get(h, "")
         if is_v4_pool:
             from hyparena.scoring import rules_v4
             card, cvs, _, _, _ = rules_v4.prepare_for_v4(card, cvs, {}, experiment_text=exp_txt_h)
@@ -386,7 +390,14 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         values[h].update({k: ext.get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share")})
         ep = v3_extra.endpoint_for_experiment(values[h].get("endpoint_clinical"), card.decisive_experiment.system, card=card, implementation=impl)
         values[h]["endpoint_clinical"] = hyps[h]["endpoint_clinical"] = ep
-        hyps[h]["feasibility_breakdown"] = v3_extra.feasibility_breakdown(card, as_of_h, implementation=impl, claim_aligned=is_v4_pool, experiment_text=exp_txt_h)
+        operational = hyps[h].get("operational_feasibility")
+        if operational is not None:
+            values[h]["feasibility"] = operational["score"]
+            hyps[h]["feasibility_breakdown"] = operational
+        else:
+            hyps[h]["feasibility_breakdown"] = v3_extra.feasibility_breakdown(
+                card, as_of_h, implementation=impl, claim_aligned=is_v4_pool, experiment_text=exp_txt_h,
+            )
     inds = sorted({i for p, _ in profiles.values() for tier in p.tiers for i in tier})
     pct = {ind: percentiles({h: _num(ind, values[h].get(ind)) for h in values}) for ind in inds}
     for h in values:

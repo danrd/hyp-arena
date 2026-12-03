@@ -15,6 +15,7 @@ MODEL = "gpt-6.2-sol"
 CAP = Decimal("3.01")
 RESERVE = Decimal("0.55")
 ARMS = ("a5", "bs5", "a6", "bs6")
+PILOTS = {"v5-v6": ARMS, "v6-v7": ("a6", "bs6", "a7", "bs7")}
 
 
 def request_body(task):
@@ -62,13 +63,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--dry-run", action="store_true")
+    parser.add_argument("--pilot", choices=PILOTS, default="v5-v6")
     args = parser.parse_args()
     root = args.directory
-    tasks = {arm: json.loads((root / f"task_{arm}.json").read_text()) for arm in ARMS}
+    arms = PILOTS[args.pilot]
+    tasks = {arm: json.loads((root / f"task_{arm}.json").read_text()) for arm in arms}
     if any(task["task"] != f"generation_{arm.upper()}" for arm, task in tasks.items()):
         parser.error("task IDs must match their arm")
     if len({(task["T"], task["n"]) for task in tasks.values()}) != 1:
         parser.error("all tasks must use the same cutoff and pool size")
+    if args.pilot == "v6-v7" and len({task["instructions"][0] for task in tasks.values()}) != 1:
+        parser.error("the v6/v7 comparison requires the same opening task paragraph")
     if args.dry_run:
         print(json.dumps({arm: {"model": MODEL, "search": allows_literature_search(task), "n": task["n"],
                                 "cutoff": task["T"]} for arm, task in tasks.items()}, indent=2))
@@ -90,7 +95,7 @@ def main():
             sys.exit('Billing counter unavailable before paid calls.')
         log = {'model': MODEL, 'meter_start': str(initial), 'budget_usd': str(CAP), 'arms': {}}
         save(root, 'generation_log', log)
-    for arm in ARMS:
+    for arm in arms:
         if (root / f'answer_{arm}.json').exists():
             continue
         if (root / f'events_{arm}.jsonl').exists():

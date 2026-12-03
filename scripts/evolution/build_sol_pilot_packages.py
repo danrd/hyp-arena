@@ -1,4 +1,4 @@
-"""Build the two blinded handoffs from a completed Sol v5/v6 pilot."""
+"""Build the two blinded handoffs from a completed four-arm Sol pilot."""
 import argparse
 from itertools import combinations
 import json
@@ -6,9 +6,10 @@ from pathlib import Path
 from random import Random
 from zipfile import ZIP_DEFLATED, ZipFile
 
+from hyparena import METHOD_V4_VERSION
 from scripts.argon import generation_tasks
 from scripts.docs.build_evaluator_kit import build_kit
-from scripts.evolution.generate_sol_pilot import ARMS
+from scripts.evolution.generate_sol_pilot import ARMS, PILOTS
 
 JUDGE_README = """# Независимый слепой судья v4.1
 
@@ -29,7 +30,6 @@ python judge_components.py --judge forward.json --pairs judge_pairs.json \\
 Для одного прохода достаточно `--judge` и `--pairs`. Сводка сохраняет результаты
 каждого прохода. Разногласие при определённых ответах даёт ничью по компоненту.
 Если один из ответов `undetermined`, компонент в сводке остаётся неопределённым.
-`tiebreak` сохраняется только как диагностика отдельного прохода.
 """
 
 
@@ -37,11 +37,11 @@ def dump(data):
     return json.dumps(data, indent=2, ensure_ascii=False) + "\n"
 
 
-def build(directory, output):
+def build(directory, output, arms=ARMS):
     generation_tasks.DIR = directory
     rows = []
     tasks = {}
-    for arm in ARMS:
+    for arm in arms:
         tasks[arm] = json.loads((directory / f"task_{arm}.json").read_text())
         answer = json.loads((directory / f"answer_{arm}.json").read_text())
         problems = generation_tasks.format_problems(arm, answer)
@@ -59,7 +59,7 @@ def build(directory, output):
     random = Random(20261130)
     random.shuffle(rows)
     ids = [f"H{i:02}" for i in range(1, len(rows) + 1)]
-    blind = {"topic": tasks["a5"]["topic"], "as_of": cutoff, "hypotheses": [
+    blind = {"topic": tasks[arms[0]]["topic"], "as_of": cutoff, "hypotheses": [
         {"id": hid, **{field: h[field] for field in ("claim", "rationale", "experiment")}}
         for hid, (_, h) in zip(ids, rows, strict=True)
     ]}
@@ -83,7 +83,7 @@ def build(directory, output):
 
     output.mkdir(parents=True, exist_ok=True)
     (directory / "judge_blind_key.json").write_text(dump(key), encoding="utf-8")
-    manual = output / "hyp-arena-v4.2-evaluation-Sol-20.zip"
+    manual = output / f"hyp-arena-{METHOD_V4_VERSION}-evaluation-Sol-20.zip"
     judge = output / "hyp-arena-judge-v4.1-Sol-190.zip"
     build_kit(manual, cutoff)
     with ZipFile(manual, "a", ZIP_DEFLATED) as z:
@@ -104,5 +104,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--pilot", choices=PILOTS, default="v5-v6")
     args = parser.parse_args()
-    build(args.directory, args.out)
+    build(args.directory, args.out, PILOTS[args.pilot])

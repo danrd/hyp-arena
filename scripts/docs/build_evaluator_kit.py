@@ -1,12 +1,12 @@
-"""Build the standalone Method v4.2 evaluator code archive (.zip).
+"""Build the standalone evaluator code archive (.zip).
 
-Packages `hyparena/`, `configs/`, `manual.md`, `changelog-v4.2.md`, `changelog-v4.1.md`, `changelog-v4.0.md`,
+Packages `hyparena/`, `configs/`, `manual.md`, `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md`, `changelog-v4.0.md`,
 `judge-instructions-v4.1.md`, `dossier-instructions-draft.md`, `calculate.py`, `make_report.py`,
 `example_cases.json`, `requirements.txt`, and Russian `README.md` into a self-contained zip archive
 for external/blinded hypothesis evaluation.
 
 Usage:
-    python scripts/docs/build_evaluator_kit.py --out path/to/hyp-arena-v4.2-evaluation-kit.zip [--cutoff 2026-11-28]
+    python scripts/docs/build_evaluator_kit.py --out path/to/hyp-arena-v4.3-evaluation-kit.zip [--cutoff 2026-11-28]
 """
 from __future__ import annotations
 
@@ -15,6 +15,8 @@ import hashlib
 import json
 import zipfile
 from pathlib import Path
+
+from hyparena import METHOD_V4_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -32,9 +34,10 @@ numpy
 scipy
 PyYAML
 httpx
+jinja2
 """
 
-CALCULATE_PY = '''"""Structured evidence -> Method v4.2 calculations + ASPID profile rankings and cluster deduplication."""
+CALCULATE_PY = '''"""Structured evidence -> Method calculations + ASPID profile rankings and cluster deduplication."""
 import argparse
 import json
 from pathlib import Path
@@ -49,9 +52,6 @@ from hyparena.scoring import aspid_v3, rules_v3, rules_v32, rules_v4, trend_gene
 from hyparena.scoring.v3_extra import (
     endpoint_for_experiment,
     extras,
-    feasibility,
-    feasibility_breakdown,
-    feasibility_diagnostic,
 )
 
 p = argparse.ArgumentParser(description=__doc__)
@@ -172,7 +172,10 @@ for case in cases:
         "novelty_source": novelty_source(card_v4, novelty_cvs, paper_outcomes=po),
         "link_novelty": link_levels(card_v4, novelty_cvs),
         "feasibility": feas,
-        "feasibility_breakdown": feasibility_breakdown(card_v4, as_of=args.as_of, implementation=impl, claim_aligned=True, experiment_text=exp_text),
+        "feasibility_breakdown": r4.operational_feasibility,
+        "precision_diagnostic": r4.precision_diagnostic,
+        "trial_informativeness": r4.trial_informativeness,
+        "i_unassessed": r4.i_unassessed,
         "feasibility_diagnostic": {"resource_tier": r4.resource_tier, "execution_readiness": r4.execution_readiness},
         "endpoint_clinical": ep,
         "trend_pubmed": trend_val,
@@ -233,7 +236,7 @@ results["_pool_summary"] = {
 print(json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False))
 '''
 
-MAKE_REPORT_PY = '''"""Create a 5-tab Russian HTML report from manually prepared cases (Method v4.2)."""
+MAKE_REPORT_PY = '''"""Create a 5-tab Russian HTML report from manually prepared cases."""
 import argparse
 import hashlib
 import json
@@ -330,6 +333,8 @@ for case in cases:
         "verification": {"claims": case["verifications"]},
         "v3_alternatives": case.get("alternatives") or {},
         "v3": old,
+        "evaluation_v4": r4.as_dict(),
+        "scoring_experiment_text": exp_text,
     }
     if case.get("paper_outcomes"):
         item["paper_outcomes"] = case["paper_outcomes"]
@@ -383,16 +388,16 @@ Path(a.out).write_text(render(report), encoding="utf-8")
 
 
 def _readme_md(cutoff: str) -> str:
-    return f"""# Пакет автономной оценки по мануалу HypArena v4.2 · {cutoff}
+    return f"""# Пакет автономной оценки по мануалу HypArena {METHOD_V4_VERSION} · {cutoff}
 
-Пакет предназначен для независимой оценки гипотез на срез **`{cutoff}`** (или иной заданный `--as-of YYYY-MM-DD`) по **методу v4.2**.
-Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4.1 — в `judge-instructions-v4.1.md`, требования к общему досье — в `dossier-instructions-draft.md`.
+Пакет предназначен для независимой оценки гипотез на срез **`{cutoff}`** (или иной заданный `--as-of YYYY-MM-DD`) по **методу {METHOD_V4_VERSION}**.
+Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4.1 — в `judge-instructions-v4.1.md`, требования к общему досье — в `dossier-instructions-draft.md`.
 
 При наличии `judge_hypotheses_blind.json` оцените все карточки с сохранением их ID и даты среза. Подготовьте `cases.json` по образцу `example_cases.json`, рассчитайте `results.json` через `calculate.py` и соберите пятистраничный русскоязычный отчёт `report.html` через `make_report.py`. Отдельно сформируйте единый `dossier.json` по `dossier-instructions-draft.md`.
 
 ---
 
-## Ключевые правила `cases.json` в методе v4.2
+## Ключевые правила `cases.json` в методе {METHOD_V4_VERSION}
 
 1. **Явные роли звеньев (`card.claims[].chain_roles` / `chain_role`) и отделение предпосылок от M2:**
    - Каждому утверждению задаётся `chain_roles` (и/или `chain_role`) из закрытого списка `{{background, mechanism, novel_contribution, outcome}}`.
@@ -400,18 +405,22 @@ def _readme_md(cutoff: str) -> str:
 
 2. **Жёсткий фильтр только от доказанного и локальная плата за неопределённость:**
    - В `gate = "filtered"` уходят **только** гипотезы с найденным прямым научным опровержением старшего дизайна (`refuted_chain`, `refuted_background`) или доказанным необратимым риском на живых людях (`unsafe_protocol`).
-   - Отсутствие данных или статус `"insufficient"` никогда не исключают гипотезу, а облагаются локальной платой (`UNOBTAINABLE_MODEL_I_FACTOR = 0.25`, потолок `new_link → new_combination` в `cap_novelty_v4`, `PRECLINICAL_SCALE_FEE = 0.5` на длительность и выборку доклинических/эксплантных прокси-опытов под человеческий тезис и множитель `0.5 + 0.5 · readiness` на реализуемость).
+   - Отсутствие данных или статус `"insufficient"` никогда не исключают гипотезу, а облагаются локальной платой (`UNOBTAINABLE_MODEL_I_FACTOR = 0.25`, потолок `new_link → new_combination` в `cap_novelty_v4`, `PRECLINICAL_SCALE_FEE = 0.5` на длительность доклинических/эксплантных прокси-опытов под человеческий тезис и множитель `0.5 + 0.5 · readiness` на реализуемость).
 
 3. **Отношение статьи к утверждению (`relation_to_claim` в записях `verifications`):**
    - В `evidence` / `counterevidence` каждой записи задаётся `relation_to_claim`: `"direct_support"`, `"direct_contradiction"`, `"related"`, `"irrelevant"` или `"insufficient"`.
    - Для записей `"direct_contradiction"` обязательно указывайте `comparison: "between_groups"` и дословную цитату `quote` (либо служебное поле `actual_contrast` из `verify_claim/v23`).
+   - Для повторного отчёта указывайте `report_type` и `cohort_or_trial_id`. Домен риска входит в оценку при подтверждённой дословной цитате.
    - На звене `outcome` проверенные организменные испытания `"related"` и `"same_class"` учитываются со смежным контекстом `0.5×` и передаются в расчёт новизны `N`.
 
 4. **Альтернативы, методологические лазейки и нулевой исход (`card.proposed_alternatives`):**
    - Для каждой альтернативы указываются `control_span` (дословный фрагмент протокола о контроле/группе), `loophole` (непустая строка с описанием открытой лазейки, либо `""` при её отсутствии), `loophole_ruled_out_why` и при необходимости `conditional_on_negative`.
 
+   - Информативность считается по различимым альтернативам после объединения дублей. Подтверждённые открытые конкуренты входят в знаменатель. Чек-лист угроз выводится отдельно.
+
 5. **Трёхкомпонентная готовность по слабому звену (`implementation_readiness` v2), импульс внимания и рычаг ИИ:**
    - `implementation_readiness` содержит `resource_tier`, `overall_evidence_status` и `component_checks` по трём компонентам (`delivery_or_intervention`, `population_or_model`, `measurement_or_assay`) с обязательной сверкой дословных цитат до `--as-of`.
+   - Запишите независимую экспериментальную единицу и выборку для решающего сравнения, если они указаны автором. Точность и минимальное различие выводятся отдельно от операционной реализуемости.
    - Опциональный объект `ai_leverage` (`{{"ai_leverage": "none|analysis|in_the_loop|intervention", "bottleneck_mode": "...", "bottleneck_span": "...", "why_non_decorative": "...", "validation_metric": "..."}}`) проходит анти-декоративную проверку кода `validate_ai_leverage`; также поддерживаются флаги `--recompute-attention` и `--infer-ai-leverage`.
 
 6. **`paper_outcomes` и `absence`:**
