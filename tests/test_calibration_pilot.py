@@ -2136,3 +2136,47 @@ def test_method_v44_discrimination_pilot_human_cells_and_clustering():
     assert {"CAP1", "CAP2"} in member_sets
     assert {"MUS1", "MUS2"} in member_sets
     assert [r["id"] for r in cl["top_distinct"]["funding"]] == ["CAP1", "MUS1", "CELL"]
+
+    # 5. Regression tests for v4.4 recheck bugs:
+    #    (a) Short acronym token 'aso' in ai_leverage must not substring-match 'vasodilator';
+    #    (b) Explicit novel_contribution outcome claim with biological subject is not moved out of `out` by MAIN_FACTOR.
+    from hyparena.novelty import novelty_v34 as nv
+    from hyparena.reading import ai_leverage
+    from hyparena.scoring import rules_v32
+
+    vaso_card = HypothesisCard.model_validate({
+        **base_case["card"],
+        "pico": {
+            **base_case["card"]["pico"],
+            "intervention": [{"type": "gene", "label": "endothelial light-gated K+ channel", "route": "other"}],
+        },
+        "decisive_experiment": {
+            **base_case["card"]["decisive_experiment"],
+            "span": "Capillary potassium sensing can initiate a rapid electrical vasodilator signal in pressurized vessels.",
+        },
+    })
+    ai_vaso = ai_leverage.heuristic_ai_leverage(
+        vaso_card,
+        experiment_text="Capillary potassium sensing can initiate a rapid electrical vasodilator signal in pressurized vessels.",
+    )
+    assert ai_vaso["ai_role"] == "none"
+
+    apparatus_card = HypothesisCard.model_validate({
+        **base_case["card"],
+        "pico": {
+            **base_case["card"]["pico"],
+            "intervention": [{"type": "procedure", "label": "perforated-patch current injection", "route": "other"}],
+        },
+        "claims": [
+            {"id": "c1", "subject": "aging", "relation": "decreases_expression", "object": "endothelial Kir2.1 hyperpolarization", "role": "mechanism", "link": "pathway", "chain_roles": ["mechanism"]},
+            {"id": "c2", "subject": "endothelial Kir2.1 hyperpolarization", "relation": "promotes", "object": "upstream arteriolar dilation", "role": "outcome", "link": "outcome", "chain_roles": ["outcome", "novel_contribution"], "primary": True},
+        ],
+    })
+    analog_rec = EvidenceRecord(
+        source="PubMed", record_id="PMID:88001", design="animal", comparison="between_groups",
+        n_total=24, species="mouse", quote="Kir2.1 rescue restored arteriolar dilation in disease model.",
+        quote_role="finding", effect_class="medium", outcome_match="same", relation_to_claim="related",
+        qualifiers_match={"intervention_match": "same_class"},
+    )
+    app_cvs = [ClaimVerification(id="c1", evidence=[analog_rec]), ClaimVerification(id="c2", evidence=[analog_rec])]
+    assert nv.novelty(apparatus_card, app_cvs, rules_v32.evaluate(apparatus_card, app_cvs, {}, v36=True)) == "analog"

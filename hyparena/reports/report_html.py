@@ -746,11 +746,12 @@ def link_table(h: str, x: dict) -> str:
             f'data-en="{e(SIDE[r["side"]][1] + " · " + dn(r["design"])[1] + (" · n " + str(r["n"]) if r["n"] else "") + " · weight " + fmt(r["w"], 3) + " — “" + (r["quote"] or "")[:420] + "”")}" '
             f'href="https://pubmed.ncbi.nlm.nih.gov/{e(r["pmid"])}/" target="_blank" rel="noopener">{e(r["pmid"])} <span class="mono">{fmt(r["w"], 2)}</span></a>'
             for r in c["records"][:14]) + (f' <span class="muted">+{len(c["records"]) - 14}</span>' if len(c["records"]) > 14 else "")
+        r_style = ' style="color:var(--bad);font-weight:600"' if R < 0.999 else ""
         rows.append(f'<tr id="b-{e(h)}-{e(c["id"])}"><td><span class="eyebrow">{tn(LINK_NAMES.get(c["link"], (c["link"],) * 2))}</span><br>{e(c["text"])}'
                     + (f'<br><span class="muted" style="font-size:.78rem">{t("признак старения","hallmark")}: {e(c["hallmark"])}</span>' if c["hallmark"] else "") + '</td>'
                     f'<td class="n">{fmt(c["F"], 3)} / {fmt(c["A"], 3)}</td>'
                     f'<td class="n"><span class="{strength_cls(c["S"])} pad">{fmt(c["S"])}</span><br><span class="muted" style="font-size:.75rem">[{fmt(c["lo"])}; {fmt(c["hi"])}]</span></td>'
-                    f'<td class="n"{" style=\"color:var(--bad);font-weight:600\"" if R < 0.999 else ""}>{fmt(R)}</td>'
+                    f'<td class="n"{r_style}>{fmt(R)}</td>'
                     f'<td><span class="chip">{tn(NOVELTY_NAMES.get(lv.get(c["id"]), NOVELTY_NAMES[None]))}</span></td>'
                     f'<td class="recs">{recs or "<span class=muted>" + t("записей нет","no records") + "</span>"}</td></tr>')
     alts = ""

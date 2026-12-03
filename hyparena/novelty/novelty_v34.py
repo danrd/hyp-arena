@@ -46,6 +46,9 @@ def _regime_named(text: str) -> bool:
 def _main_factor_words(card: HypothesisCard) -> set[str]:
     import re
     labels = [i.label for i in card.pico.intervention] or [c.subject.label for c in r3.chain(card)[:1]]
+    mf = getattr(card, "main_factor", None)
+    if mf is not None and getattr(mf, "label", None):
+        labels.append(mf.label)
     return {w for x in labels for w in re.findall(r"[a-z0-9]{4,}", (x or "").lower())}
 
 
@@ -56,7 +59,14 @@ def _words(s: str) -> set[str]:
 
 def _is_main_factor(card: HypothesisCard, claim: Claim) -> bool:
     """False only when the claim's subject is demonstrably a later step: it shares a word with the object of an earlier step
-    of the chain and none with the main factor (a renamed main factor is never moved: that would make the hypothesis newer)."""
+    of the chain and none with the main factor (a renamed main factor is never moved: that would make the hypothesis newer).
+    In Method v4, an explicit `novel_contribution` outcome claim is never demoted out of `out` simply because its subject
+    names the biological lever while `pico.intervention` names the experimental apparatus."""
+    roles = set(getattr(claim, "chain_roles", None) or [])
+    if getattr(claim, "chain_role", None):
+        roles.add(claim.chain_role)
+    if "novel_contribution" in roles:
+        return True
     words = _words(claim.subject.label)
     steps = set().union(*[_words(c.object.label) for c in r3.chain(card) if c.id != claim.id and c.link != "outcome"] or [set()])
     return not (words and words & steps and not words & _main_factor_words(card))

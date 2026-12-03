@@ -71,6 +71,24 @@ CONSTRUCT_OR_AGENT_TOKENS = (
 )
 
 
+def _token_pattern(tok: str) -> re.Pattern:
+    clean = tok.strip().lower()
+    # Short acronyms (<= 4 chars, e.g. 'aso', 'aav', 'tms', 'eeg') require full token boundaries
+    # so 'aso' never matches 'vasodilator' and 'tms' never matches 'symptoms'.
+    if len(clean) <= 4:
+        return re.compile(rf"(?<![a-z0-9]){re.escape(clean)}(?![a-z0-9])", re.I)
+    return re.compile(rf"(?<![a-z0-9]){re.escape(clean)}", re.I)
+
+
+_HIGH_DIM_PATTERNS = tuple(_token_pattern(t) for t in HIGH_DIM_SIGNAL_TOKENS)
+_CLOSED_LOOP_PATTERNS = tuple(_token_pattern(t) for t in CLOSED_LOOP_ELIGIBLE_TOKENS)
+_CONSTRUCT_PATTERNS = tuple(_token_pattern(t) for t in CONSTRUCT_OR_AGENT_TOKENS)
+
+
+def _has_any_pattern(text: str, patterns: tuple[re.Pattern, ...]) -> bool:
+    return bool(text) and any(p.search(text) for p in patterns)
+
+
 def _parse_json(text: str) -> Optional[dict]:
     if not text:
         return None
@@ -115,18 +133,16 @@ def eligible_bottleneck_modes(
     modes: set[str] = set()
 
     # 1. Construct / sequence / therapeutic AI agent design
-    if (int_types & {"gene", "cell"}) or any(tok in int_text for tok in CONSTRUCT_OR_AGENT_TOKENS):
+    if (int_types & {"gene", "cell"}) or _has_any_pattern(int_text, _CONSTRUCT_PATTERNS):
         modes.add("intervention")
 
     # 2. Closed-loop / adaptive physical, device, or dynamic-regimen control
-    if (int_types & {"device", "exposure", "behavioural"}) or any(
-        tok in int_text for tok in CLOSED_LOOP_ELIGIBLE_TOKENS
-    ):
-        if any(tok in (int_text + " " + (de.span or "").lower() + " " + (experiment_text or "").lower()) for tok in CLOSED_LOOP_ELIGIBLE_TOKENS):
+    if (int_types & {"device", "exposure", "behavioural"}) or _has_any_pattern(int_text, _CLOSED_LOOP_PATTERNS):
+        if _has_any_pattern(int_text + " " + (de.span or "").lower() + " " + (experiment_text or "").lower(), _CLOSED_LOOP_PATTERNS):
             modes.add("in_the_loop")
 
     # 3. High-dimensional signal processing / phenotyping / responder stratification
-    if any(tok in meas_text for tok in HIGH_DIM_SIGNAL_TOKENS) or de.system == "data_analysis":
+    if _has_any_pattern(meas_text, _HIGH_DIM_PATTERNS) or de.system == "data_analysis":
         modes.add("analysis")
 
     return modes
@@ -286,15 +302,15 @@ def heuristic_ai_leverage(
     if experiment_text:
         candidate_spans.extend(s.strip() for s in re.split(r"(?<=[.;])\s+|\n+", experiment_text) if 15 <= len(s.strip()) <= 220)
 
-    def _find_span(tokens: tuple[str, ...]) -> str:
+    def _find_span(patterns: tuple[re.Pattern, ...]) -> str:
         for sp in candidate_spans:
             s = (sp or "").strip()
-            if 15 <= len(s) <= 240 and any(tok in s.lower() for tok in tokens):
+            if 15 <= len(s) <= 240 and _has_any_pattern(s, patterns):
                 return s
         return ""
 
     if "intervention" in eligible:
-        sp = _find_span(CONSTRUCT_OR_AGENT_TOKENS)
+        sp = _find_span(_CONSTRUCT_PATTERNS)
         if sp:
             return validate_ai_leverage(
                 {
@@ -311,8 +327,8 @@ def heuristic_ai_leverage(
 
     if "in_the_loop" in eligible:
         # Require both programmable stimulation AND physiological feedback/monitoring readout
-        sp = _find_span(CLOSED_LOOP_ELIGIBLE_TOKENS)
-        sig_sp = _find_span(HIGH_DIM_SIGNAL_TOKENS)
+        sp = _find_span(_CLOSED_LOOP_PATTERNS)
+        sig_sp = _find_span(_HIGH_DIM_PATTERNS)
         if sp and sig_sp:
             return validate_ai_leverage(
                 {
@@ -328,7 +344,7 @@ def heuristic_ai_leverage(
             )
 
     if "analysis" in eligible:
-        sp = _find_span(HIGH_DIM_SIGNAL_TOKENS)
+        sp = _find_span(_HIGH_DIM_PATTERNS)
         if sp:
             return validate_ai_leverage(
                 {
