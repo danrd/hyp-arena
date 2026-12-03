@@ -397,7 +397,7 @@ def evaluate(
         gate = "filtered"
         gate_reason = "unsafe_protocol"
 
-    trial_info = alternatives_v3.trial_informativeness(c4, alt_ver4)
+    trial_info = alternatives_v3.trial_informativeness(c4, alt_ver4, implementation=impl_eff)
     i_unassessed = bool(use_i_trial and trial_info["I_trial"] is None)
     raw_i = (
         (float(trial_info["I_trial"]) if trial_info["I_trial"] is not None else 0.0)

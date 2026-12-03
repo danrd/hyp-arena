@@ -252,6 +252,7 @@ def test_manual_v40_constants_equal_the_code():
         "i_trial_top_k": alternatives_v3.I_TRIAL_TOP_K,
         "arm_burden_mult": v3_extra.ARM_BURDEN_MULT,
         "ex_vivo_human_system_cost": v3_extra.EX_VIVO_HUMAN_SYSTEM_COST,
+        "modality_cost": v3_extra.MODALITY_COST,
     }
     assert v40["attention_momentum"] == {
         "min_pubmed_base": trend_genetics.MIN_PUBMED_BASE,

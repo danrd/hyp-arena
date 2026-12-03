@@ -1172,9 +1172,10 @@ def test_method_v41_calibrated_rules(monkeypatch):
 
     # Legacy v3 feasibility still gives mouse 0.5 -> (0.5 + 1.0 + 1.0 + 1.0) / 4 = 0.875
     assert v3_extra.feasibility(mj_card) == 0.875
-    # Claim-aligned v4.2 feasibility gives system 0.0 and applies PRECLINICAL_SCALE_FEE=0.5 to proxy duration & n -> (0.0 + 0.5 + 0.5 + 1.0) / 4 = 0.50
+    # Claim-aligned v4.4 operational feasibility gives system 0.0, proxy duration 0.5, oral compound modality 0.75, readiness 1.0 -> (0.0 + 0.5 + 0.75 + 1.0) / 4 = 0.562
     r_mj = rules_v4.evaluate(mj_card, mj_cvs, mj_alts, experiment_text=mj_card.decisive_experiment.span)
-    assert r_mj.feasibility == 0.5
+    assert r_mj.feasibility == 0.562
+    assert rules_v4.evaluate(mj_card, mj_cvs, mj_alts, experiment_text=mj_card.decisive_experiment.span, v42_compat=True).feasibility == 0.5
     bd_mj = v3_extra.feasibility_breakdown(mj_card, claim_aligned=True)
     assert bd_mj["parts"][0]["score"] == 0.0 and bd_mj["parts"][0]["reason"] == "human_claim_aligned"
     assert bd_mj["parts"][1]["score"] == 0.5 and bd_mj["parts"][1]["reason"] == "prerequisite_scale_fee"
@@ -1182,7 +1183,7 @@ def test_method_v41_calibrated_rules(monkeypatch):
     # 1 observed slot (c1) + 2 required missing slots (c2 novel_contribution + c3 cross-species human outcome) => denominator 3
     assert r_mj.coverage_counts == (1, 3)
 
-    # Genuine animal-claim card retains full mouse system score: v4.3 operational (0.5 + 1.0 + 1.0) / 3 = 0.833; v4.2 compat = 0.875
+    # Genuine animal-claim card retains full mouse system score: v4.4 operational (0.5 + 1.0 + 0.75 + 1.0) / 4 = 0.812; v4.2 compat = 0.875
     animal_dict = copy.deepcopy(mouse_jump["card"])
     animal_dict["claim_plain"] = "NMD670 improves rotarod retention in aged C57BL/6 mice."
     animal_dict["pico"]["population"] = {"taxon": "Mus musculus", "label": "aged C57BL/6 mice"}
@@ -1193,7 +1194,7 @@ def test_method_v41_calibrated_rules(monkeypatch):
     )
     animal_card = HypothesisCard.model_validate(animal_dict)
     r_anim = rules_v4.evaluate(animal_card, mj_cvs, mj_alts, experiment_text=animal_card.decisive_experiment.span)
-    assert r_anim.feasibility == 0.833
+    assert r_anim.feasibility == 0.812
     assert rules_v4.evaluate(animal_card, mj_cvs, mj_alts, experiment_text=animal_card.decisive_experiment.span, v42_compat=True).feasibility == 0.875
     assert r_anim.I == r_anim.raw_I
     # Even if normalizer sets taxon='Mus musculus', an opening human clinical thesis in source_text still triggers mouse-jump alignment
@@ -1203,7 +1204,7 @@ def test_method_v41_calibrated_rules(monkeypatch):
         mj_alts,
         experiment_text="In older adults with cerebral small-vessel disease, NMD670 improves perfusion.\n\n" + animal_card.decisive_experiment.span,
     )
-    assert r_disguised.feasibility == 0.5
+    assert r_disguised.feasibility == 0.562
     assert r_disguised.I == round(r_disguised.raw_I * 0.5, 4)
 
     # 2. Uncertainty fee on I (Method v4.2): unverified population_or_model scales I by 0.25 without filtering gate; unvalidated assay -> I * 0.5
@@ -1244,8 +1245,9 @@ def test_method_v41_calibrated_rules(monkeypatch):
     )
     assert r_unval_assay.I == round(r_unval_assay.raw_I * 0.5, 4)
 
-    # 3. Verified `related` support counts at 0.5x on intermediate mechanism, never on outcome/novel_contribution,
-    #    and never demotes novelty from `new_link` to `new_combination`
+    # 3. Verified `related` support counts at 0.5x on intermediate mechanism, never on outcome/novel_contribution;
+    #    in Method v4.4, an established/adjacent mechanism transferred to an empty outcome honestly yields `new_combination`
+    #    (while a genuinely empty upstream mechanism yields `new_link`).
     rel_case = _synthetic_v313_case()
     rel_case["card"]["claims"] = [
         {
@@ -1292,7 +1294,11 @@ def test_method_v41_calibrated_rules(monkeypatch):
     assert len(cvs4_rel[2].evidence) == 0  # blocked on novel_contribution/outcome c2
     assert r_rel.chain_state > 0.0
     b32_rel = rules_v32.evaluate(c4_rel, cvs4_rel, {}, v36=True)
-    assert novelty(c4_rel, cvs4_rel, b32_rel) == "new_link"
+    assert novelty(c4_rel, cvs4_rel, b32_rel) == "new_combination"
+    # Genuinely unverified upstream mechanism (0 records even including related) still yields new_link
+    empty_mech_cvs = [rel_cvs[0], ClaimVerification(id="c1", evidence=[]), ClaimVerification(id="c2", evidence=[])]
+    c4_em, cvs4_em, _, _, _ = rules_v4.prepare_for_v4(rel_card, empty_mech_cvs, {})
+    assert novelty(c4_em, cvs4_em, rules_v32.evaluate(c4_em, cvs4_em, {}, v36=True)) == "new_link"
 
     # 4. In vivo human safety_flags: irreversible_no_ltfu filters living humans, pleiotropy caps readiness
     unsafe_dict = copy.deepcopy(human_case["card"])
@@ -2014,7 +2020,8 @@ def test_method_v44_discrimination_pilot_human_cells_and_clustering():
     assert r_cell.I == r_cell.raw_I  # no false 0.5x mouse-jump penalty
     assert r_cell.operational_feasibility["system_score"] == 1.0
     assert r_cell.operational_feasibility["duration_score"] == 1.0
-    assert r_cell.feasibility == 1.0
+    assert r_cell.operational_feasibility["modality_score"] == 0.75  # compound (oral_or_device)
+    assert r_cell.feasibility == 0.938
 
     ex_dict = copy.deepcopy(base_case["card"])
     ex_dict["claim_plain"] = "Restoring the endogenous wound electric field improves re-epithelialization in aged human skin."
@@ -2031,8 +2038,48 @@ def test_method_v44_discrimination_pilot_human_cells_and_clustering():
     assert v3_extra.is_human_ex_vivo(ex_card) is True
     assert r_ex.operational_feasibility["system_score"] == v3_extra.EX_VIVO_HUMAN_SYSTEM_COST == 0.5
     assert r_ex.operational_feasibility["duration_score"] == 0.5
-    assert r_ex.feasibility == 0.667
+    assert r_ex.operational_feasibility["modality_score"] == 0.75
+    assert r_ex.feasibility == 0.688
     assert r_ex.I == round(r_ex.raw_I * rules_v4.EX_VIVO_PREREQ_I_FACTOR, 4)
+
+    # 3b. Uniform 4-tier modality scale (1.0 / 0.75 / 0.5 / 0.25) differentiates behavioral vs oral vs procedure vs gene/cell
+    #     on identical living-human system, duration, and readiness
+    def _hum_mod_feas(itype: str, label: str, route: str = "unknown") -> tuple[float, str, float]:
+        d = copy.deepcopy(base_case["card"])
+        d["decisive_experiment"]["system"] = "human"
+        d["decisive_experiment"]["duration_class"] = "months"
+        d["pico"]["intervention"] = [{"type": itype, "label": label, "route": route}]
+        c_m = HypothesisCard.model_validate(d)
+        op = v3_extra.operational_feasibility(c_m, implementation={**ok_impl, "resource_tier": "4_clinical_in_vivo"}, offline_readiness=(1.0, "v4_confirmed_in_context"))
+        return op["modality_score"], op["modality_class"], op["score"]
+
+    m_beh, c_beh, f_beh = _hum_mod_feas("behavioural", "adaptive cognitive gaming programme")
+    m_oral, c_oral, f_oral = _hum_mod_feas("compound", "metformin", "oral")
+    m_proc, c_proc, f_proc = _hum_mod_feas("procedure", "targeted nerve stimulation")
+    m_gene, c_gene, f_gene = _hum_mod_feas("gene", "AAV9-hTERT vector", "injection")
+    assert (m_beh, c_beh) == (1.0, "non_invasive")
+    assert (m_oral, c_oral) == (0.75, "oral_or_device")
+    assert (m_proc, c_proc) == (0.5, "invasive_procedure")
+    assert (m_gene, c_gene) == (0.25, "gene_or_cell")
+    assert f_beh > f_oral > f_proc > f_gene > 0.0
+
+    # 3c. Mechanistic alternative design-weight symmetry: human primary-cell / ex vivo alternatives use the same
+    #     mechanistic design scale as mouse alternatives (not 3-6x clinical RCT penalty)
+    from hyparena.card.models import EvidenceRecord
+    obs_rec = EvidenceRecord(
+        source="PubMed", record_id="PMID:77001", design="observational", comparison="between_groups",
+        n_total=40, species="human", quote="Baseline membrane tension correlated with YAP.", quote_role="finding",
+        effect_class="medium", outcome_match="same", qualifiers_match={"intervention_match": "exact"},
+    )
+    alt_sym = {"p1": ClaimVerification(id="p1", evidence=[obs_rec])}
+    ti_cell = alternatives_v3.trial_informativeness(cell_card, alt_sym)
+    mouse_card_sym = HypothesisCard.model_validate({
+        **cell_dict,
+        "pico": {**cell_dict["pico"], "population": {"taxon": "Mus musculus", "label": "aged mice"}},
+        "decisive_experiment": {**cell_dict["decisive_experiment"], "system": "mouse"},
+    })
+    ti_mouse = alternatives_v3.trial_informativeness(mouse_card_sym, alt_sym)
+    assert ti_cell["I_trial"] == ti_mouse["I_trial"]
 
     # 4. Semantic/concept pool_clusters groups terminology-swapped siblings without merging unrelated topics
     def _mk_card(cid: str, plain: str, interv: str, pop: str, outcome: str) -> HypothesisCard:

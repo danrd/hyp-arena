@@ -217,27 +217,13 @@ def novelty(card: HypothesisCard, cvs: list[ClaimVerification], e: Optional[r32.
                 return novelty_from_outcomes(base_level, paper_outcomes)[0]
             return base_level
         return None
-    has_related = any(
-        getattr(r, "relation_to_claim", None) == "related"
-        for cv in cvs
-        for r in (cv.evidence + cv.counterevidence)
-    )
-    if has_related:
-        direct_cvs = [
-            cv.model_copy(
-                update={
-                    "evidence": [r for r in cv.evidence if getattr(r, "relation_to_claim", None) != "related"],
-                    "counterevidence": [r for r in cv.counterevidence if getattr(r, "relation_to_claim", None) != "related"],
-                }
-            )
-            for cv in cvs
-        ]
-        e_pre = evaluate(card, direct_cvs)
-    else:
-        e_pre = e
-    supported = [any(e_pre.links[i][3] > 0 for i in sl) and _slot_S(e_pre, sl, False) > 0.5 for sl in pre]
-    empty = [all(e_pre.links[i][3] + e_pre.links[i][4] == 0 for i in sl) for sl in pre]
-    refuted_any = any(any(e_pre.links[i][4] > e_pre.links[i][3] for i in sl) for sl in pre)
+    # Method v4.4: verified `related` support on upstream mechanism slots (`pre`) counts as known/adjacent
+    # mechanism support rather than pretending the slot is empty (`new_link`): transferring or refining an
+    # already-established mechanism into an untested aging outcome resolves to `new_combination`, whereas
+    # `new_link` is reserved for a genuinely unsupported mechanism link (`0` records even including `related`).
+    supported = [any(e.links[i][3] > 0 for i in sl) and _slot_S(e, sl, False) > 0.5 for sl in pre]
+    empty = [all(e.links[i][3] + e.links[i][4] == 0 for i in sl) for sl in pre]
+    refuted_any = any(any(e.links[i][4] > e.links[i][3] for i in sl) for sl in pre)
     base_level: Optional[str] = None
     if all(supported):
         base_level = "new_combination"

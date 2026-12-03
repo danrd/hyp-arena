@@ -28,6 +28,57 @@ FIRST_FOUR = ("best_design_outcome", "independent_outcome", "against_share", "fe
 SYSTEM_COST = {"data_analysis": 1.0, "cells": 1.0, "yeast": 0.9, "worm": 0.85, "fly": 0.85, "mouse": 0.5, "rat": 0.5, "human": 0.0}
 EX_VIVO_HUMAN_SYSTEM_COST = 0.5
 DURATION_COST = {"weeks": 1.0, "months": 2 / 3, "years": 1 / 3, "decades": 0.0}
+MODALITY_COST = {
+    "non_invasive": 1.0,
+    "oral_or_device": 0.75,
+    "invasive_procedure": 0.5,
+    "gene_or_cell": 0.25,
+}
+_INVASIVE_DEVICE_TOKENS = (
+    "patch", "clamp", "implant", "electrode", "intracranial", "intravitreal",
+    "catheter", "stereotax", "optogenetic", "opsin", "deep brain", "microinjection",
+    "biopsy", "surgery", "surgical", "cannula", "infusion pump",
+)
+
+
+def intervention_modality(card: HypothesisCard) -> tuple[Optional[float], str]:
+    """Uniform 4-tier operational burden & baseline safety scale (`1.0 / 0.75 / 0.5 / 0.25`, Method v4.4)
+    derived deterministically from `card.pico.intervention` (`type` + `route`).
+    Uses the heaviest/riskiest resolved component for combinations; returns `(None, 'unspecified')` when unknown.
+    Zero is reserved for `readiness == 0.0` / hard safety caps rather than valid high-complexity modalities.
+    """
+    interventions = card.pico.intervention or []
+    if not interventions:
+        return None, "unspecified"
+    resolved: list[tuple[float, str]] = []
+    for iv in interventions:
+        itype = str(getattr(iv, "type", "") or "").strip().lower()
+        route = str(getattr(iv, "route", "") or "").strip().lower()
+        label = str(getattr(iv, "label", "") or "").strip().lower()
+        if itype in ("", "unspecified", "other") or label in ("", "unknown"):
+            continue
+        if itype in ("gene", "cell"):
+            cls = "gene_or_cell"
+        elif itype == "procedure":
+            cls = "invasive_procedure"
+        elif itype == "device":
+            cls = "invasive_procedure" if any(t in label for t in _INVASIVE_DEVICE_TOKENS) else "oral_or_device"
+        elif itype == "compound":
+            if route == "topical":
+                cls = "non_invasive"
+            elif route == "injection":
+                cls = "invasive_procedure"
+            else:
+                cls = "oral_or_device"
+        elif itype in ("behavioural", "exercise", "diet", "exposure"):
+            cls = "non_invasive"
+        else:
+            continue
+        resolved.append((MODALITY_COST[cls], cls))
+    if not resolved:
+        return None, "unspecified"
+    score, cls = min(resolved, key=lambda x: x[0])
+    return score, cls
 
 
 def _n_score(n: Optional[int]) -> Optional[float]:
@@ -797,6 +848,7 @@ def operational_feasibility(
         sys_score = SYSTEM_COST.get(e.system)
     dur_raw = DURATION_COST.get(e.duration_class)
     dur_score = (dur_raw * PRECLINICAL_SCALE_FEE) if (is_prereq and dur_raw is not None) else dur_raw
+    mod_score, mod_class = intervention_modality(card)
 
     if offline_readiness is not None:
         r_score, r_reason = offline_readiness
@@ -805,7 +857,7 @@ def operational_feasibility(
     if claim_aligned:
         r_score, r_reason = safety_readiness_cap(card, r_score, r_reason, implementation, exp_txt)
 
-    known = [p for p in (sys_score, dur_score) if p is not None]
+    known = [p for p in (sys_score, dur_score, mod_score) if p is not None]
     r_val = r_score or 0.0
     base = (sum(known) + r_val) / (len(known) + 1)
 
@@ -831,6 +883,8 @@ def operational_feasibility(
         "score": score,
         "system_score": round(sys_score, 3) if sys_score is not None else None,
         "duration_score": round(dur_score, 3) if dur_score is not None else None,
+        "modality_score": round(mod_score, 3) if mod_score is not None else None,
+        "modality_class": mod_class,
         "readiness_score": round(r_score, 3) if r_score is not None else None,
         "readiness_reason": r_reason,
         "readiness_multiplier": r_mult,

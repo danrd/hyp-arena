@@ -323,9 +323,15 @@ def deduplicate_alternatives(
     *,
     dedup: bool = True,
     exclude_methodological: bool = True,
+    mechanistic_context: bool = False,
 ) -> list[dict]:
     """Cluster duplicate/paraphrased competing explanations and compute deduplicated support `a` and
     conservative discrimination `d` for each unique group.
+
+    When `mechanistic_context=True` (preclinical, cellular, or `human ex vivo` experiments rather than
+    living-human clinical trials), competing alternatives are weighted on the consistent mechanistic/preclinical
+    design scale (`link='pathway'`) so human primary-cell and ex vivo alternatives are not penalized 3-6x
+    relative to mouse alternatives (`Method v4.4`).
     """
     from hyparena.scoring import rules_v32 as r32, v3_levels as lv
 
@@ -359,6 +365,7 @@ def deduplicate_alternatives(
                 object=rep.object,
                 qualifiers=rep.qualifiers,
                 role="premise",
+                link="pathway" if mechanistic_context else None,
                 source_span="",
             )
             ev_recs = _merge_unique_records([r for m in cl for r in (alt_ver[m.id].evidence if m.id in alt_ver else [])])
@@ -403,6 +410,8 @@ def trial_informativeness(
     top_k: Optional[int] = I_TRIAL_TOP_K,
     dedup: bool = True,
     exclude_methodological: bool = True,
+    mechanistic_context: Optional[bool] = None,
+    implementation: Optional[dict] = None,
 ) -> dict:
     """Smoothed trial informativeness `I_trial = Σ(a_g · d_g) / (Σ a_g + A_ref)` after deduplication.
 
@@ -411,6 +420,14 @@ def trial_informativeness(
     competitor behind closed alternatives. Returns `status = 'unassessed'` and `I_trial = None` when no
     supported alternative exists.
     """
+    from hyparena.scoring import v3_extra
+
+    if mechanistic_context is None:
+        sys_name = str(card.decisive_experiment.system or "unknown").lower()
+        mechanistic_context = (
+            sys_name not in ("human", "unknown")
+            or v3_extra.is_human_ex_vivo(card, implementation)
+        )
     raw_alts = [
         alt for alt in (card.proposed_alternatives or [])
         if not (exclude_methodological and THREAT_CHECKLIST and is_methodological(alt))
@@ -420,6 +437,7 @@ def trial_informativeness(
         alt_verifications,
         dedup=dedup,
         exclude_methodological=False,
+        mechanistic_context=mechanistic_context,
     )
     supported = [g for g in groups if g["a"] > 0.0]
 
