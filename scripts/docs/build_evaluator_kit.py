@@ -407,20 +407,21 @@ def _readme_md(cutoff: str) -> str:
    - В `gate = "filtered"` уходят **только** гипотезы с найденным прямым научным опровержением старшего дизайна (`refuted_chain`, `refuted_background`) или доказанным необратимым риском на живых людях (`unsafe_protocol`).
    - Отсутствие данных или статус `"insufficient"` никогда не исключают гипотезу, а облагаются локальной платой (`UNOBTAINABLE_MODEL_I_FACTOR = 0.25`, потолок `new_link → new_combination` в `cap_novelty_v4`, `PRECLINICAL_SCALE_FEE = 0.5` на длительность доклинических/эксплантных прокси-опытов под человеческий тезис и множитель `0.5 + 0.5 · readiness` на реализуемость).
 
-3. **Отношение статьи к утверждению (`relation_to_claim` в записях `verifications`):**
+3. **Отношение статьи к утверждению (`relation_to_claim` в записях `verifications`) и формулировка `c2`:**
    - В `evidence` / `counterevidence` каждой записи задаётся `relation_to_claim`: `"direct_support"`, `"direct_contradiction"`, `"related"`, `"irrelevant"` или `"insufficient"`.
    - Для записей `"direct_contradiction"` обязательно указывайте `comparison: "between_groups"` и дословную цитату `quote` (либо служебное поле `actual_contrast` из `verify_claim/v23`).
    - Для повторного отчёта указывайте `report_type` и `cohort_or_trial_id`. Домен риска входит в оценку при подтверждённой дословной цитате.
-   - На звене `outcome` проверенные организменные испытания `"related"` и `"same_class"` учитываются со смежным контекстом `0.5×` и передаются в расчёт новизны `N`.
+   - В `subject.label` звеньев `outcome`/`novel_contribution` указывайте биологический фактор/мишень, а не приборный приём (который относится к `decisive_experiment`). На звене `outcome` обязательно фиксируйте ближайшие смежные аналоги (`"related"` / `"same_class"`): организменные аналоги учитываются в новизне `N`, а проверенная `related`-поддержка на промежуточном механизме (`c1`) при пустом исходе даёт `new_combination` вместо `new_link`.
 
 4. **Альтернативы, методологические лазейки и нулевой исход (`card.proposed_alternatives`):**
-   - Для каждой альтернативы указываются `control_span` (дословный фрагмент протокола о контроле/группе), `loophole` (непустая строка с описанием открытой лазейки, либо `""` при её отсутствии), `loophole_ruled_out_why` и при необходимости `conditional_on_negative`.
+   - Для каждой альтернативы указываются `discrimination_version: "v4"`, `control_span` (дословный фрагмент протокола о контроле/группе), конкретные различающиеся `prediction_hypothesis` и `prediction_alternative`, `loophole` (непустая строка с описанием открытой лазейки, либо `""` при её отсутствии), `loophole_ruled_out_why` и при необходимости `conditional_on_negative`.
+   - Ссылка на невыполненный пилот (`selected in a pilot`, `pilot-verified`, `prequalified in ...`) в `control_span` или `loophole_ruled_out_why` не даёт `eliminated` (ограничивается `weakened`).
+   - Информативность считается по различимым альтернативам после объединения дублей ($I_{\text{trial}}$). Для доклиники, клеток и `human ex vivo` применяется единая механистическая шкала весов альтернатив; клинические испытания на живых людях сохраняют шкалу `GRADE`. Подтверждённые открытые конкуренты входят в знаменатель; чек-лист угроз выводится отдельно.
 
-   - Информативность считается по различимым альтернативам после объединения дублей. Подтверждённые открытые конкуренты входят в знаменатель. Чек-лист угроз выводится отдельно.
-
-5. **Трёхкомпонентная готовность по слабому звену (`implementation_readiness` v2), импульс внимания и рычаг ИИ:**
-   - `implementation_readiness` содержит `resource_tier`, `overall_evidence_status` и `component_checks` по трём компонентам (`delivery_or_intervention`, `population_or_model`, `measurement_or_assay`) с обязательной сверкой дословных цитат до `--as-of`.
-   - Запишите независимую экспериментальную единицу и выборку для решающего сравнения, если они указаны автором. Точность и минимальное различие выводятся отдельно от операционной реализуемости.
+5. **Трёхкомпонентная готовность (`implementation_readiness` v2), модальность, импульс внимания и рычаг ИИ:**
+   - `implementation_readiness` содержит `resource_tier`, `overall_evidence_status` и `component_checks` по трём компонентам (`delivery_or_intervention`, `population_or_model`, `measurement_or_assay`) с обязательной сверкой дословных цитат до `--as-of`. Статус `adjacent_only` (`0.5`) допустим **только** для уже существующего и продемонстрированного инструмента; несозданные/пилотные конструкты и неподтверждённые комбинированные операции получают `insufficient` (`0.0`).
+   - Точно указывайте `pico.intervention[].type` и `route` (из них код выводит 4-уровневую шкалу тяжести/риска модальности `1.0 / 0.75 / 0.5 / 0.25` в `operational_feasibility`).
+   - Запишите независимую экспериментальную единицу и выборку для решающего сравнения, если они указаны автором. Точность и минимальное различие (`precision_diagnostic`) выводятся отдельно от операционной реализуемости.
    - Опциональный объект `ai_leverage` (`{{"ai_leverage": "none|analysis|in_the_loop|intervention", "bottleneck_mode": "...", "bottleneck_span": "...", "why_non_decorative": "...", "validation_metric": "..."}}`) проходит анти-декоративную проверку кода `validate_ai_leverage`; также поддерживаются флаги `--recompute-attention` и `--infer-ai-leverage`.
 
 6. **`paper_outcomes` и `absence`:**
