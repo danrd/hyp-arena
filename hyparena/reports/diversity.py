@@ -6,6 +6,8 @@ list "top without relatives" takes the best-placed member of each family, in the
 "which different ideas lead", not "which single hypothesis leads"."""
 from __future__ import annotations
 
+from collections import Counter
+import math
 import re
 from typing import Optional
 
@@ -13,13 +15,22 @@ FAMILY_TYPES = ("duplicate", "duplicate_approx", "variant", "analog")
 MECHANISTIC_FAMILY_TYPES = ("duplicate", "duplicate_approx", "variant", "competitor", "analog", "analog_weak")
 
 _ORGAN_BUCKETS = (
-    ("skin_wound", ("wound", "re-epithelial", "keratinocyte", "epiderm", "dermis")),
+    ("skin_wound", ("wound", "re-epithelial", "keratinocyte", "epiderm", "dermis", "cornea")),
     ("cerebral_microvessels", ("capillary", "small-vessel", "small vessel", "cadasil", "hyperemia", "arteriole")),
     ("bone_osteocyte", ("osteocyt", "osteoporos", "trabecular", "mineraliz", "sclerostin", "bone")),
     ("pancreatic_islets", ("islet", "pseudoislet", "beta-cell", "β-cell", "first-phase insulin", "insulin secretion")),
     ("cochlear_hair_cells", ("hair cell", "cochlea", "auditory", "cba/caj", "hearing")),
-    ("cardiac_conduction", ("sinoatrial", "atrial fibrillation", "pacemaker", "re-entry")),
-    ("skeletal_muscle", ("sarcopenia", "myoblast", "vastus lateralis", "quadriceps", "grip strength")),
+    ("cardiac_conduction", ("sinoatrial", "atrial fibrillation", "pacemaker", "re-entry", "intercalated disc", "cardiomyocyt")),
+    (
+        "skeletal_muscle",
+        (
+            "sarcopenia", "myoblast", "vastus lateralis", "quadriceps", "grip strength",
+            "skeletal muscle", "fast-twitch", "fast twitch", "fast muscle", "muscle fiber",
+            "muscle fibre", "myofiber", "flexor digitorum", "t-tubule", "transverse tubule",
+            "transverse-tubule", "sarcoplasmic reticulum",
+        ),
+    ),
+    ("circadian_scn", ("suprachiasmatic", "per2::luc", "circadian rhythm", "circadian phase", "scn neuron", "scn slice")),
     ("airway_mucus", ("copd", "bronchial", "mucociliary", "cftr")),
     ("lens", ("cataract", "lens", "eye-bank")),
     ("hippocampus", ("hippocamp", "alzheimer", "ca1", "astrocyt")),
@@ -28,8 +39,37 @@ _ORGAN_BUCKETS = (
 _TARGET_TOKENS = (
     "kir21", "pip2", "cx43", "connexin43", "cx36", "connexin36", "cx46", "cx50",
     "piezo1", "hcn4", "cftr", "kcnq4", "katp", "kir62", "clc1", "bkchannel",
-    "electricfield", "woundfield", "dynamicclamp",
+    "electricfield", "woundfield", "dynamicclamp", "kcnj2", "per2", "yap",
 )
+
+_CLUSTER_STOPWORDS = frozenset({
+    "a", "an", "and", "are", "as", "at", "be", "both", "by", "can", "for", "from",
+    "has", "have", "in", "into", "is", "it", "its", "may", "more", "not", "of", "on",
+    "or", "over", "per", "than", "that", "the", "their", "this", "to", "under", "use",
+    "using", "via", "when", "with", "without", "within", "after", "before", "between",
+    "during", "even", "only", "solely", "partly", "rather", "while", "also", "same",
+    # Generic aging / study-design / rubric terms that must never merge unrelated ideas
+    "age", "aged", "aging", "ageing", "old", "older", "young", "younger", "adult", "adults",
+    "mouse", "mice", "rat", "rats", "human", "humans", "donor", "donors", "patient", "patients",
+    "cell", "cells", "tissue", "model", "models", "animal", "animals", "cohort", "group", "groups",
+    "control", "controls", "sham", "vehicle", "active", "primary", "secondary", "outcome", "endpoint",
+    "study", "trial", "experiment", "assay", "protocol", "contrast", "comparison", "unit", "independent",
+    "random", "randomize", "randomized", "blinded", "paired", "matched", "verify", "verified", "confirm",
+    "increase", "increases", "increased", "decrease", "decreases", "decreased", "reduce", "reduces",
+    "reduced", "reduction", "improve", "improves", "improved", "restore", "restores", "restored",
+    "restoring", "rescue", "rescues", "rescued", "weak", "weaker", "weakened", "impaired", "loss",
+    "deficit", "decline", "change", "changes", "effect", "effects", "level", "levels", "rate", "rates",
+    "response", "responses", "activity", "function", "signaling", "signalling", "pathway", "mechanism",
+    "driven", "contributes", "limits", "mediated", "dependent", "independent", "baseline", "native",
+    "local", "upstream", "downstream", "short", "brief", "acute", "chronic", "ex", "vivo", "vitro",
+    "isolated", "intact", "viable", "preparation", "preparations", "stimulus", "stimulation",
+    "measure", "measured", "record", "recording", "test", "testing", "check", "checks", "amplitude",
+    "duration", "range", "fraction", "difference", "gap", "bottleneck", "reserve", "capacity",
+})
+
+_SAME_ORGAN_COSINE_MIN = 0.35
+_CROSS_ORGAN_COSINE_MIN = 0.55
+_CROSS_ORGAN_MIN_SHARED = 4
 
 
 def _card_organ_and_targets(card) -> tuple[set[str], set[str]]:
@@ -50,9 +90,83 @@ def _card_organ_and_targets(card) -> tuple[set[str], set[str]]:
         targets.add("cx43")
     if "connexin36" in targets:
         targets.add("cx36")
+    if "kcnj2" in targets:
+        targets.add("kir21")
     if "wound" in raw and "field" in raw:
         targets.add("woundfield")
+    if "cerebral_microvessels" in organs and (
+        "kir21" in targets
+        or (("potassium" in raw or "k+" in raw) and ("endotheli" in raw or "hyperpolariz" in raw))
+    ):
+        targets.add("endothelial_k_sensing")
+    if "skeletal_muscle" in organs and (
+        any(k in raw for k in ("t-tubule", "transverse tubule", "transverse-tubule", "tubular voltage", "tubule spike"))
+        and any(k in raw for k in ("calcium", "ca2+", "sarcoplasmic", "release", "excitation"))
+    ):
+        targets.add("ttubule_ca_release")
+    if "circadian_scn" in organs and (
+        "per2" in targets or "suprachiasmatic" in raw or "circadian" in raw
+    ):
+        targets.add("scn_circadian")
     return organs, targets
+
+
+def _card_concept_tokens(card) -> list[str]:
+    """Extract normalized domain-concept tokens from a card's thesis & claims (excluding experiment boilerplate)."""
+    chunks = [
+        card.claim_plain or "",
+        card.pico.population.condition or "",
+        card.pico.outcome.metric or "",
+        *[i.label for i in card.pico.intervention],
+        *[f"{c.subject.label} {c.object.label}" for c in card.claims],
+    ]
+    raw = " ".join(chunks).lower().replace("ca2+", "calcium").replace("k+", "potassium")
+    raw = re.sub(r"\bfibres\b", "fibers", raw)
+    raw = re.sub(r"\bfibre\b", "fiber", raw)
+    raw = re.sub(r"\btransverse[- ]tubules?\b", "ttubule", raw)
+    raw = re.sub(r"\bt[- ]tubules?\b", "ttubule", raw)
+    raw = re.sub(r"\bkir\s*2\.1\b", "kir21", raw)
+    raw = re.sub(r"\bconnexin[- ]?43\b", "cx43", raw)
+    tokens = re.findall(r"[a-z][a-z0-9]{2,}", raw)
+    out: list[str] = []
+    for tok in tokens:
+        if tok in _CLUSTER_STOPWORDS:
+            continue
+        # Light plural/gerund normalization without external stemmer
+        if len(tok) > 5 and tok.endswith("ies"):
+            stem = tok[:-3] + "y"
+        elif len(tok) > 4 and tok.endswith("s") and not tok.endswith(("ss", "us", "is")):
+            stem = tok[:-1]
+        else:
+            stem = tok
+        if stem not in _CLUSTER_STOPWORDS:
+            out.append(stem)
+    return out
+
+
+def _tfidf_vectors(tokens_by_id: dict[str, list[str]]) -> dict[str, dict[str, float]]:
+    n_docs = len(tokens_by_id)
+    if n_docs < 2:
+        return {}
+    df: Counter[str] = Counter()
+    for toks in tokens_by_id.values():
+        for t in set(toks):
+            df[t] += 1
+    vecs: dict[str, dict[str, float]] = {}
+    for hid, toks in tokens_by_id.items():
+        tf = Counter(toks)
+        vec = {t: cnt * (math.log((n_docs + 1.0) / (df[t] + 1.0)) + 1.0) for t, cnt in tf.items()}
+        norm = math.sqrt(sum(v * v for v in vec.values()))
+        vecs[hid] = {t: v / norm for t, v in vec.items()} if norm > 0 else {}
+    return vecs
+
+
+def _cosine(va: dict[str, float], vb: dict[str, float]) -> float:
+    if not va or not vb:
+        return 0.0
+    if len(va) > len(vb):
+        va, vb = vb, va
+    return sum(v * vb.get(k, 0.0) for k, v in va.items())
 
 
 def _relations(res: dict) -> list[dict]:
@@ -156,15 +270,20 @@ def pool_clusters(
                 union(r["a"], r["b"])
 
     meta = {h: _card_organ_and_targets(cards_by_id[h]) for h in ids}
+    toks_by_id = {h: _card_concept_tokens(cards_by_id[h]) for h in ids}
+    vecs = _tfidf_vectors(toks_by_id)
     micro_domains = {"skin_wound", "pancreatic_islets", "cochlear_hair_cells"}
     for i, a in enumerate(ids):
         org_a, tgt_a = meta[a]
+        set_a = set(toks_by_id[a])
         for b in ids[i + 1 :]:
             org_b, tgt_b = meta[b]
             shared_org = org_a & org_b
-            if not shared_org:
-                continue
-            if (tgt_a & tgt_b) or (shared_org & micro_domains):
+            sim = _cosine(vecs.get(a, {}), vecs.get(b, {}))
+            if shared_org:
+                if (tgt_a & tgt_b) or (shared_org & micro_domains) or sim >= _SAME_ORGAN_COSINE_MIN:
+                    union(a, b)
+            elif sim >= _CROSS_ORGAN_COSINE_MIN and len(set_a & set(toks_by_id[b])) >= _CROSS_ORGAN_MIN_SHARED:
                 union(a, b)
 
     grouped: dict[str, list[str]] = {}

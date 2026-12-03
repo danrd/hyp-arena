@@ -1,6 +1,6 @@
-"""Method v4.3 scorer and evaluator (`v4.3`, adopted 2026-12-02).
+"""Method v4.4 scorer and evaluator (`v4.4`, adopted 2026-12-03).
 
-Core architectural principles (`Method v4.3`):
+Core architectural principles (`Method v4.4`):
   1. Hard gate ONLY from proven findings:
      - `gate = 'filtered'` triggers strictly on proven top-design refutations (`refuted_chain`,
        `refuted_background`) or proven irreversible safety risk in living humans (`unsafe_protocol`).
@@ -42,7 +42,7 @@ from hyparena import METHOD_V4_VERSION
 from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative
 from hyparena.novelty.novelty_v34 import novelty as _novelty_v34
-from hyparena.reading import verifier
+from hyparena.reading import implementation as impl_mod, verifier
 from hyparena.scoring import rules_v3 as r3, rules_v32 as r32, v3_extra
 
 TRANSLATIONAL_PREREQ_I_FACTOR = 0.5
@@ -230,9 +230,9 @@ def _align_informativeness_v42(
     implementation: Optional[dict] = None,
     source_text: str = "",
 ) -> float:
-    """Apply translational scope and readiness uncertainty fees to `I` (`Method v4.2`)."""
+    """Apply translational scope and readiness uncertainty fees to `I` (`Method v4.4`)."""
     i_val = raw_i
-    human_cl = v3_extra.claim_is_human(card_raw, source_text)
+    human_cl = v3_extra.claim_is_human_organismal(card_raw, source_text)
     ex_vivo = v3_extra.is_human_ex_vivo(card_v4, implementation)
     sys_name = str(card_v4.decisive_experiment.system or "unknown").lower()
     t_scope = getattr(card_v4.decisive_experiment, "tested_scope", None)
@@ -293,7 +293,7 @@ def prepare_for_v4(
     #    and enforce the human outcome bridge when a human claim proposes a non-human experiment
     bg_refuted = False
     cross_species_human = (
-        v3_extra.claim_is_human(card, experiment_text)
+        v3_extra.claim_is_human_organismal(card, experiment_text)
         and str(c4.decisive_experiment.system or "unknown").lower() not in ("human", "unknown")
     )
     cv_map = {cv.id: cv for cv in cvs4}
@@ -373,6 +373,13 @@ def evaluate(
         use_i_trial = True
         use_operational_feasibility = True
 
+    exp_txt_for_guard = experiment_text or card.decisive_experiment.span or ""
+    impl_eff = (
+        implementation
+        if v42_compat
+        else impl_mod.apply_pilot_placeholder_guard(implementation, exp_txt_for_guard)
+    )
+
     c4, cvs4, alt_ver4, routed_pmids, bg_refuted = prepare_for_v4(
         card, ver_claims, alt_verifications, experiment_text=experiment_text
     )
@@ -384,8 +391,8 @@ def evaluate(
         gate_reason = "refuted_background"
 
     sys_name = str(c4.decisive_experiment.system or "").lower()
-    ex_vivo = v3_extra.is_human_ex_vivo(c4, implementation)
-    s_flags = v3_extra.collect_safety_flags(c4, implementation)
+    ex_vivo = v3_extra.is_human_ex_vivo(c4, impl_eff)
+    s_flags = v3_extra.collect_safety_flags(c4, impl_eff)
     if gate == "pass" and sys_name == "human" and not ex_vivo and "irreversible_no_ltfu" in s_flags:
         gate = "filtered"
         gate_reason = "unsafe_protocol"
@@ -398,11 +405,11 @@ def evaluate(
         else base.I
     )
     aligned_i = _align_informativeness_v42(
-        raw_i, card, c4, implementation=implementation, source_text=experiment_text
+        raw_i, card, c4, implementation=impl_eff, source_text=experiment_text
     )
 
     orig_card_copy = copy.deepcopy(card)
-    cross_species_human = v3_extra.claim_is_human(card, experiment_text) and sys_name not in ("human", "unknown")
+    cross_species_human = v3_extra.claim_is_human_organismal(card, experiment_text) and sys_name not in ("human", "unknown")
     for cl in orig_card_copy.claims:
         if not _is_pure_background(cl):
             if "novel_contribution" in r32._claim_roles(cl):
@@ -414,13 +421,13 @@ def evaluate(
         chain_sum["background_gate"]["gate_ok"] = False
 
     ck_diag = threats.checklist_diagnostic(c4, parse_preclinical=True)
-    feas_diag = v3_extra.feasibility_diagnostic(c4, as_of, implementation)
+    feas_diag = v3_extra.feasibility_diagnostic(c4, as_of, impl_eff)
     raw_r_sc = feas_diag["execution_readiness"]["readiness_score"]
     raw_r_rsn = feas_diag["execution_readiness"]["readiness_reason"]
     op_feas = v3_extra.operational_feasibility(
         c4,
         as_of,
-        implementation,
+        impl_eff,
         claim_aligned=True,
         experiment_text=experiment_text,
         offline_readiness=(raw_r_sc, raw_r_rsn),
@@ -429,14 +436,14 @@ def evaluate(
         op_feas["score"]
         if use_operational_feasibility
         else v3_extra.feasibility(
-            c4, as_of, implementation, claim_aligned=True, experiment_text=experiment_text
+            c4, as_of, impl_eff, claim_aligned=True, experiment_text=experiment_text
         )
     )
     r_sc, r_rsn = v3_extra.safety_readiness_cap(
         c4,
         raw_r_sc,
         raw_r_rsn,
-        implementation,
+        impl_eff,
         experiment_text,
     )
     feas_diag["execution_readiness"]["readiness_score"] = round(r_sc, 3) if r_sc is not None else None

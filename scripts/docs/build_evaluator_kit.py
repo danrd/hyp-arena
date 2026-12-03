@@ -1,6 +1,6 @@
 """Build the standalone evaluator code archive (.zip).
 
-Packages `hyparena/`, `configs/`, `manual.md`, `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md`, `changelog-v4.0.md`,
+Packages `hyparena/`, `configs/`, `manual.md`, `changelog-v4.4.md`, `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md`, `changelog-v4.0.md`,
 `judge-instructions-v4.1.md`, `dossier-instructions-draft.md`, `calculate.py`, `make_report.py`,
 `example_cases.json`, `requirements.txt`, and Russian `README.md` into a self-contained zip archive
 for external/blinded hypothesis evaluation.
@@ -391,7 +391,7 @@ def _readme_md(cutoff: str) -> str:
     return f"""# Пакет автономной оценки по мануалу HypArena {METHOD_V4_VERSION} · {cutoff}
 
 Пакет предназначен для независимой оценки гипотез на срез **`{cutoff}`** (или иной заданный `--as-of YYYY-MM-DD`) по **методу {METHOD_V4_VERSION}**.
-Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4.1 — в `judge-instructions-v4.1.md`, требования к общему досье — в `dossier-instructions-draft.md`.
+Полные правила изложены в `manual.md`, сводка всех изменений выпусков — в `changelog-v4.4.md`, `changelog-v4.3.md`, `changelog-v4.2.md`, `changelog-v4.1.md` и `changelog-v4.0.md`, инструкция покомпонентного парного судьи v4.1 — в `judge-instructions-v4.1.md`, требования к общему досье — в `dossier-instructions-draft.md`.
 
 При наличии `judge_hypotheses_blind.json` оцените все карточки с сохранением их ID и даты среза. Подготовьте `cases.json` по образцу `example_cases.json`, рассчитайте `results.json` через `calculate.py` и соберите пятистраничный русскоязычный отчёт `report.html` через `make_report.py`. Отдельно сформируйте единый `dossier.json` по `dossier-instructions-draft.md`.
 
@@ -830,6 +830,7 @@ def build_kit(out_zip: Path, cutoff: str) -> dict:
 
         _writestr("README.md", _readme_md(cutoff))
         _writefile(ROOT / "docs" / "method" / "manual.md", "manual.md")
+        _writefile(ROOT / "docs" / "method" / "changelog-v4.4.md", "changelog-v4.4.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.3.md", "changelog-v4.3.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.2.md", "changelog-v4.2.md")
         _writefile(ROOT / "docs" / "method" / "changelog-v4.1.md", "changelog-v4.1.md")

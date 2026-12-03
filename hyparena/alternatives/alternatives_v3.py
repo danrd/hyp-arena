@@ -107,16 +107,30 @@ def screen_contradicting_pmids(raw: dict, ver_claims: list) -> dict:
     }
 
 
+PILOT_PLACEHOLDER_RE = re.compile(
+    r"\b(?:pilot[- ](?:verified|selected|validated|screened|qualified|established|optimized)"
+    r"|(?:selected|screened|verified|validated|qualified|established|optimized|identified|developed)"
+    r"\s+in\s+(?:a\s+|the\s+)?(?:preliminary\s+)?pilot"
+    r"|pre[- ]?qualified\s+(?:in|by|for)\b"
+    r"|to\s+be\s+(?:selected|screened|verified|validated|pre[- ]?qualified|identified|developed)\s+in\s+(?:a\s+)?pilot)\b",
+    re.I,
+)
+
+
 def ground_discrimination_v4(
     raw: dict,
     experiment_text: str,
     *,
     precision_status: str = "missing",
 ) -> dict:
-    """Method v4 deterministic grounding for competing alternatives and multi-contrast nulls:
+    """Method v4.4 deterministic grounding for competing alternatives and multi-contrast nulls:
     1. Requires verbatim `control_span` in `experiment_text` for any credit (`weakened`/`eliminated`).
-    2. `on_positive == 'eliminated'` requires distinct `prediction_hypothesis` vs `prediction_alternative`,
-       empty `loophole`, AND non-empty `loophole_ruled_out_why`; otherwise capped at `'weakened'`.
+    2. `on_positive == 'eliminated'` requires empty `loophole`, non-empty `loophole_ruled_out_why`,
+       no unperformed pilot-placeholder deferral (`PILOT_PLACEHOLDER_RE`) in `control_span` or
+       `loophole_ruled_out_why`, AND distinct `prediction_hypothesis` vs `prediction_alternative`
+       whenever `discrimination_version == 'v4'` or either prediction field is populated (legacy/prepared
+       cards that omit both prediction fields and are not marked `v4` preserve `eliminated` with
+       `predictions_omitted_legacy=True` instead of silently collapsing the entire pool to `weakened`).
     3. Unconditional `on_negative` credit (`weakened`/`eliminated`) requires BOTH a verbatim
        `target_engagement_span` grounded in `experiment_text` AND `precision_status == 'stated_for_contrast'`;
        when engagement is grounded and the null contradicts `prediction_alternative` (or `conditional_on_negative`
@@ -134,7 +148,12 @@ def ground_discrimination_v4(
     ruled_out_why = (raw.get("loophole_ruled_out_why") or "").strip() if isinstance(raw.get("loophole_ruled_out_why"), str) else ""
     pred_h = (raw.get("prediction_hypothesis") or "").strip() if isinstance(raw.get("prediction_hypothesis"), str) else ""
     pred_a = (raw.get("prediction_alternative") or "").strip() if isinstance(raw.get("prediction_alternative"), str) else ""
+    disc_ver = str(raw.get("discrimination_version") or "").strip().lower()
     distinct_preds = bool(pred_h and pred_a and _norm(pred_h) != _norm(pred_a))
+    require_distinct_preds = (disc_ver == "v4") or bool(pred_h or pred_a)
+    pilot_placeholder = bool(
+        PILOT_PLACEHOLDER_RE.search(ruled_out_why) or PILOT_PLACEHOLDER_RE.search(cspan)
+    )
 
     pos = str(raw.get("on_positive") or "unchanged").strip()
     neg = str(raw.get("on_negative") or "unchanged").strip()
@@ -146,13 +165,30 @@ def ground_discrimination_v4(
     if cond_neg not in ("eliminated", "weakened", "unchanged"):
         cond_neg = "unchanged"
 
+    downgrade_reason = ""
+    predictions_omitted_legacy = False
+
     if not ctrl_grounded:
+        if pos in ("eliminated", "weakened"):
+            downgrade_reason = "ungrounded_control_span"
         pos = "unchanged"
         neg = "unchanged"
     else:
         if pos == "eliminated":
-            if loophole or not ruled_out_why or not distinct_preds:
+            if loophole:
                 pos = "weakened"
+                downgrade_reason = "open_loophole"
+            elif not ruled_out_why:
+                pos = "weakened"
+                downgrade_reason = "missing_ruled_out_why"
+            elif pilot_placeholder:
+                pos = "weakened"
+                downgrade_reason = "pilot_placeholder"
+            elif require_distinct_preds and not distinct_preds:
+                pos = "weakened"
+                downgrade_reason = "missing_or_identical_predictions"
+            elif not require_distinct_preds:
+                predictions_omitted_legacy = True
         if neg in ("eliminated", "weakened"):
             if not eng_grounded or precision_status != "stated_for_contrast":
                 neg = "unchanged"
@@ -173,6 +209,9 @@ def ground_discrimination_v4(
         "on_negative": neg,
         "conditional_on_negative": cond_neg,
         "precision_status_used": precision_status,
+        "pilot_placeholder": pilot_placeholder,
+        "discrimination_downgrade_reason": downgrade_reason,
+        "predictions_omitted_legacy": predictions_omitted_legacy,
     }
 
 

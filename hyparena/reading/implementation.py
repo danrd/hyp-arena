@@ -356,6 +356,79 @@ def _cited_scarce_organ_n(comp_name: str, target_sys: str, quote: str) -> Option
     return max(ns) if ns else None
 
 
+_PILOT_PLACEHOLDER_EXP_RE = re.compile(
+    r"\b(?:pilot[- ](?:verified|selected|validated|screened|qualified|established|optimized)"
+    r"|(?:selected|screened|verified|validated|qualified|established|optimized|identified|developed)"
+    r"\s+in\s+(?:a\s+|the\s+)?(?:preliminary\s+)?pilot"
+    r"|pre[- ]?qualified\s+(?:in|by|for)\b"
+    r"|to\s+be\s+(?:selected|screened|verified|validated|pre[- ]?qualified|identified|developed)\s+in\s+(?:a\s+)?pilot)\b",
+    re.I,
+)
+_UNBUILT_TOOL_NOTES_RE = re.compile(
+    r"\b(?:no\s+validated|not\s+yet\s+(?:developed|validated|built|established)"
+    r"|unbuilt|does\s+not\s+(?:yet\s+)?exist|requires\s+(?:a\s+)?(?:preliminary\s+)?pilot)\b",
+    re.I,
+)
+_DELIVERY_COMP_NAMES = ("delivery_or_intervention", "intervention_delivery")
+
+
+def apply_pilot_placeholder_guard(
+    implementation: Optional[dict],
+    experiment_text: str = "",
+) -> Optional[dict]:
+    """Method v4.4 deterministic guard against unbuilt/pilot-deferred intervention constructs:
+    when `experiment_text` explicitly defers the core rescue/variant/reagent to an unperformed pilot
+    or prequalification (`selected in a pilot`, `prequalified in ...`), or delivery notes flag an
+    unbuilt tool, downgrade `delivery_or_intervention` / `intervention_delivery` to `insufficient` (0.0)
+    and recompute `min_readiness_score`, `mean_readiness_score`, and `overall_evidence_status`.
+    Returns a deep copy when modified; never mutates caller inputs.
+    """
+    if not isinstance(implementation, dict) or not implementation.get("component_checks"):
+        return implementation
+    exp_has_pilot = bool(_PILOT_PLACEHOLDER_EXP_RE.search(experiment_text or ""))
+    comps = implementation.get("component_checks") or []
+    needs_downgrade = False
+    for cc in comps:
+        if not isinstance(cc, dict):
+            continue
+        cname = str(cc.get("component") or "").lower()
+        st = str(cc.get("evidence_status") or "").strip().lower()
+        notes = str(cc.get("notes") or "")
+        if cname in _DELIVERY_COMP_NAMES and st in ("confirmed_in_context", "adjacent_only"):
+            if exp_has_pilot or _PILOT_PLACEHOLDER_EXP_RE.search(notes) or _UNBUILT_TOOL_NOTES_RE.search(notes):
+                needs_downgrade = True
+                break
+    if not needs_downgrade:
+        return implementation
+
+    import copy as _copy
+
+    out = _copy.deepcopy(implementation)
+    scores: list[float] = []
+    for cc in out.get("component_checks") or []:
+        if not isinstance(cc, dict):
+            continue
+        cname = str(cc.get("component") or "").lower()
+        st = str(cc.get("evidence_status") or "insufficient").strip().lower()
+        notes = str(cc.get("notes") or "")
+        if cname in _DELIVERY_COMP_NAMES and st in ("confirmed_in_context", "adjacent_only"):
+            if exp_has_pilot or _PILOT_PLACEHOLDER_EXP_RE.search(notes) or _UNBUILT_TOOL_NOTES_RE.search(notes):
+                cc["evidence_status"] = "insufficient"
+                cc["pilot_placeholder"] = True
+                tag = "[pilot_placeholder_unvalidated_tool]"
+                if tag not in notes:
+                    cc["notes"] = f"{notes} {tag}".strip()
+                st = "insufficient"
+        if st in COMPONENT_SCORE_V4:
+            scores.append(COMPONENT_SCORE_V4[st])
+
+    out["min_readiness_score"] = round(min(scores), 3) if scores else 0.0
+    out["mean_readiness_score"] = round(sum(scores) / len(scores), 3) if scores else 0.0
+    out["overall_evidence_status"] = "insufficient"
+    out["pilot_placeholder_detected"] = True
+    return out
+
+
 def validate_components_v4(
     value: Optional[dict],
     supplied: dict[str, dict],
@@ -455,7 +528,7 @@ def validate_components_v4(
     if tier not in ("1_in_vitro", "2_animal", "3_human_ex_vivo_or_pilot", "4_clinical_in_vivo"):
         tier = None
 
-    return {
+    res = {
         "resource_tier": tier,
         "overall_evidence_status": raw_overall,
         "min_readiness_score": min_score,
@@ -465,3 +538,4 @@ def validate_components_v4(
         "safety_flags": [str(x) for x in (value.get("safety_flags") or []) if isinstance(x, str)],
         "tradeoff": str(value.get("tradeoff") or ""),
     }
+    return apply_pilot_placeholder_guard(res, experiment_text) or res

@@ -862,7 +862,7 @@ def test_rules_v4_end_to_end_and_config():
     from hyparena.scoring import rules_v4
 
     assert METHOD_VERSION == "v3.13"
-    assert METHOD_V4_VERSION == "v4.3"
+    assert METHOD_V4_VERSION == "v4.4"
     cfg_v4 = yaml.safe_load((REPO_ROOT / "configs" / "v4-flash.yaml").read_text(encoding="utf-8"))
     assert cfg_v4["method"] == "v4"
     assert cfg_v4["normalize_version"] == "v19"
@@ -895,7 +895,7 @@ def test_rules_v4_end_to_end_and_config():
         },
         experiment_text=card.decisive_experiment.span,
     )
-    assert r_base.method_version == "v4.3"
+    assert r_base.method_version == "v4.4"
     assert r_base.gate == "pass"
     assert r_base.resource_tier == "4_clinical_in_vivo"
     assert r_base.execution_readiness["readiness_score"] == 0.5
@@ -1907,3 +1907,185 @@ def test_v23_cohort_folding_and_verified_risk_domains():
         )
     assert w_two_same_cohort == w_one
     assert w_two_distinct > w_one
+
+
+def test_method_v44_discrimination_pilot_human_cells_and_clustering():
+    import copy
+    from hyparena.alternatives import alternatives_v3
+    from hyparena.card.models import ClaimVerification, HypothesisCard
+    from hyparena.reading import implementation as impl_mod
+    from hyparena.reports import diversity
+    from hyparena.scoring import rules_v4, v3_extra
+
+    # 1. ground_discrimination_v4: prepared non-v4 cards without pred_h/pred_a keep eliminated (with diagnostic flag),
+    #    explicit v4 cards without distinct predictions still cap to weakened, and pilot-placeholder excuses always cap to weakened.
+    exp_clean = "Compare active directional stimulation against polarity-reversed control in donor-paired skin explants."
+    g_legacy = alternatives_v3.ground_discrimination_v4(
+        {
+            "control_span": "polarity-reversed control in donor-paired skin explants",
+            "loophole": "",
+            "loophole_ruled_out_why": "Polarity reversal matches current amplitude and heating while inverting direction.",
+            "on_positive": "eliminated",
+        },
+        exp_clean,
+    )
+    assert g_legacy["on_positive"] == "eliminated"
+    assert g_legacy["predictions_omitted_legacy"] is True
+    assert g_legacy["pilot_placeholder"] is False
+
+    g_v4_missing_preds = alternatives_v3.ground_discrimination_v4(
+        {
+            "discrimination_version": "v4",
+            "control_span": "polarity-reversed control in donor-paired skin explants",
+            "loophole": "",
+            "loophole_ruled_out_why": "Polarity reversal matches current amplitude.",
+            "on_positive": "eliminated",
+        },
+        exp_clean,
+    )
+    assert g_v4_missing_preds["on_positive"] == "weakened"
+    assert g_v4_missing_preds["discrimination_downgrade_reason"] == "missing_or_identical_predictions"
+
+    exp_pilot = (
+        "Randomize replicate aged cultures to a selective rescue variant selected in a pilot "
+        "for restoring channel conductance without off-target leak, versus empty vector."
+    )
+    g_pilot = alternatives_v3.ground_discrimination_v4(
+        {
+            "discrimination_version": "v4",
+            "control_span": "selective rescue variant selected in a pilot for restoring channel conductance",
+            "prediction_hypothesis": "Selective variant rescues transfer.",
+            "prediction_alternative": "Only wild-type rescue works.",
+            "loophole": "",
+            "loophole_ruled_out_why": "Using a pilot-verified selective variant rules out off-target leak.",
+            "on_positive": "eliminated",
+        },
+        exp_pilot,
+    )
+    assert g_pilot["on_positive"] == "weakened"
+    assert g_pilot["pilot_placeholder"] is True
+    assert g_pilot["discrimination_downgrade_reason"] == "pilot_placeholder"
+
+    # 2. Pilot-placeholder readiness guard downgrades delivery_or_intervention -> insufficient (0.0) & triggers I * 0.5
+    impl_raw = {
+        "resource_tier": "1_in_vitro",
+        "overall_evidence_status": "adjacent_only",
+        "min_readiness_score": 0.5,
+        "component_checks": [
+            {
+                "component": "delivery_or_intervention",
+                "evidence_status": "adjacent_only",
+                "notes": "Dominant-negative mutants exist, but selective gain-of-function variant is unbuilt.",
+            },
+            {"component": "population_or_model", "evidence_status": "confirmed_in_context", "notes": "Standard culture."},
+        ],
+    }
+    guarded = impl_mod.apply_pilot_placeholder_guard(impl_raw, exp_pilot)
+    assert guarded["min_readiness_score"] == 0.0
+    assert guarded["overall_evidence_status"] == "insufficient"
+    assert guarded["pilot_placeholder_detected"] is True
+    assert guarded["component_checks"][0]["evidence_status"] == "insufficient"
+    assert impl_raw["min_readiness_score"] == 0.5  # caller input not mutated
+
+    # 3. Direct human primary-cell claim (system='cells', tested_scope='direct') avoids false mouse-jump penalty,
+    #    and human ex vivo explants receive EX_VIVO_HUMAN_SYSTEM_COST=0.5 in operational_feasibility while keeping I * 0.75.
+    base_case = _synthetic_v313_case()
+    cell_dict = copy.deepcopy(base_case["card"])
+    cell_dict["claim_plain"] = "Membrane voltage reversibly restores mechanosensitive YAP nuclear entry in aged human dermal fibroblasts."
+    cell_dict["pico"]["population"] = {"taxon": "Homo sapiens", "label": "aged human dermal fibroblasts"}
+    cell_dict["decisive_experiment"]["system"] = "cells"
+    cell_dict["decisive_experiment"]["tested_scope"] = "direct"
+    cell_dict["decisive_experiment"]["duration_class"] = "weeks"
+    cell_dict["decisive_experiment"]["span"] = (
+        "Compare paired depolarized and voltage-clamped aged human dermal fibroblasts from 20 donors. "
+        "Include direct muscle stimulation as an active control to isolate neuromuscular transmission."
+    )
+    cell_card = HypothesisCard.model_validate(cell_dict)
+    cvs = [ClaimVerification.model_validate(v) for v in base_case["verifications"].values()]
+    alts = {k: ClaimVerification.model_validate(v) for k, v in base_case["alternatives"].items()}
+    ok_impl = {
+        "resource_tier": "1_in_vitro",
+        "overall_evidence_status": "confirmed_in_context",
+        "min_readiness_score": 1.0,
+        "component_checks": [{"component": "delivery_or_intervention", "evidence_status": "confirmed_in_context"}],
+    }
+    assert v3_extra.is_human_cellular_claim(cell_card) is True
+    r_cell = rules_v4.evaluate(cell_card, cvs, alts, implementation=ok_impl, experiment_text=cell_card.decisive_experiment.span)
+    assert r_cell.I == r_cell.raw_I  # no false 0.5x mouse-jump penalty
+    assert r_cell.operational_feasibility["system_score"] == 1.0
+    assert r_cell.operational_feasibility["duration_score"] == 1.0
+    assert r_cell.feasibility == 1.0
+
+    ex_dict = copy.deepcopy(base_case["card"])
+    ex_dict["claim_plain"] = "Restoring the endogenous wound electric field improves re-epithelialization in aged human skin."
+    ex_dict["pico"]["population"] = {"taxon": "Homo sapiens", "label": "older adults with delayed skin healing"}
+    ex_dict["decisive_experiment"]["system"] = "human"
+    ex_dict["decisive_experiment"]["tested_scope"] = "prerequisite"
+    ex_dict["decisive_experiment"]["duration_class"] = "weeks"
+    ex_dict["decisive_experiment"]["span"] = (
+        "Randomize discarded surgical human skin explants from 24 older donors to physiological field or polarity-reversed control. "
+        "Include direct muscle stimulation as an active control to isolate neuromuscular transmission."
+    )
+    ex_card = HypothesisCard.model_validate(ex_dict)
+    r_ex = rules_v4.evaluate(ex_card, cvs, alts, implementation={**ok_impl, "resource_tier": "3_human_ex_vivo_or_pilot"}, experiment_text=ex_card.decisive_experiment.span)
+    assert v3_extra.is_human_ex_vivo(ex_card) is True
+    assert r_ex.operational_feasibility["system_score"] == v3_extra.EX_VIVO_HUMAN_SYSTEM_COST == 0.5
+    assert r_ex.operational_feasibility["duration_score"] == 0.5
+    assert r_ex.feasibility == 0.667
+    assert r_ex.I == round(r_ex.raw_I * rules_v4.EX_VIVO_PREREQ_I_FACTOR, 4)
+
+    # 4. Semantic/concept pool_clusters groups terminology-swapped siblings without merging unrelated topics
+    def _mk_card(cid: str, plain: str, interv: str, pop: str, outcome: str) -> HypothesisCard:
+        d = copy.deepcopy(base_case["card"])
+        d["id"] = cid
+        d["claim_plain"] = plain
+        d["pico"]["intervention"] = [{"label": interv, "type": "procedure"}]
+        d["pico"]["population"] = {"taxon": "Mus musculus", "label": pop}
+        d["pico"]["outcome"] = {"metric": outcome}
+        d["claims"] = [{"id": "c1", "subject": interv, "relation": "improves_healthspan_in", "object": outcome, "role": "outcome", "link": "outcome"}]
+        d["decisive_experiment"]["span"] = plain
+        return HypothesisCard.model_validate(d)
+
+    c_cap1 = _mk_card(
+        "CAP1",
+        "Aged cerebral capillary Kir2.1 initiation failure blunts upstream arteriole dilation.",
+        "capillary Kir2.1 activation",
+        "aged mouse cerebral microvessels",
+        "upstream arteriole dilation",
+    )
+    c_cap2 = _mk_card(
+        "CAP2",
+        "Weak endothelial potassium sensing and local hyperpolarization at brain capillaries limits arteriolar dilation.",
+        "endothelial light-gated potassium conductance",
+        "aged mouse cortical capillary-arteriole preparations",
+        "arteriolar dilation",
+    )
+    c_mus1 = _mk_card(
+        "MUS1",
+        "Impaired transverse-tubule voltage propagation limits sarcoplasmic reticulum calcium release in aged fast-twitch muscle fibers.",
+        "young transverse-tubule voltage waveform replay",
+        "aged mouse fast-twitch muscle fibers",
+        "cytosolic calcium release",
+    )
+    c_mus2 = _mk_card(
+        "MUS2",
+        "Restoring late-train T-tubule spikes rescues cytosolic Ca2+ transient amplitude in isolated fast muscle fibres.",
+        "interspike voltage feedback",
+        "aged mouse isolated fast muscle fibres",
+        "late-train calcium transient amplitude",
+    )
+    c_cell = _mk_card(
+        "CELL",
+        "Membrane voltage reversibly restores mechanosensitive YAP nuclear entry in aged human dermal fibroblasts.",
+        "resting membrane voltage clamp",
+        "aged human dermal fibroblasts",
+        "YAP nuclear entry",
+    )
+    cl = diversity.pool_clusters(
+        {"CAP1": c_cap1, "CAP2": c_cap2, "MUS1": c_mus1, "MUS2": c_mus2, "CELL": c_cell},
+        {"funding": ["CAP1", "CAP2", "MUS1", "MUS2", "CELL"]},
+    )
+    member_sets = [set(g["members"]) for g in cl["clusters"]]
+    assert {"CAP1", "CAP2"} in member_sets
+    assert {"MUS1", "MUS2"} in member_sets
+    assert [r["id"] for r in cl["top_distinct"]["funding"]] == ["CAP1", "MUS1", "CELL"]

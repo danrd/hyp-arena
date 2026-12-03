@@ -8,6 +8,12 @@
 
 ## Общее: версии правил
 
+- **v4.4 (2026-12-03).** Точечные исправления скоринга, готовности и дедупликации пула по итогам стресс-теста `v4.3` (`rules_v4`, `v42_compat=True` сохраняет точный `v4.2`):
+  (1) в `alternatives_v3.ground_discrimination_v4` устранено тихое схлопывание `eliminated → weakened` на подготовленных карточках без `discrimination_version == "v4"` (с явным флагом `predictions_omitted_legacy`), а ссылки на невыполненный пилот (`PILOT_PLACEHOLDER_RE`) блокируют получение `eliminated`;
+  (2) в `implementation.apply_pilot_placeholder_guard` и `implementation_readiness/v2.j2` несозданные или переложенные на пилот конструкты/реагенты принудительно опускаются до `insufficient` (`0.0`), автоматически включая штрафы на `I` и `feasibility`;
+  (3) в `v3_extra` и `rules_v4` прямые тезисы о первичных клетках человека (`is_human_cellular_claim`, `system = "cells"`, `tested_scope = "direct"`) освобождены от ложного штрафа «мышиного перескока», а `human ex vivo` эксплантам в `operational_feasibility` задана системная стоимость `EX_VIVO_HUMAN_SYSTEM_COST = 0.5` при сохранении `EX_VIVO_PREREQ_I_FACTOR = 0.75` и `PRECLINICAL_SCALE_FEE = 0.5`;
+  (4) в `diversity.pool_clusters` добавлены канонические пары `(ткань, процесс)` и офлайн TF-IDF косинусная близость концептов тезиса против ухода от дедупликации через смену терминологии. Подробности — в [журнале v4.4](changelog-v4.4.md).
+
 - **v4.3 (2026-12-02).** Переход на правила калибровки декабря 2026 года (`rules_v4`, `v42_compat=True` сохраняет точный базовый `v4.2`):
   (1) в ридере `verify_claim/v23` уточнена граница `related` и `insufficient` для подтверждённого другого исхода (плюс запрет цитировать цель вместо результата), добавлены `report_type` и `cohort_or_trial_id` со свёрткой повторных/вторичных отчётов одной когорты в `rules_v32.group_key`, а также доменный риск смещения `risk_domains` (`RoB 2` / `ROBINS-I` / `SYRCLE` / `ARRIVE`) с кодовой сверкой дословных цитат и согласованием `worst_domain_risk`;
   (2) информативность переведена на сглаженную дедуплицированную формулу $I_{\text{trial}} = \frac{\sum a_g d_g}{\sum a_g + 0.50}$ (`Top-3` среди $d_g > 0$ плюс все открытые конкуренты $d_g = 0$, явный `strongest_open_competitor`, `unassessed` при отсутствии подтверждённых альтернатив, чек-лист угроз только диагностический);

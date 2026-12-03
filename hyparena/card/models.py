@@ -251,6 +251,9 @@ class ProposedAlternative(BaseModel):
     discrimination_version: Literal["v3", "v4"] | None = None
     contrast_id: str = ""                        # diagnostic: which contrast on_positive / on_negative applies to
     target_engagement_required: bool = False     # diagnostic: whether null inference requires verified target engagement
+    pilot_placeholder: bool = False              # v4.4: control/excuse defers an unbuilt tool to an unperformed pilot
+    discrimination_downgrade_reason: str = ""    # v4.4: diagnostic reason when on_positive='eliminated' is capped
+    predictions_omitted_legacy: bool = False     # v4.4: non-v4 prepared card lacked prediction_hypothesis/alternative
     on_positive: AlternativeFate = "unchanged"
     on_negative: AlternativeFate = "unchanged"
     conditional_on_negative: AlternativeFate | None = None

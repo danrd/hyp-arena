@@ -26,6 +26,7 @@ EFFECT_LADDER = ("none", "small", "unclear", "medium", "large")
 FIRST_FOUR = ("best_design_outcome", "independent_outcome", "against_share", "feasibility")
 
 SYSTEM_COST = {"data_analysis": 1.0, "cells": 1.0, "yeast": 0.9, "worm": 0.85, "fly": 0.85, "mouse": 0.5, "rat": 0.5, "human": 0.0}
+EX_VIVO_HUMAN_SYSTEM_COST = 0.5
 DURATION_COST = {"weeks": 1.0, "months": 2 / 3, "years": 1 / 3, "decades": 0.0}
 
 
@@ -295,11 +296,55 @@ PRECLINICAL_SCALE_FEE = 0.5
 READINESS_FLOOR_MULT = 0.5
 
 
-def _is_human_prerequisite(card: HypothesisCard, implementation: Optional[dict] = None, source_text: str = "") -> bool:
-    """True when the card claims a human population while the proposed experiment only tests a prerequisite
-    (non-human species, ex vivo human tissue, or explicit `tested_scope == 'prerequisite'`).
+_HUMAN_CELLULAR_CLAIM_TOKENS = (
+    "fibroblast", "keratinocyte", "myoblast", "chondrocyte", "osteocyte",
+    "osteoblast", "macrophage", "monocyte", "lymphocyte", "t cell", "b cell",
+    "pbmc", "ipsc", "organoid", "cultured human", "primary human",
+    "low-passage", "dermal cell", "endothelial cell", "smooth muscle cell",
+    "epithelial cell", "in vitro",
+)
+_ORGANISMAL_CLINICAL_CLAIM_TOKENS = (
+    "patients", "in older adults", "of older adults", "older women", "older men",
+    "adults aged", "clinical trial", "hospitalization", "mortality", "survival",
+    "frailty", "dementia", "alzheimer", "walking speed", "grip strength",
+)
+
+
+def is_human_cellular_claim(card: HypothesisCard, source_text: str = "") -> bool:
+    """True when a hypothesis's claim itself targets isolated/cultured human cells directly
+    (`system == 'cells'` and `tested_scope == 'direct'`) rather than making a living-human
+    clinical/organismal claim tested via a cellular proxy (`Method v4.4`).
     """
+    e = card.decisive_experiment
+    if str(e.system or "").lower() != "cells":
+        return False
+    if getattr(e, "tested_scope", None) != "direct":
+        return False
     if not claim_is_human(card, source_text):
+        return False
+    plain = (card.claim_plain or "").lower()
+    head = (source_text or "")[:400].lower()
+    if any(tok in plain for tok in _ORGANISMAL_CLINICAL_CLAIM_TOKENS):
+        return False
+    if any(tok in head for tok in ("in older adults", "in patients with", "older women", "older men")):
+        return False
+    pop = card.pico.population
+    hay = f"{plain} {pop.label or ''} {pop.condition or ''}".lower()
+    return any(tok in hay for tok in _HUMAN_CELLULAR_CLAIM_TOKENS)
+
+
+def claim_is_human_organismal(card: HypothesisCard, source_text: str = "") -> bool:
+    """True when the card claims a living-human / intact-tissue human target (excluding direct
+    in vitro human primary cell claims where `system == 'cells'` and `tested_scope == 'direct'`).
+    """
+    return claim_is_human(card, source_text) and not is_human_cellular_claim(card, source_text)
+
+
+def _is_human_prerequisite(card: HypothesisCard, implementation: Optional[dict] = None, source_text: str = "") -> bool:
+    """True when the card claims an intact-human population while the proposed experiment only tests a
+    prerequisite (non-human species, ex vivo human tissue, or explicit `tested_scope == 'prerequisite'`).
+    """
+    if not claim_is_human_organismal(card, source_text):
         return False
     e = card.decisive_experiment
     sys_name = str(e.system or "unknown").lower()
@@ -319,7 +364,7 @@ def feasibility(
     experiment_text: str = "",
 ) -> float:
     e = card.decisive_experiment
-    is_hum = claim_is_human(card, experiment_text) if claim_aligned else False
+    is_hum = claim_is_human_organismal(card, experiment_text) if claim_aligned else False
     is_prereq = _is_human_prerequisite(card, implementation, experiment_text) if claim_aligned else False
     sys_score = 0.0 if (claim_aligned and is_hum and e.system in SYSTEM_COST) else SYSTEM_COST.get(e.system)
     dur_raw = DURATION_COST.get(e.duration_class)
@@ -348,7 +393,7 @@ def feasibility_breakdown(
 ) -> dict:
     """Component-level breakdown of feasibility(card) for display in the evaluation tab."""
     e = card.decisive_experiment
-    is_hum = claim_is_human(card, experiment_text)
+    is_hum = claim_is_human_organismal(card, experiment_text)
     is_prereq = _is_human_prerequisite(card, implementation, experiment_text) if claim_aligned else False
     human_claim_override = bool(claim_aligned and is_hum and e.system in SYSTEM_COST and e.system != "human")
     sys_score = 0.0 if (claim_aligned and is_hum and e.system in SYSTEM_COST) else SYSTEM_COST.get(e.system)
@@ -741,9 +786,15 @@ def operational_feasibility(
     """
     e = card.decisive_experiment
     exp_txt = experiment_text or e.span or ""
-    is_hum = claim_is_human(card, exp_txt) if claim_aligned else False
+    is_hum_org = claim_is_human_organismal(card, exp_txt) if claim_aligned else False
+    ex_vivo = is_human_ex_vivo(card, implementation) if claim_aligned else False
     is_prereq = _is_human_prerequisite(card, implementation, exp_txt) if claim_aligned else False
-    sys_score = 0.0 if (claim_aligned and is_hum and e.system in SYSTEM_COST) else SYSTEM_COST.get(e.system)
+    if claim_aligned and ex_vivo:
+        sys_score = EX_VIVO_HUMAN_SYSTEM_COST
+    elif claim_aligned and is_hum_org and e.system in SYSTEM_COST:
+        sys_score = 0.0
+    else:
+        sys_score = SYSTEM_COST.get(e.system)
     dur_raw = DURATION_COST.get(e.duration_class)
     dur_score = (dur_raw * PRECLINICAL_SCALE_FEE) if (is_prereq and dur_raw is not None) else dur_raw
 
