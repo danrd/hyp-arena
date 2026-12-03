@@ -66,6 +66,10 @@ replacement for trials.
   so the novelty check matters more.
 - NHANES with linked mortality: "marker X predicts mortality beyond age".
 - Epigenetic clocks on GEO data of completed interventions (few sets).
+- **Single-cell perturbation foundation models (note added 2026-12-03, e.g. [CellGemma](https://blog.google/innovation-and-ai/models-and-research/google-deepmind/cellgemma/), `google/cellgemma-e4b`, Apache 2.0, single workstation GPU):**
+  - *Scope:* strictly **prospective / contemporary** human cellular-molecular hypotheses involving small molecules, cytokines, or CRISPR perturbations predicting transcriptional/pathway shifts (not applicable to clinical RCT design, organismal/physiological endpoints, or non-pharmacological interventions). Excluded from retrospective benchmarks with cutoffs before the model's training data to prevent temporal leakage.
+  - *Epistemic role:* strictly `D_machine` diagnostic only — never alters claim status, `chain_state`, or `I`, and must always be calibrated against a simple dataset mean-perturbation baseline (plus dataset-appropriate decoder checks).
+  - *Diagnostic uses for experimental adequacy:* (1) checking whether the target and predicted pathway shift are active in the proposed human cell type (`population_or_model` / target-engagement readout sanity check); (2) flagging predicted off-target or compensatory cascades as candidate competing alternatives and control readouts; (3) suggesting positive-control perturbations for the same pathway and cell context.
 
 ## Questions for the user
 
