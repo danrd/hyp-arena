@@ -198,3 +198,177 @@ def checklist_diagnostic(card: HypothesisCard, *, parse_preclinical: bool = True
         "threats": threats_map,
         "open": [{"threat": t, "verdict": x, "fix": FIX[t]} for t, x in threats_map.items() if x != "eliminated"],
     }
+
+
+# ---------------------------------------------------------------------------
+# Method v5: 3-state threat evaluation (addressed / unreported / violated)
+# Separates missing protocol details ("unreported" -> improvement item) from
+# explicit structural breaches ("violated" -> worst_domain_risk == "high").
+# ---------------------------------------------------------------------------
+_V5_BLIND_DOUBLE_RE = re.compile(
+    r"\b(?:double[- ]blind(?:ed)?|triple[- ]blind(?:ed)?|quadruple[- ]blind(?:ed)?)\b", re.I
+)
+_V5_BLIND_ASSESSOR_RE = re.compile(
+    r"\b(?:blinded|masked)\s+(?:outcome\s+)?(?:assessor|rater|evaluator|adjudicator|investigator)s?\b", re.I
+)
+_V5_OPEN_LABEL_RE = re.compile(r"\bopen[- ]label\b", re.I)
+_V5_CAUSAL_DATA_RE = re.compile(
+    r"\b(?:mendelian\s+randomi[sz]ation|\bMR\b|sibling|negative\s+control|propensity|instrumental\s+variable"
+    r"|target\s+trial|lag(?:ged)?|longitudinal)\b",
+    re.I,
+)
+_V5_SPECIFICITY_RE = re.compile(
+    r"\b(?:rescue|add-?back|dose[-–]response|second\s+(?:tool|guide|sgRNA|siRNA|compound)|isotype"
+    r"|inactive\s+control|orthogonal)\b",
+    re.I,
+)
+
+V5_FIX = {
+    "control_allocation": "randomised allocation with a concurrent control group",
+    "control_group": "a matched concurrent control arm (vehicle, sham, placebo, or active comparator)",
+    "allocation": "randomised allocation of animals across cages and litters",
+    "blinding": "masked outcome assessors (and masked participants where feasible)",
+    "attention_expectation": "a matched placebo, sham, or active comparator arm",
+    "replication_unit": "independent biological units (donors, animals, or independent batches) rather than technical replicates",
+    "specificity": "a specificity control (second independent tool, rescue/add-back, or dose-response)",
+    "confounding_design": "a causal identification strategy (Mendelian randomisation, sibling control, negative controls, or lagged longitudinal design)",
+    "multiplicity": "one pre-specified primary outcome (or explicit multiplicity control)",
+}
+
+
+def worst_domain_risk_v5(domains: dict[str, str]) -> str:
+    """Method v5 worst-domain summary over `{domain: 'addressed'|'unreported'|'violated'}`:
+      - Any 'violated' -> 'high'
+      - No 'violated' and any 'unreported' -> 'some_concerns'
+      - All 'addressed' -> 'low'
+      - Empty -> 'not_applicable'
+    """
+    if not domains:
+        return "not_applicable"
+    vals = list(domains.values())
+    if any(v == "violated" for v in vals):
+        return "high"
+    if any(v == "unreported" for v in vals):
+        return "some_concerns"
+    return "low"
+
+
+def checklist_v5(
+    card: HypothesisCard,
+    *,
+    experiment_text: str = "",
+    arm_count: Optional[int] = None,
+    pseudoreplication_risk: bool = False,
+) -> dict:
+    """Method v5 methodological threat evaluator across all 4 systems (`human`, `animal`, `cells`, `data_analysis`).
+
+    Distinguishes three domain states:
+      - `addressed`: stated design explicitly mitigates the threat
+      - `unreported`: short protocol omits the detail (surfaces as an improvement item, NOT fatal)
+      - `violated`: stated design explicitly breaches a core control (sets `worst_domain_risk = "high"`)
+    """
+    sys_raw = str(card.decisive_experiment.system or "unknown").lower()
+    sys_kind = SYSTEM.get(sys_raw)
+    if sys_kind is None:
+        return {
+            "system": "unknown",
+            "domains": {},
+            "worst_domain_risk": "not_applicable",
+            "violated": [],
+            "unreported": [],
+            "open": [],
+        }
+
+    de = card.decisive_experiment
+    txt = f"{experiment_text or ''} {de.span or ''} {de.decisive_contrast_span or ''}".strip()
+    reg = getattr(de, "registry", None) or {}
+    eff_arms = arm_count if arm_count is not None else (len(de.arms or []) or (1 if str(de.design or "") == "single_arm" else 2))
+    has_ctrl = str(de.control or "unknown") not in ("none", "") and eff_arms >= 2
+    explicit_no_ctrl = str(de.control or "") == "none" or str(de.design or "") == "single_arm" or eff_arms <= 1
+    n_prim = len(de.primary_outcomes or []) or (1 if (de.primary_outcome or "") not in ("", "unknown") else 0)
+
+    domains: dict[str, str] = {}
+
+    if sys_kind == "human":
+        rand = reg.get("allocation") == "randomized" or de.design in ("rct", "cluster_rct")
+        non_rand = reg.get("allocation") == "non_randomized" or de.design in ("single_arm", "observational")
+        masked_set = set(reg.get("masked") or [])
+        is_double = bool(_V5_BLIND_DOUBLE_RE.search(txt)) or ({"participant", "outcomes assessor"} <= masked_set)
+        is_assessor = is_double or bool(_V5_BLIND_ASSESSOR_RE.search(txt)) or ("outcomes assessor" in masked_set)
+        is_open = bool(_V5_OPEN_LABEL_RE.search(txt)) and not is_assessor
+        dummy = str(de.control or "") in ("placebo", "sham") or any(
+            a.get("type") in ("placebo comparator", "sham comparator") for a in (reg.get("arms") or [])
+        )
+
+        domains["control_allocation"] = (
+            "violated" if (explicit_no_ctrl or non_rand)
+            else ("addressed" if (rand and has_ctrl) else "unreported")
+        )
+        domains["blinding"] = (
+            "addressed" if (is_double or is_assessor)
+            else (
+                "violated"
+                if (is_open and not dummy and str(de.endpoint or "") in ("patient_reported", "function", "healthspan", "other"))
+                else "unreported"
+            )
+        )
+        domains["attention_expectation"] = (
+            "violated" if explicit_no_ctrl
+            else ("addressed" if (dummy or str(de.control or "") == "active") else "unreported")
+        )
+        domains["multiplicity"] = (
+            "addressed" if n_prim == 1
+            else ("violated" if n_prim >= 4 else "unreported")
+        )
+        domains["replication_unit"] = "violated" if pseudoreplication_risk else "addressed"
+
+    elif sys_kind == "animal":
+        domains["control_group"] = "violated" if explicit_no_ctrl else ("addressed" if has_ctrl else "unreported")
+        domains["allocation"] = (
+            "violated" if str(de.design or "") in ("single_arm", "observational")
+            else ("addressed" if (de.design in ("rct", "cluster_rct") or re.search(r"\brandomi[sz]", txt, re.I)) else "unreported")
+        )
+        domains["blinding"] = (
+            "addressed"
+            if (_V5_BLIND_DOUBLE_RE.search(txt) or _V5_BLIND_ASSESSOR_RE.search(txt) or re.search(r"\b(?:blinded|masked)\b", txt, re.I))
+            else "unreported"
+        )
+        domains["replication_unit"] = "violated" if pseudoreplication_risk else "addressed"
+        domains["multiplicity"] = "addressed" if n_prim == 1 else ("violated" if n_prim >= 4 else "unreported")
+
+    elif sys_kind == "cells":
+        domains["control_group"] = "violated" if explicit_no_ctrl else ("addressed" if has_ctrl else "unreported")
+        domains["replication_unit"] = (
+            "violated" if pseudoreplication_risk
+            else (
+                "addressed"
+                if re.search(r"\b(?:independent\s+(?:donor|batch|clone|replicate)|paired\s+(?:donor|explant))\b", txt, re.I)
+                else "unreported"
+            )
+        )
+        domains["specificity"] = "addressed" if _V5_SPECIFICITY_RE.search(txt) else "unreported"
+        domains["multiplicity"] = "addressed" if n_prim == 1 else ("violated" if n_prim >= 4 else "unreported")
+
+    elif sys_kind == "data_analysis":
+        has_causal = bool(_V5_CAUSAL_DATA_RE.search(txt)) or has_ctrl
+        domains["confounding_design"] = (
+            "addressed" if has_causal
+            else ("violated" if (explicit_no_ctrl and str(de.design or "") == "observational") else "unreported")
+        )
+        domains["replication_unit"] = "violated" if pseudoreplication_risk else "addressed"
+        domains["multiplicity"] = "addressed" if n_prim == 1 else ("violated" if n_prim >= 4 else "unreported")
+
+    violated = [k for k, v in domains.items() if v == "violated"]
+    unreported = [k for k, v in domains.items() if v == "unreported"]
+    return {
+        "system": sys_kind,
+        "domains": domains,
+        "worst_domain_risk": worst_domain_risk_v5(domains),
+        "violated": violated,
+        "unreported": unreported,
+        "open": [
+            {"threat": k, "status": v, "fix": V5_FIX.get(k, FIX.get(k, ""))}
+            for k, v in domains.items()
+            if v != "addressed"
+        ],
+    }

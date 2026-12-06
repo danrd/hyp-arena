@@ -36,7 +36,7 @@ from typing import Any, Callable, Optional
 from hyparena.alternatives import threats
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from hyparena.reading import implementation as impl_mod
-from hyparena.scoring import aspid_v3, rules_v32 as r32, rules_v4, v3_extra
+from hyparena.scoring import aspid_v3, rules_v32 as r32, rules_v4, rules_v5, v3_extra
 from hyparena.scoring.aspid import IndicatorSpec, Profile, aggregate
 from hyparena.tools import compounds
 
@@ -194,6 +194,7 @@ ADEQ_LEVELS_5 = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_pa
 class VariantConfig:
     name: str
     is_v44: bool = False
+    is_v5_prod: bool = False
     # v5 knobs
     adequacy_levels: tuple[str, ...] = ADEQ_LEVELS_5
     drop_arms_on_unobt: bool = False       # True reproduces the reviewer's monotonicity bug!
@@ -208,6 +209,12 @@ class VariantConfig:
 
 VARIANTS: dict[str, VariantConfig] = {
     "v4.4": VariantConfig(name="v4.4", is_v44=True),
+    "v5.0_prod": VariantConfig(
+        name="v5.0_prod",
+        is_v5_prod=True,
+        adequacy_levels=rules_v5.ADEQUACY_LEVELS,
+        use_v5_threats_in_flawed=True,
+    ),
     "v5_draft_buggy": VariantConfig(
         name="v5_draft_buggy",
         adequacy_levels=ADEQ_LEVELS_4,
@@ -371,6 +378,54 @@ def evaluate_case(raw_case: dict[str, Any], cfg: VariantConfig) -> dict[str, Any
         impl["min_readiness_score"] = round(min(scs), 3) if scs else 0.0
 
     exp_txt = raw_case.get("experiment_text") or card.decisive_experiment.span or ""
+    if cfg.is_v5_prod:
+        ev5 = rules_v5.evaluate(card, cvs, alts, implementation=impl, experiment_text=exp_txt)
+        c4, cvs4, alt4, _, _ = rules_v4.prepare_for_v4(card, cvs, alts, experiment_text=exp_txt)
+        cvs_nov = rules_v4.novelty_verifications_v4(card, cvs, cvs4)
+        impl_g = impl_mod.apply_pilot_placeholder_guard(impl, exp_txt)
+        nov = rules_v4.cap_novelty_v4(
+            c4, cvs_nov, r32.evaluate(c4, cvs_nov, alt4, v36=True),
+            implementation=impl_g, paper_outcomes=raw_case.get("paper_outcomes"),
+        )
+        ind = raw_case.get("indicators") or {}
+        op = ev5.operational_feasibility or {}
+        return {
+            "id": hid,
+            "archetype": raw_case.get("archetype", ""),
+            "gate": ev5.gate,
+            "gate_reason": ev5.gate_reason,
+            "P": ev5.P,
+            "I": ev5.I,
+            "raw_I": ev5.raw_I,
+            "headroom_I": ev5.headroom_I,
+            "V": ev5.V,
+            "scope": ev5.scope,
+            "W": ev5.scope,
+            "novelty": nov,
+            "N": nov,
+            "chain_state": ev5.chain_state,
+            "support_share": ev5.support_share,
+            "coverage": ev5.coverage,
+            "endpoint_clinical": v3_extra.endpoint_for_experiment(
+                card.decisive_experiment.endpoint, card.decisive_experiment.system, card=c4, implementation=impl_g
+            ),
+            "trend_pubmed": ind.get("trend_pubmed", 0.5),
+            "ai_role": card.ai_role,
+            "best_design_outcome": ind.get("best_design_outcome", "none"),
+            "independent_outcome": ind.get("independent_outcome", 0),
+            "against_share": ind.get("against_share", 0.0),
+            "readiness_score": ev5.execution_readiness.get("readiness_score"),
+            "unobtainable": rules_v4.has_unobtainable_model(impl_g),
+            "arm_count": op.get("arm_count", 2),
+            "resource_tier": ev5.resource_tier,
+            "modality_kind": op.get("modality_class", "unknown"),
+            "worst_domain_risk_v4": "n/a",
+            "worst_domain_risk_v5": ev5.worst_domain_risk,
+            "feasibility": ev5.feasibility,
+            "adequacy": ev5.adequacy,
+            "adequacy_reasons": ev5.adequacy_reasons,
+        }
+
     ev = rules_v4.evaluate(card, cvs, alts, implementation=impl, experiment_text=exp_txt)
     c4, cvs4, alt4, _, _ = rules_v4.prepare_for_v4(card, cvs, alts, experiment_text=exp_txt)
     cvs_nov = rules_v4.novelty_verifications_v4(card, cvs, cvs4)
@@ -449,6 +504,9 @@ def rank_pool(rows: list[dict[str, Any]], cfg: VariantConfig, profile_name: str,
     if cfg.is_v44:
         inp = {r["id"]: (r, r) for r in passing}
         return aspid_v3.rank(inp, profile_name, K=K, seed=seed)
+    if cfg.is_v5_prod:
+        inp = {r["id"]: (r, r) for r in passing}
+        return aspid_v3.rank_v5(inp, profile_name, K=K, seed=seed)
 
     specs = {**aspid_v3.SPECS, "adequacy": IndicatorSpec("adequacy", "ordinal", levels=cfg.adequacy_levels)}
     if profile_name == "evidence":
@@ -1572,7 +1630,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="HypArena Two-Echelon Calibration Bench")
     ap.add_argument(
         "--variants",
-        default="v4.4,v5_draft_buggy,v5_r0_flawed,v5_unobt_only,v5_align_feas,v5_fixed_threats",
+        default="v4.4,v5_draft_buggy,v5.0_prod",
         help="Comma-separated variant names",
     )
     ap.add_argument("--real-bank", type=Path, default=None, help="Path to Echelon 2 curated real-case JSON bank")

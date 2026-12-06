@@ -17,6 +17,7 @@ import yaml
 from hyparena.scoring.aspid import AggregationResult, IndicatorSpec, Profile, aggregate
 
 PROFILES = Path(__file__).resolve().parents[2] / "configs" / "profiles_v3.yaml"
+PROFILES_V5 = Path(__file__).resolve().parents[2] / "configs" / "profiles_v5.yaml"
 P_FLOOR = 0.01                    # P below this (a long unsupported chain) sits at the bottom of the scale
 SPECS = {
     "P": IndicatorSpec("P", "cardinal", bounds=(P_FLOOR, 1.0), log=True, note="plausibility, product over the chain"),
@@ -54,6 +55,12 @@ SPECS = {
                                         note="log10(1 + PubMed records on the intervention and the outcome before the date) (v3.4)"),
     "ai_role": IndicatorSpec("ai_role", "ordinal", levels=("none", "analysis", "in_the_loop", "intervention"),
                              note="role of AI in the hypothesis (normalize_card/v10, verbatim span or none)"),
+    "adequacy": IndicatorSpec(
+        "adequacy",
+        "ordinal",
+        levels=("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous"),
+        note="Method v5 experimental adequacy to the stated claim (docs/plans/adequacy-axis-v5-2026-12-04.md)",
+    ),
 }
 
 
@@ -64,10 +71,11 @@ def load(path: Path = PROFILES) -> dict[str, tuple[Profile, list[str]]]:
 
 
 def values_of(v3: dict, extra: Optional[dict] = None) -> dict:
-    """The indicator values of one hypothesis from its v3 result (V3Result.as_dict) and its additional indicators
+    """The indicator values of one hypothesis from its v3/v4/v5 result dict and its additional indicators
     (v3_extra.extras); a missing additional value is unknown and drawn over its range."""
     e = extra or {}
     return {"P": max(P_FLOOR, v3["P"]), "W": v3["scope"], "I": v3["I"], "I_headroom": v3["headroom_I"],
+            "adequacy": v3.get("adequacy") if v3.get("adequacy") is not None else e.get("adequacy"),
             **{k: e.get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share",
                                     "endpoint_clinical", "ai_role", "support_share", "chain_state", "N", "leverage",
                                     "W_potential", "literature_density")},
@@ -96,6 +104,15 @@ def rank(results: dict[str, tuple[dict, Optional[dict]]], profile: str, K: int =
     """`results` {unit: (v3 result dict, additional indicators or None)}; units filtered by the gate are left out."""
     prof, ids = load()[profile]
     vals = {u: {k: _known_level(k, values_of(v3, v2)[k]) for k in ids} for u, (v3, v2) in results.items() if v3.get("gate") == "pass"}
+    if not vals:
+        return None
+    return aggregate(vals, [SPECS[k] for k in ids], prof, K=K, seed=seed)
+
+
+def rank_v5(results: dict[str, tuple[dict, Optional[dict]]], profile: str, K: int = 10000, seed: int = 0) -> Optional[AggregationResult]:
+    """Rank hypotheses under Method v5 profiles (`configs/profiles_v5.yaml`, with ordinal `adequacy`)."""
+    prof, ids = load(PROFILES_V5)[profile]
+    vals = {u: {k: _known_level(k, values_of(v5, extra)[k]) for k in ids} for u, (v5, extra) in results.items() if v5.get("gate") == "pass"}
     if not vals:
         return None
     return aggregate(vals, [SPECS[k] for k in ids], prof, K=K, seed=seed)

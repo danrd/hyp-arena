@@ -770,7 +770,12 @@ def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> 
         tier = "mcid_catalog"
         mde_source = "mcid_catalog"
         clinical_mde_known = True
-        null_inference_supported = bool(n_unit is not None and n_unit >= 2)
+        # Guard: bare underpowered N (e.g. 12 vs 12) on an MCID-catalog endpoint cannot support null inference
+        null_inference_supported = bool(
+            n_unit is not None
+            and n_unit >= 2
+            and precision_class not in ("underpowered_for_typical", "unknown")
+        )
     elif n_unit is not None and n_unit >= 2:
         tier = "resolvable_d_only"
         mde_source = "standardized_d_only"
@@ -891,6 +896,91 @@ def operational_feasibility(
         "arm_count": arm_count,
         "arm_burden_mult": arm_mult,
         "arm_burden_reason": arm_reason,
+        "n_score_excluded": True,
+        "precision": prec,
+    }
+
+
+# ---------------------------------------------------------------------------
+# Method v5: Uniform 0.25-step, strictly monotone operational feasibility
+# ---------------------------------------------------------------------------
+TIER_COST_V5 = {
+    "1_in_vitro": 1.00,
+    "2_animal": 0.75,
+    "3_human_ex_vivo_or_pilot": 0.50,
+    "4_clinical_in_vivo": 0.25,
+}
+DUR_COST_V5 = {
+    "weeks": 1.00,
+    "months": 0.75,
+    "years": 0.50,
+    "decades": 0.25,
+}
+
+
+def arms_cost_v5(arm_count: int) -> float:
+    """Uniform 0.25-step arm burden component (always kept in denominator for strict monotonicity)."""
+    if arm_count <= 2:
+        return 1.00
+    if arm_count == 3:
+        return 0.75
+    if arm_count == 4:
+        return 0.50
+    return 0.25
+
+
+def feasibility_v5(
+    card: HypothesisCard,
+    as_of: str = "",
+    implementation: Optional[dict] = None,
+    *,
+    experiment_text: str = "",
+    offline_readiness: Optional[tuple[Optional[float], str]] = None,
+) -> dict:
+    """Method v5 operational feasibility:
+      - Four uniform 0.25-step resource scales: `system` (via `resource_tier`), `duration`, `modality`, `arms`.
+      - Weak-link `readiness` (`1.0 / 0.5 / 0.0`, including `safety_readiness_cap` and pilot-placeholder guard).
+      - All 5 components are ALWAYS kept in the arithmetic mean (never conditionally omitted on
+        `population_or_model == insufficient`, guaranteeing strict monotonicity across all 768 grid states).
+      - Translational mismatch is handled by the separate `adequacy` axis (`indirect_animal < indirect_human_proxy`),
+        avoiding the `tested_scope: prerequisite -> unclear` non-monotonicity and `adequacy <-> feasibility` collinearity.
+      - Single extreme-case guard strictly at `readiness == 0.0`: `mean * 0.5` (`[0.10, 0.40]`), leaving `r > 0`
+        untouched (`r = 0.5 -> [0.30, 0.90]`, `r = 1.0 -> [0.40, 1.00]`).
+    """
+    e = card.decisive_experiment
+    exp_txt = experiment_text or e.span or ""
+    tier = resource_tier(card, implementation)
+    sys_score = TIER_COST_V5.get(tier)
+    dur_score = DUR_COST_V5.get(e.duration_class)
+    mod_score, mod_class = intervention_modality(card)
+    arm_count = _parse_experiment_arms(e, exp_txt)
+    arms_score = arms_cost_v5(arm_count)
+
+    if offline_readiness is not None:
+        r_score, r_reason = offline_readiness
+    else:
+        r_score, r_reason = readiness_assessment(card, as_of, implementation)
+    r_score, r_reason = safety_readiness_cap(card, r_score, r_reason, implementation, exp_txt)
+    r_val = 0.0 if r_score is None else float(r_score)
+
+    known = [p for p in (sys_score, dur_score, mod_score, arms_score) if p is not None]
+    mean_v = (sum(known) + r_val) / (len(known) + 1)
+    r0_guard = r_val <= 0.0
+    score = round(mean_v * 0.5 if r0_guard else mean_v, 4)
+
+    prec = precision_diagnostic(card, experiment_text=exp_txt)
+    return {
+        "score": score,
+        "resource_tier": tier,
+        "system_score": sys_score,
+        "duration_score": dur_score,
+        "modality_score": mod_score,
+        "modality_class": mod_class,
+        "arm_count": arm_count,
+        "arms_score": arms_score,
+        "readiness_score": round(r_score, 3) if r_score is not None else None,
+        "readiness_reason": r_reason,
+        "r0_half_guard_applied": r0_guard,
         "n_score_excluded": True,
         "precision": prec,
     }

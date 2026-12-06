@@ -1,0 +1,252 @@
+"""Method v5 deterministic scoring engine (docs/plans/adequacy-axis-v5-2026-12-04.md).
+
+Decouples experiment quality into three clean, orthogonal, strictly monotone axes:
+  1. `I` (`I_trial`, `[0, 1]`): pure smoothed deduplicated discrimination of literature-supported
+     competing alternatives — zero external manual multipliers.
+  2. `adequacy` (5-level ordinal ASPID axis):
+       `flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous`
+     combining readiness-to-run / structural validity (`readiness == 0`, `unobtainable_model`,
+     `pseudoreplication_risk`, `tested_scope == "unclear"`, missing control arm, or explicit
+     `violated` methodological controls in `threats.checklist_v5`), translational match, MDE/null
+     inference power (`precision_diagnostic`), and `external_validity_flags`.
+  3. `feasibility` (`[0, 1]`): single uniform 0.25-step strictly monotone score over
+     `(system, duration, modality, arms, readiness)` — all 5 components always kept in the
+     denominator (eliminating the conditional arm-drop monotonicity bug) with a single
+     extreme-case guard (`× 0.5`) strictly when `readiness == 0.0`.
+"""
+from __future__ import annotations
+
+import copy
+from dataclasses import asdict, dataclass, field
+from typing import Optional
+
+from hyparena import METHOD_V5_VERSION
+from hyparena.alternatives import alternatives_v3, threats
+from hyparena.card.models import ClaimVerification, HypothesisCard
+from hyparena.reading import implementation as impl_mod
+from hyparena.scoring import rules_v32 as r32, rules_v4, v3_extra
+
+ADEQUACY_LEVELS = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
+
+
+@dataclass
+class V5Result:
+    method_version: str = METHOD_V5_VERSION
+    gate: str = "pass"
+    gate_reason: str = ""
+    P: float = 0.0
+    P_lo: float = 0.0
+    P_hi: float = 0.0
+    I: float = 0.0                # Pure smoothed deduplicated I_trial (no external multipliers)
+    raw_I: float = 0.0
+    headroom_I: float = 0.0
+    V: float = 0.0
+    scope: str = "local"
+    adequacy: str = "direct_partial"
+    adequacy_reasons: list[str] = field(default_factory=list)
+    chain_state: float = 0.0
+    support_share: float = 0.0
+    coverage: float = 0.0
+    coverage_counts: dict = field(default_factory=dict)
+    weakest: Optional[str] = None
+    links: dict = field(default_factory=dict)
+    chain_summary: dict = field(default_factory=dict)
+    checklist: dict = field(default_factory=dict)
+    worst_domain_risk: str = "unknown"
+    resource_tier: str = "unknown"
+    feasibility: float = 0.0
+    execution_readiness: dict = field(default_factory=dict)
+    routed_contradicting_alt_pmids: dict = field(default_factory=dict)
+    trial_informativeness: dict = field(default_factory=dict)
+    precision_diagnostic: dict = field(default_factory=dict)
+    operational_feasibility: dict = field(default_factory=dict)
+    i_unassessed: bool = False
+
+    def as_dict(self) -> dict:
+        return asdict(self)
+
+
+def assess_adequacy_v5(
+    card_orig: HypothesisCard,
+    c4: HypothesisCard,
+    prec: dict,
+    feas_v5: dict,
+    impl_eff: Optional[dict],
+    threats_v5: dict,
+    exp_txt: str = "",
+) -> tuple[str, list[str]]:
+    """Deterministic 5-tier ordinal adequacy assignment with explicit reason codes."""
+    reasons: list[str] = []
+    t_scope = getattr(c4.decisive_experiment, "tested_scope", None)
+    ev_flags = set(getattr(c4.decisive_experiment, "external_validity_flags", None) or [])
+    if isinstance(impl_eff, dict):
+        ev_flags |= set(impl_eff.get("external_validity_flags") or [])
+
+    is_hum_org = v3_extra.claim_is_human_organismal(card_orig, exp_txt)
+    sys_name = str(c4.decisive_experiment.system or "unknown").lower()
+    ex_vivo = v3_extra.is_human_ex_vivo(c4, impl_eff)
+    non_human_gap = is_hum_org and (sys_name not in ("human", "unknown"))
+    ex_vivo_gap = is_hum_org and ex_vivo
+
+    r_sc = feas_v5.get("readiness_score")
+    unobt = rules_v4.has_unobtainable_model(impl_eff)
+    arm_count = int(feas_v5.get("arm_count", 2))
+    no_ctrl = (
+        arm_count <= 1
+        or str(c4.decisive_experiment.design or "") == "single_arm"
+        or str(c4.decisive_experiment.control or "") == "none"
+    )
+    pseudo = bool((prec or {}).get("pseudoreplication_risk"))
+    violated = list((threats_v5 or {}).get("violated") or [])
+
+    if unobt:
+        reasons.append("unobtainable_model")
+    if r_sc is not None and r_sc <= 0.0:
+        reasons.append("readiness_zero")
+    if pseudo:
+        reasons.append("pseudoreplication_risk")
+    if t_scope == "unclear":
+        reasons.append("tested_scope_unclear")
+    if no_ctrl:
+        reasons.append("no_control_arm")
+    if violated:
+        reasons.append(f"threats_violated:{','.join(violated)}")
+
+    if reasons:
+        return "flawed", reasons
+
+    if non_human_gap:
+        reasons.append("non_human_system_for_human_claim")
+    if "nam_systemic_extrapolation" in ev_flags:
+        reasons.append("nam_systemic_extrapolation")
+    if reasons:
+        return "indirect_animal", reasons
+
+    if ex_vivo_gap:
+        reasons.append("human_ex_vivo_for_human_claim")
+    if t_scope == "prerequisite":
+        reasons.append("tested_scope_prerequisite")
+    if "unvalidated_surrogate" in ev_flags:
+        reasons.append("unvalidated_surrogate")
+    if reasons:
+        return "indirect_human_proxy", reasons
+
+    tier = (prec or {}).get("tier")
+    p_cls = (prec or {}).get("precision_class")
+    null_ok = bool((prec or {}).get("null_inference_supported"))
+    mde_rigorous = (
+        (tier == "protocol_target" and null_ok)
+        or (tier == "mcid_catalog" and null_ok and p_cls not in ("underpowered_for_typical", "unknown", None))
+    )
+    if not mde_rigorous:
+        reasons.append("missing_mde_or_underpowered")
+    if ev_flags:
+        reasons.append(f"external_validity:{','.join(sorted(ev_flags))}")
+    if reasons:
+        return "direct_partial", reasons
+
+    return "direct_rigorous", ["direct_controlled_powered"]
+
+
+def evaluate(
+    card: HypothesisCard,
+    ver_claims: list[ClaimVerification],
+    alt_verifications: Optional[dict[str, ClaimVerification]] = None,
+    *,
+    implementation: Optional[dict] = None,
+    as_of: str = "",
+    experiment_text: str = "",
+) -> V5Result:
+    """Evaluate one hypothesis under Method v5 (`V5Result`)."""
+    exp_txt_for_guard = experiment_text or card.decisive_experiment.span or ""
+    impl_eff = impl_mod.apply_pilot_placeholder_guard(implementation, exp_txt_for_guard)
+
+    c4, cvs4, alt_ver4, routed_pmids, bg_refuted = rules_v4.prepare_for_v4(
+        card, ver_claims, alt_verifications, experiment_text=experiment_text
+    )
+    base = r32.evaluate(c4, cvs4, alt_ver4, v36=True)
+    gate = base.gate
+    gate_reason = "" if gate == "pass" else "refuted_chain"
+    if bg_refuted and gate == "pass":
+        gate = "filtered"
+        gate_reason = "refuted_background"
+
+    sys_name = str(c4.decisive_experiment.system or "").lower()
+    ex_vivo = v3_extra.is_human_ex_vivo(c4, impl_eff)
+    s_flags = v3_extra.collect_safety_flags(c4, impl_eff)
+    if gate == "pass" and sys_name == "human" and not ex_vivo and "irreversible_no_ltfu" in s_flags:
+        gate = "filtered"
+        gate_reason = "unsafe_protocol"
+
+    trial_info = alternatives_v3.trial_informativeness(c4, alt_ver4, implementation=impl_eff)
+    i_unassessed = bool(trial_info["I_trial"] is None)
+    raw_i = float(trial_info["I_trial"]) if trial_info["I_trial"] is not None else 0.0
+
+    orig_card_copy = copy.deepcopy(card)
+    cross_species_human = v3_extra.claim_is_human_organismal(card, experiment_text) and sys_name not in ("human", "unknown")
+    for cl in orig_card_copy.claims:
+        if not rules_v4._is_pure_background(cl):
+            if "novel_contribution" in r32._claim_roles(cl):
+                cl.required_for_balance = True
+            if cross_species_human and (cl.role == "outcome" or cl.link == "outcome"):
+                cl.required_for_balance = True
+    chain_sum = r32.diagnostic_chain_summary(orig_card_copy, cvs4, res=base)
+    if bg_refuted:
+        chain_sum["background_gate"]["gate_ok"] = False
+
+    feas_diag = v3_extra.feasibility_diagnostic(c4, as_of, impl_eff)
+    raw_r_sc = feas_diag["execution_readiness"]["readiness_score"]
+    raw_r_rsn = feas_diag["execution_readiness"]["readiness_reason"]
+    op_feas = v3_extra.feasibility_v5(
+        c4,
+        as_of,
+        impl_eff,
+        experiment_text=exp_txt_for_guard,
+        offline_readiness=(raw_r_sc, raw_r_rsn),
+    )
+    feas_diag["execution_readiness"]["readiness_score"] = op_feas["readiness_score"]
+    feas_diag["execution_readiness"]["readiness_reason"] = op_feas["readiness_reason"]
+
+    prec = op_feas["precision"]
+    ck_v5 = threats.checklist_v5(
+        c4,
+        experiment_text=exp_txt_for_guard,
+        arm_count=op_feas["arm_count"],
+        pseudoreplication_risk=bool(prec.get("pseudoreplication_risk")),
+    )
+    adequacy, adeq_reasons = assess_adequacy_v5(
+        card, c4, prec, op_feas, impl_eff, ck_v5, exp_txt=exp_txt_for_guard
+    )
+
+    return V5Result(
+        method_version=METHOD_V5_VERSION,
+        gate=gate,
+        gate_reason=gate_reason,
+        P=base.P,
+        P_lo=base.P_lo,
+        P_hi=base.P_hi,
+        I=raw_i,
+        raw_I=raw_i,
+        headroom_I=base.headroom_I,
+        V=round(base.P * raw_i, 6) if gate == "pass" else 0.0,
+        scope=base.scope,
+        adequacy=adequacy,
+        adequacy_reasons=adeq_reasons,
+        chain_state=base.chain_state,
+        support_share=base.support_share,
+        coverage=base.coverage,
+        coverage_counts=base.coverage_counts,
+        weakest=base.weakest,
+        links=base.links,
+        chain_summary=chain_sum,
+        checklist=ck_v5,
+        worst_domain_risk=ck_v5.get("worst_domain_risk", "unknown"),
+        resource_tier=op_feas["resource_tier"],
+        feasibility=op_feas["score"],
+        execution_readiness=feas_diag["execution_readiness"],
+        routed_contradicting_alt_pmids=routed_pmids,
+        trial_informativeness=trial_info,
+        precision_diagnostic=prec,
+        operational_feasibility=op_feas,
+        i_unassessed=i_unassessed,
+    )

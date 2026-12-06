@@ -28,12 +28,13 @@ def test_echelon1_grid_strict_monotonicity():
     assert res_buggy["violations"] > 0, "Negative control v5_draft_buggy must fail grid monotonicity"
 
 
-def test_echelon1_monotonicity_and_adversarial_v5_fixed_threats():
-    """Clean v5 candidate with fixed threats must pass 100% of Suite 1A and Suite 1B."""
+def test_echelon1_monotonicity_and_adversarial_v5_production():
+    """Production Method v5 (`hyparena.scoring.rules_v5` + `aspid_v3.rank_v5` + `threats.checklist_v5`
+    + `v3_extra.feasibility_v5`) must pass 100% of Suite 1A (24/24) and Suite 1B (18/18)."""
     cb._disable_network_lookups()
     pool = cb.build_echelon1_adversarial_pool()
 
-    cfg = cb.VARIANTS["v5_fixed_threats"]
+    cfg = cb.VARIANTS["v5.0_prod"]
     s1a = cb.run_suite_1a_monotonicity(cfg, pool)
     assert s1a["violations"] == [], f"Suite 1A violations: {s1a['violations']}"
     assert s1a["passed"] == s1a["checked"] == 24
@@ -42,6 +43,35 @@ def test_echelon1_monotonicity_and_adversarial_v5_fixed_threats():
     failed = [c for c in s1b["checks"] if not c["pass"]]
     assert failed == [], f"Suite 1B failed checks: {failed}"
     assert s1b["passed"] == s1b["total"] == 18
+
+
+def test_production_threats_v5_and_mcid_guard():
+    """Verify production `threats.checklist_v5` separates low/some_concerns/high and
+    `v3_extra.precision_diagnostic` blocks bare underpowered 12 vs 12 on MCID-catalog endpoints."""
+    from hyparena.alternatives import threats
+    from hyparena.card.models import HypothesisCard
+    from hyparena.scoring import v3_extra
+
+    cb._disable_network_lookups()
+    pool = {c["id"]: c for c in cb.build_echelon1_adversarial_pool()}
+
+    # 1. Thorough double-blind RCT -> low
+    c_rct = HypothesisCard.model_validate(pool["S01_READY_ORAL_RCT"]["card"])
+    ck_rct = threats.checklist_v5(c_rct, experiment_text=pool["S01_READY_ORAL_RCT"]["experiment_text"], arm_count=2)
+    assert ck_rct["worst_domain_risk"] == "low"
+
+    # 2. Single-arm trial without control -> high (violated)
+    c_1a = HypothesisCard.model_validate(pool["S15_SINGLE_ARM"]["card"])
+    ck_1a = threats.checklist_v5(c_1a, experiment_text=pool["S15_SINGLE_ARM"]["experiment_text"], arm_count=1)
+    assert ck_1a["worst_domain_risk"] == "high"
+    assert "control_allocation" in ck_1a["violated"]
+
+    # 3. Bare 12 vs 12 on gait speed (MCID catalog, underpowered_for_typical) -> null_inference_supported is False
+    c_n24 = HypothesisCard.model_validate(pool["S13_BARE_N24"]["card"])
+    pr_n24 = v3_extra.precision_diagnostic(c_n24, experiment_text=pool["S13_BARE_N24"]["experiment_text"])
+    assert pr_n24["tier"] == "mcid_catalog"
+    assert pr_n24["precision_class"] == "underpowered_for_typical"
+    assert pr_n24["null_inference_supported"] is False
 
 
 def test_echelon1_negative_control_catches_known_risks():

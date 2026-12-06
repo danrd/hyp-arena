@@ -1,0 +1,21 @@
+# ASPID profiles for Method v5 (docs/plans/adequacy-axis-v5-2026-12-04.md; calibrated 2026-12-06 on two-echelon bench).
+# Decomposes experiment quality into three clean, orthogonal axes:
+#   - I: pure smoothed deduplicated I_trial (zero manual multipliers)
+#   - adequacy: 5-level ordinal axis (flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous)
+#   - feasibility: single uniform 0.25-step strictly monotone axis (system, duration, modality, arms, readiness; x0.5 only at readiness == 0.0)
+profiles:
+  evidence:
+    version: "v5-1"
+    description: "How well the literature supports the mechanism now, then what the experiment discriminates and how adequately it tests the claim, then reach."
+    indicators: [chain_state, I, adequacy, W, best_design_outcome, independent_outcome, endpoint_clinical]
+    tiers: [[chain_state], [I, adequacy], [W], [best_design_outcome, independent_outcome, endpoint_clinical]]
+  funding:
+    version: "v5-1"
+    description: "Ready to fund: the state of the chain, then operational feasibility, then informativeness, adequacy and reach, then attention, AI leverage and novelty, then refinements."
+    indicators: [chain_state, feasibility, I, adequacy, W, trend_pubmed, ai_role, N, endpoint_clinical, best_design_outcome, independent_outcome]
+    tiers: [[chain_state], [feasibility], [I, adequacy, W], [trend_pubmed, ai_role, N], [endpoint_clinical, best_design_outcome, independent_outcome]]
+  frontier:
+    version: "v5-1"
+    description: "Exploratory programmes: novelty first, then chain state, then informativeness and adequacy, then feasibility, then reach."
+    indicators: [N, chain_state, I, adequacy, feasibility, W]
+    tiers: [[N], [chain_state], [I, adequacy], [feasibility], [W]]
