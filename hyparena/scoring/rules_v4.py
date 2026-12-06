@@ -263,6 +263,7 @@ def prepare_for_v4(
     alt_verifications: Optional[dict[str, ClaimVerification]] = None,
     *,
     experiment_text: str = "",
+    use_precision_diagnostic_for_null: bool = False,
 ) -> tuple[HypothesisCard, list[ClaimVerification], dict[str, ClaimVerification], dict[str, list[str]], bool]:
     """Return deep-copied `(card_v4, ver_claims_v4, alt_ver_v4, routed_alt_pmids, bg_refuted)` with all v4
     deterministic guards applied, without mutating caller inputs.
@@ -322,6 +323,12 @@ def prepare_for_v4(
     prec_status = getattr(c4.decisive_experiment, "precision_status", None) or (
         "stated_for_contrast" if (c4.decisive_experiment.precision_basis or "").strip() else "missing"
     )
+    prec_null_ok: Optional[bool] = None
+    prec_pseudo = False
+    if use_precision_diagnostic_for_null:
+        _pd = v3_extra.precision_diagnostic(c4, experiment_text=exp_txt)
+        prec_null_ok = bool(_pd.get("null_inference_supported"))
+        prec_pseudo = bool(_pd.get("pseudoreplication_risk"))
     alt_ver4 = copy.deepcopy(alt_verifications or {})
     routed_pmids: dict[str, list[str]] = {}
     grounded_alts: list[ProposedAlternative] = []
@@ -339,7 +346,13 @@ def prepare_for_v4(
             if alt.discrimination_version == "v4" or alt.control_span or alt.target_engagement_span or alt.loophole:
                 if not alt.loophole_ruled_out_why and alt.discrimination_version != "v4" and not alt.loophole:
                     raw_d.setdefault("loophole_ruled_out_why", "addressed by explicit control_span" if alt.control_span else "")
-                g_d = alternatives_v3.ground_discrimination_v4(raw_d, exp_txt, precision_status=prec_status)
+                g_d = alternatives_v3.ground_discrimination_v4(
+                    raw_d,
+                    exp_txt,
+                    precision_status=prec_status,
+                    null_inference_supported=prec_null_ok,
+                    pseudoreplication_risk=prec_pseudo,
+                )
                 alt = ProposedAlternative.model_validate(g_d)
         grounded_alts.append(alt)
     c4.proposed_alternatives = grounded_alts

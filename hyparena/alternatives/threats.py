@@ -289,13 +289,37 @@ def checklist_v5(
 
     domains: dict[str, str] = {}
 
+    struct_blind = str(getattr(de, "blinding", None) or "").strip().lower()
+    struct_rand = str(getattr(de, "randomization", None) or "").strip().lower()
+    struct_spec = str(getattr(de, "specificity_control", None) or "").strip().lower()
+
     if sys_kind == "human":
-        rand = reg.get("allocation") == "randomized" or de.design in ("rct", "cluster_rct")
-        non_rand = reg.get("allocation") == "non_randomized" or de.design in ("single_arm", "observational")
+        rand = (
+            struct_rand == "randomized"
+            or reg.get("allocation") == "randomized"
+            or de.design in ("rct", "cluster_rct")
+        )
+        non_rand = (
+            struct_rand == "non_randomized"
+            or reg.get("allocation") == "non_randomized"
+            or de.design in ("single_arm", "observational")
+        )
         masked_set = set(reg.get("masked") or [])
-        is_double = bool(_V5_BLIND_DOUBLE_RE.search(txt)) or ({"participant", "outcomes assessor"} <= masked_set)
-        is_assessor = is_double or bool(_V5_BLIND_ASSESSOR_RE.search(txt)) or ("outcomes assessor" in masked_set)
-        is_open = bool(_V5_OPEN_LABEL_RE.search(txt)) and not is_assessor
+        is_double = (
+            struct_blind == "double_blind"
+            or ({"participant", "outcomes assessor"} <= masked_set)
+            or (struct_blind in ("", "unknown") and bool(_V5_BLIND_DOUBLE_RE.search(txt)))
+        )
+        is_assessor = (
+            is_double
+            or struct_blind == "assessor_blind"
+            or ("outcomes assessor" in masked_set)
+            or (struct_blind in ("", "unknown") and bool(_V5_BLIND_ASSESSOR_RE.search(txt)))
+        )
+        is_open = (
+            struct_blind == "open_label"
+            or (struct_blind in ("", "unknown") and bool(_V5_OPEN_LABEL_RE.search(txt)) and not is_assessor)
+        )
         dummy = str(de.control or "") in ("placebo", "sham") or any(
             a.get("type") in ("placebo comparator", "sham comparator") for a in (reg.get("arms") or [])
         )
@@ -325,12 +349,26 @@ def checklist_v5(
     elif sys_kind == "animal":
         domains["control_group"] = "violated" if explicit_no_ctrl else ("addressed" if has_ctrl else "unreported")
         domains["allocation"] = (
-            "violated" if str(de.design or "") in ("single_arm", "observational")
-            else ("addressed" if (de.design in ("rct", "cluster_rct") or re.search(r"\brandomi[sz]", txt, re.I)) else "unreported")
+            "violated" if (struct_rand == "non_randomized" or str(de.design or "") in ("single_arm", "observational"))
+            else (
+                "addressed"
+                if (
+                    struct_rand == "randomized"
+                    or de.design in ("rct", "cluster_rct")
+                    or (struct_rand in ("", "unknown") and bool(re.search(r"\brandomi[sz]", txt, re.I)))
+                )
+                else "unreported"
+            )
         )
         domains["blinding"] = (
             "addressed"
-            if (_V5_BLIND_DOUBLE_RE.search(txt) or _V5_BLIND_ASSESSOR_RE.search(txt) or re.search(r"\b(?:blinded|masked)\b", txt, re.I))
+            if (
+                struct_blind in ("double_blind", "assessor_blind")
+                or (
+                    struct_blind in ("", "unknown")
+                    and bool(_V5_BLIND_DOUBLE_RE.search(txt) or _V5_BLIND_ASSESSOR_RE.search(txt) or re.search(r"\b(?:blinded|masked)\b", txt, re.I))
+                )
+            )
             else "unreported"
         )
         domains["replication_unit"] = "violated" if pseudoreplication_risk else "addressed"
@@ -346,7 +384,10 @@ def checklist_v5(
                 else "unreported"
             )
         )
-        domains["specificity"] = "addressed" if _V5_SPECIFICITY_RE.search(txt) else "unreported"
+        domains["specificity"] = (
+            "addressed" if (struct_spec == "present" or (struct_spec in ("", "unknown") and bool(_V5_SPECIFICITY_RE.search(txt))))
+            else ("violated" if struct_spec == "absent" else "unreported")
+        )
         domains["multiplicity"] = "addressed" if n_prim == 1 else ("violated" if n_prim >= 4 else "unreported")
 
     elif sys_kind == "data_analysis":

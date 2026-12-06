@@ -66,7 +66,8 @@ DESIGN_RU = {"rct": "рандомизированное контролируем
              "other": "другой дизайн", "unknown": "не указан"}
 CONTROL_RU = {"placebo": "плацебо", "active": "активный контроль", "usual_care": "обычная помощь", "none": "без контроля",
               "unknown": "не указан"}
-RESULT_KEY = {"chain_state": "chain_state", "N": "N", "I": "I", "W": "W", "feasibility": "feasibility", "trend_pubmed": "trend",
+RESULT_KEY = {"chain_state": "chain_state", "N": "N", "I": "I", "adequacy": "adequacy", "W": "W",
+              "feasibility": "feasibility", "trend_pubmed": "trend",
               "ai_role": "ai_role", "best_design_outcome": "best_design", "independent_outcome": "independent",
               "endpoint_clinical": "endpoint"}
 
@@ -109,7 +110,8 @@ def _link(c: dict, levels: dict) -> dict:
 
 def data(rep: dict) -> dict:
     H, m = rep["hyps"], rep["meta"]
-    profiles = aspid_v3.load()
+    is_v5 = str(m.get("method") or "").startswith("v5")
+    profiles = aspid_v3.load(aspid_v3.PROFILES_V5) if is_v5 else aspid_v3.load()
     evo = rep.get("evolution") or {}
     drift_of = {}
     for u, p in evo.items():
@@ -138,6 +140,11 @@ def data(rep: dict) -> dict:
             "I": x["I"], "I_headroom": v.get("I_headroom"), "W": x["scope"], "feasibility": v.get("feasibility"),
             "feasibility_breakdown": x.get("feasibility_breakdown"),
             "precision_diagnostic": x.get("precision_diagnostic"),
+            "adequacy": x.get("adequacy"),
+            "adequacy_reasons": x.get("adequacy_reasons") or [],
+            "worst_domain_risk": x.get("worst_domain_risk"),
+            "strongest_open_competitor": x.get("strongest_open_competitor"),
+            "external_validity_flags": x.get("external_validity_flags") or [],
             "i_unassessed": x.get("i_unassessed", False),
             "endpoint": x.get("endpoint_clinical"), "ai_role": x.get("ai_role") or "none", "trend": x.get("trend_pubmed"),
             "best_design": v.get("best_design_outcome"), "independent": v.get("independent_outcome"), "flags": flag_details(x),

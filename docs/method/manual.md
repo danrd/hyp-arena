@@ -679,6 +679,7 @@ DESIGN_NAMES, DISC; [`hyparena/reports/report_v2.py`](../../hyparena/reports/rep
 | indicator | `support_share` | подтверждённость механизма | how much of the mechanism is supported |
 | indicator | `chain_state` | баланс доказательств | evidence balance |
 | indicator | `N` | новизна | novelty |
+| indicator | `adequacy` | адекватность эксперимента | experimental adequacy |
 | link type | `delivery` | доставка | delivery |
 | link type | `engagement` | действие на мишень | target engagement |
 | link type | `pathway` | клеточный процесс | cellular process |

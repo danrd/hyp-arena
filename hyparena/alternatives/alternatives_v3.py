@@ -122,8 +122,10 @@ def ground_discrimination_v4(
     experiment_text: str,
     *,
     precision_status: str = "missing",
+    null_inference_supported: Optional[bool] = None,
+    pseudoreplication_risk: bool = False,
 ) -> dict:
-    """Method v4.4 deterministic grounding for competing alternatives and multi-contrast nulls:
+    """Method v4.4 / v5 deterministic grounding for competing alternatives and multi-contrast nulls:
     1. Requires verbatim `control_span` in `experiment_text` for any credit (`weakened`/`eliminated`).
     2. `on_positive == 'eliminated'` requires empty `loophole`, non-empty `loophole_ruled_out_why`,
        no unperformed pilot-placeholder deferral (`PILOT_PLACEHOLDER_RE`) in `control_span` or
@@ -131,11 +133,13 @@ def ground_discrimination_v4(
        whenever `discrimination_version == 'v4'` or either prediction field is populated (legacy/prepared
        cards that omit both prediction fields and are not marked `v4` preserve `eliminated` with
        `predictions_omitted_legacy=True` instead of silently collapsing the entire pool to `weakened`).
-    3. Unconditional `on_negative` credit (`weakened`/`eliminated`) requires BOTH a verbatim
-       `target_engagement_span` grounded in `experiment_text` AND `precision_status == 'stated_for_contrast'`;
-       when engagement is grounded and the null contradicts `prediction_alternative` (or `conditional_on_negative`
-       is set) while precision is missing/general, preserves the conditional verdict in `conditional_on_negative`
-       and sets unconditional `on_negative = 'unchanged'`.
+    3. Unconditional `on_negative` credit (`weakened`/`eliminated`) requires a verbatim
+       `target_engagement_span` grounded in `experiment_text` AND either:
+       - Method v5 (`null_inference_supported is not None`): `null_inference_supported == True` and
+         `pseudoreplication_risk == False` (from `v3_extra.precision_diagnostic`), or
+       - Method v4.4 (`null_inference_supported is None`): `precision_status == 'stated_for_contrast'`.
+       When engagement is grounded while precision/replication is insufficient, preserves the conditional
+       verdict in `conditional_on_negative` and sets unconditional `on_negative = 'unchanged'`.
     """
     norm_exp = _norm(experiment_text or "")
     cspan = (raw.get("control_span") or "").strip() if isinstance(raw.get("control_span"), str) else ""
@@ -190,7 +194,12 @@ def ground_discrimination_v4(
             elif not require_distinct_preds:
                 predictions_omitted_legacy = True
         if neg in ("eliminated", "weakened"):
-            if not eng_grounded or precision_status != "stated_for_contrast":
+            null_prec_ok = (
+                (bool(null_inference_supported) and not pseudoreplication_risk)
+                if null_inference_supported is not None
+                else (precision_status == "stated_for_contrast")
+            )
+            if not eng_grounded or not null_prec_ok:
                 neg = "unchanged"
 
     if cond_neg in ("eliminated", "weakened") and not eng_grounded:

@@ -162,7 +162,11 @@ def evaluate(
     impl_eff = impl_mod.apply_pilot_placeholder_guard(implementation, exp_txt_for_guard)
 
     c4, cvs4, alt_ver4, routed_pmids, bg_refuted = rules_v4.prepare_for_v4(
-        card, ver_claims, alt_verifications, experiment_text=experiment_text
+        card,
+        ver_claims,
+        alt_verifications,
+        experiment_text=experiment_text,
+        use_precision_diagnostic_for_null=True,
     )
     base = r32.evaluate(c4, cvs4, alt_ver4, v36=True)
     gate = base.gate

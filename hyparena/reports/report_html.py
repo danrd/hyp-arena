@@ -45,6 +45,15 @@ IND_NAMES = {
     "support_share": ("подтверждённость механизма", "how much of the mechanism is supported"),
     "chain_state": ("баланс доказательств", "evidence balance"),
     "N": ("новизна", "novelty"),
+    "adequacy": ("адекватность эксперимента", "experimental adequacy"),
+}
+ADEQUACY_NAMES = {
+    "flawed": ("критический дефект / не готово", "flawed / unready"),
+    "indirect_animal": ("непрямой (животные/клетки)", "indirect (animal/cells)"),
+    "indirect_human_proxy": ("непрямой (прокси / ex vivo)", "indirect (human proxy / ex vivo)"),
+    "direct_partial": ("прямой (частичный)", "direct (partial)"),
+    "direct_rigorous": ("прямой (строгий)", "direct (rigorous)"),
+    None: ("—", "—"),
 }
 NOVELTY_NAMES = {"new_context": ("новый контекст", "new context"), "translation": ("перенос на другой вид", "translation"),
                  "analog": ("аналог", "analog"),
@@ -64,13 +73,15 @@ AI_NAMES = {"none": ("нет", "none"), "analysis": ("анализ данных"
 SHORT = {"P": ("P", "P"), "I": ("I", "I"), "I_headroom": ("Запас I", "I room"), "W": ("Размах", "Scope"),
          "feasibility": ("Реализ.", "Feasib."), "best_design_outcome": ("Дизайн", "Design"), "independent_outcome": ("Источн.", "Sources"),
          "against_share": ("«Против»", "Against"), "endpoint_clinical": ("Кон. точка", "Endpoint"), "trend_pubmed": ("Тренд", "Trend"),
-         "ai_role": ("ИИ", "AI"), "support_share": ("Подтв.", "Supported"), "chain_state": ("Состояние", "State"), "N": ("Новизна", "Novelty")}
+         "ai_role": ("ИИ", "AI"), "support_share": ("Подтв.", "Supported"), "chain_state": ("Состояние", "State"), "N": ("Новизна", "Novelty"),
+         "adequacy": ("Адекватн.", "Adequacy")}
 DESIGN_NAMES = {"none": ("нет данных", "no data"), "cells": ("клетки", "cells"), "animal": ("животные", "animals"),
                 "observational": ("наблюдательное", "observational"), "review": ("обзор", "review"),
                 "non_randomised": ("нерандомиз.", "non-randomised"), "meta_analysis": ("метаанализ", "meta-analysis"), "rct": ("РКИ", "RCT")}
 ORDINAL = {"W": ("local", "organ", "hallmark"), "endpoint_clinical": ("biomarker", "patient_reported", "function", "clinical_event"),
            "ai_role": ("none", "analysis", "in_the_loop", "intervention"),
-           "best_design_outcome": aspid_v3.SPECS["best_design_outcome"].levels, "N": aspid_v3.SPECS["N"].levels}
+           "best_design_outcome": aspid_v3.SPECS["best_design_outcome"].levels, "N": aspid_v3.SPECS["N"].levels,
+           "adequacy": aspid_v3.SPECS["adequacy"].levels}
 
 
 TIPS = {
@@ -82,6 +93,8 @@ TIPS = {
           "Informativeness, 0 to 1: how many literature-supported alternative explanations the stated experiment rules out. 0: none."),
     "I_headroom": ("Запас информативности: какой была бы информативность, если бы эксперимент отсекал все подкреплённые альтернативы. Показывает, сколько можно выиграть, улучшив дизайн.",
                    "Room for informativeness: what it would be if the experiment ruled out every supported alternative; what a better design could add."),
+    "adequacy": ("Адекватность эксперимента заявленному тезису (Method v5, 5 уровней): критический дефект / не готово < непрямой (животные/клетки) < непрямой (прокси / ex vivo) < прямой (частичный) < прямой (строгий).",
+                 "Experimental adequacy to the stated claim (Method v5, 5 ordinal levels): flawed < indirect (animal/cells) < indirect (human proxy / ex vivo) < direct (partial) < direct (rigorous)."),
     "W": ("Размах: как широко действует подтверждённая литературой часть механизма — локально, на орган или систему, на признак старения.",
           "Scope: how far the supported part of the mechanism reaches: local, an organ or system, a hallmark of ageing."),
     "feasibility": ("Реализуемость, от 0 до 1: среднее цены системы (клетки дешевле людей), длительности, плановой выборки и готовности вмешательства. Подтверждённая фаза 4 одного вещества даёт 1 за готовность. Неизвестная готовность даёт 0 в этой части среднего.",
@@ -246,7 +259,10 @@ def _link_novelty_basis(record, claim) -> dict:
 
 
 def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], meta: dict) -> dict:
-    profiles = aspid_v3.load()
+    is_v5_pool = str(meta.get("method") or "").startswith("v5")
+    is_v4_pool = str(meta.get("method") or "").startswith("v4")
+    is_v4_or_v5_pool = is_v4_pool or is_v5_pool
+    profiles = aspid_v3.load(aspid_v3.PROFILES_V5) if is_v5_pool else aspid_v3.load()
     unit = {u["id"]: u for u in units}
     hyps, values = {}, {}
     for h, r in run.items():
@@ -265,9 +281,26 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         alts = {a: ClaimVerification.model_validate(v) for a, v in (it.get("v3_alternatives") or {}).items()}
         from hyparena.evolution import improvements as imp
         from hyparena.novelty import novelty_v34 as nv
-        is_v4 = str(meta.get("method") or "").startswith("v4")
+        is_v4 = is_v4_or_v5_pool
         v4_res = None
-        if is_v4:
+        v5_res = None
+        if is_v5_pool:
+            from hyparena.scoring import rules_v4, rules_v5
+            exp_txt = it.get("scoring_experiment_text") or texts.get(h, "")
+            card, cvs, alts, _, _ = rules_v4.prepare_for_v4(
+                card_raw, cvs_raw, alts, experiment_text=exp_txt, use_precision_diagnostic_for_null=True
+            )
+            saved_v5 = it.get("evaluation_v5") or it.get("v5")
+            v5_res = rules_v5.V5Result(**saved_v5) if isinstance(saved_v5, dict) else rules_v5.evaluate(
+                card_raw,
+                cvs_raw,
+                alts,
+                implementation=it.get("implementation_readiness"),
+                as_of=r.get("meta", {}).get("as_of") or "",
+                experiment_text=exp_txt,
+            )
+            v4_res = v5_res
+        elif is_v4_pool:
             from hyparena.scoring import rules_v4
             exp_txt = it.get("scoring_experiment_text") or texts.get(h, "")
             card, cvs, alts, _, _ = rules_v4.prepare_for_v4(card_raw, cvs_raw, alts, experiment_text=exp_txt)
@@ -342,12 +375,27 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         i_val = v4_res.I if v4_res is not None else res.I
         v_val = v4_res.V if v4_res is not None else res.V
         ai_lev_span = (it.get("ai_leverage") or {}).get("bottleneck_span") if isinstance(it.get("ai_leverage"), dict) else ""
+        strongest_open = (
+            (v4_res.trial_informativeness or {}).get("strongest_open_competitor")
+            if v4_res is not None
+            else None
+        )
+        ev_flags_all = sorted(
+            set(getattr(de, "external_validity_flags", None) or [])
+            | (
+                set((it.get("implementation_readiness") or {}).get("external_validity_flags") or [])
+                if isinstance(it.get("implementation_readiness"), dict)
+                else set()
+            )
+        )
         hyps[h] = {**base, "plain": card.claim_plain, "P": res.P, "P_lo": res.P_lo, "P_hi": res.P_hi, "I": i_val, "V": v_val,
                    "scope": res.scope, "gate": gate_val, "chain": chain, "alternatives": alt_rows,
                    "checklist": v4_res.checklist if v4_res is not None else res.checklist,
                    **({"resource_tier": v4_res.resource_tier, "worst_domain_risk": v4_res.worst_domain_risk, "chain_summary": v4_res.chain_summary,
                        "operational_feasibility": v4_res.operational_feasibility, "precision_diagnostic": v4_res.precision_diagnostic,
+                       "strongest_open_competitor": strongest_open, "external_validity_flags": ev_flags_all,
                        "i_unassessed": v4_res.i_unassessed} if v4_res is not None else {}),
+                   **({"adequacy": v5_res.adequacy, "adequacy_reasons": v5_res.adequacy_reasons} if v5_res is not None else {}),
                    "weakest": weakest["id"] if weakest else None, "strongest": strongest["id"] if strongest else None,
                    "P_if_weakest_moderate": raise_to, "raise_link": raise_link, "support_share": res.support_share, "coverage": res.coverage,
                    "coverage_counts": res.coverage_counts,
@@ -372,10 +420,10 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                                                   for a in card.proposed_alternatives]}}
         values[h] = {"P": res.P, "chain_state": res.chain_state, "I": i_val, "I_headroom": res.headroom_I if res.headroom_I is not None else it["v3"].get("headroom_I"), "W": res.scope, "support_share": res.support_share, "coverage": res.coverage, "N": N,
                      "endpoint_clinical": sc.get("endpoint_clinical"), "trend_pubmed": sc.get("trend_pubmed"), "ai_role": sc.get("ai_role"),
+                     **({"adequacy": v5_res.adequacy} if v5_res is not None else {}),
                      **{k: (it.get("extra") or {}).get(k) for k in ()}}
     # extras needed for profile contributions
     from hyparena.scoring import v3_extra
-    is_v4_pool = str(meta.get("method") or "").startswith("v4")
     for h in values:
         it = run[h]["items"][0]
         card = HypothesisCard.model_validate(it["card"])
@@ -383,9 +431,11 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         impl = it.get("implementation_readiness")
         as_of_h = run[h]["meta"].get("as_of") or ""
         exp_txt_h = it.get("scoring_experiment_text") or texts.get(h, "")
-        if is_v4_pool:
+        if is_v4_or_v5_pool:
             from hyparena.scoring import rules_v4
-            card, cvs, _, _, _ = rules_v4.prepare_for_v4(card, cvs, {}, experiment_text=exp_txt_h)
+            card, cvs, _, _, _ = rules_v4.prepare_for_v4(
+                card, cvs, {}, experiment_text=exp_txt_h, use_precision_diagnostic_for_null=is_v5_pool
+            )
         ext = v3_extra.extras(card, cvs, it["v3"], as_of_h, implementation=impl, claim_aligned=is_v4_pool, experiment_text=exp_txt_h)
         values[h].update({k: ext.get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share")})
         ep = v3_extra.endpoint_for_experiment(values[h].get("endpoint_clinical"), card.decisive_experiment.system, card=card, implementation=impl)
@@ -410,12 +460,13 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
             contrib[name] = {"up": [p for p in parts if p[1] > 0.01][:2], "down": [p for p in parts[::-1] if p[1] < -0.01][:2]}
         hyps[h]["contrib"] = contrib
     scored = [h for h in hyps if hyps[h].get("P") is not None and hyps[h].get("gate") == "pass"]
-    ax = {h: ({"P": hyps[h]["P"], "scope": hyps[h]["scope"], "I": hyps[h]["I"], "headroom_I": values[h]["I_headroom"], "gate": "pass"},
+    ax = {h: ({"P": hyps[h]["P"], "scope": hyps[h]["scope"], "I": hyps[h]["I"], "headroom_I": values[h]["I_headroom"],
+               **({"adequacy": hyps[h]["adequacy"]} if "adequacy" in hyps[h] else {}), "gate": "pass"},
               {k: values[h].get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share",
-                                              "endpoint_clinical", "trend_pubmed", "ai_role", "support_share", "chain_state", "N")}) for h in scored}
+                                              "endpoint_clinical", "trend_pubmed", "ai_role", "support_share", "chain_state", "N", "adequacy")}) for h in scored}
     ranks = {}
     for p in profiles:
-        agg = aspid_v3.rank(ax, p, K=10000)
+        agg = aspid_v3.rank_v5(ax, p, K=10000) if is_v5_pool else aspid_v3.rank(ax, p, K=10000)
         for h in scored:
             hyps[h]["aspid"][p] = round(agg.expected[h], 4)
             hyps[h].setdefault("p_top5", {})[p] = round(agg.p_topk[h], 3)

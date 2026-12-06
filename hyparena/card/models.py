@@ -217,6 +217,10 @@ class DecisiveExperiment(BaseModel):
     endpoint_best_class: Optional[BestEndpointClass] = None
     external_validity_flags: list[str] = Field(default_factory=list)
     safety_flags: list[str] = Field(default_factory=list)
+    # Method v5 structured protocol controls (normalize_card/v20; optional for legacy v19 cards)
+    blinding: Optional[Literal["double_blind", "assessor_blind", "open_label", "unknown"]] = None
+    randomization: Optional[Literal["randomized", "non_randomized", "unknown"]] = None
+    specificity_control: Optional[Literal["present", "absent", "unknown"]] = None
 
     @field_validator("n_per_contrast", mode="before")
     @classmethod

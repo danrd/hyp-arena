@@ -74,6 +74,128 @@ def test_production_threats_v5_and_mcid_guard():
     assert pr_n24["null_inference_supported"] is False
 
 
+def test_v5_on_negative_uses_precision_diagnostic_and_blocks_pseudoreplication():
+    """Method v5 must strip unconditional `on_negative` credit when `pseudoreplication_risk` is True
+    or `null_inference_supported` is False, even if `precision_status` was loosely marked `stated_for_contrast`."""
+    from hyparena.card.models import ClaimVerification, HypothesisCard
+    from hyparena.scoring import rules_v4
+
+    cb._disable_network_lookups()
+    c_pseudo = cb.build_synthetic_case(
+        "NEG_PSEUDO",
+        claim_human_organismal=False,
+        system="mouse",
+        n_per_contrast="100 cells from 1 mouse per arm",
+        experimental_unit="cell",
+        precision_basis="powered at 80% for 0.5 SD",
+        precision_status="stated_for_contrast",
+        n_alts_total=1,
+        n_alts_elim=1,
+    )
+    c_pseudo["card"]["proposed_alternatives"][0]["on_positive"] = "unchanged"
+    c_pseudo["card"]["proposed_alternatives"][0]["on_negative"] = "eliminated"
+    c_pseudo["card"]["proposed_alternatives"][0]["alt_kind"] = "negative_barrier"
+
+    card = HypothesisCard.model_validate(c_pseudo["card"])
+    cvs = [ClaimVerification.model_validate(v) for v in c_pseudo["verifications"]]
+    alts = {k: ClaimVerification.model_validate(v) for k, v in c_pseudo["alternatives"].items()}
+
+    # v4.4 legacy only checked precision_status == "stated_for_contrast" -> kept eliminated
+    c4_legacy, _, _, _, _ = rules_v4.prepare_for_v4(
+        card, cvs, alts, experiment_text=c_pseudo["experiment_text"], use_precision_diagnostic_for_null=False
+    )
+    assert c4_legacy.proposed_alternatives[0].on_negative == "eliminated"
+
+    # v5 checks precision_diagnostic (pseudoreplication_risk=True) -> strips unconditional on_negative
+    c5, _, _, _, _ = rules_v4.prepare_for_v4(
+        card, cvs, alts, experiment_text=c_pseudo["experiment_text"], use_precision_diagnostic_for_null=True
+    )
+    assert c5.proposed_alternatives[0].on_negative == "unchanged"
+    assert c5.proposed_alternatives[0].conditional_on_negative == "eliminated"
+
+
+def test_threats_v5_prefers_structured_v20_fields():
+    """Structured v20 fields (`blinding`, `randomization`, `specificity_control`) take precedence over regex."""
+    from hyparena.alternatives import threats
+    from hyparena.card.models import HypothesisCard
+
+    # Terse human RCT with NO blinding text, but explicit structured `blinding="double_blind"`
+    c = cb.build_synthetic_case("V20_H", blinding_phrase="parallel group trial")
+    c["card"]["decisive_experiment"]["blinding"] = "double_blind"
+    c["card"]["decisive_experiment"]["randomization"] = "randomized"
+    ck = threats.checklist_v5(HypothesisCard.model_validate(c["card"]), experiment_text=c["experiment_text"], arm_count=2)
+    assert ck["domains"]["blinding"] == "addressed"
+    assert ck["worst_domain_risk"] == "low"
+
+    # Explicit `specificity_control="absent"` in cells -> violated -> high
+    c_cells = cb.build_synthetic_case("V20_C", claim_human_organismal=False, system="cells", blinding_phrase="independent donors")
+    c_cells["card"]["decisive_experiment"]["specificity_control"] = "absent"
+    ck_c = threats.checklist_v5(HypothesisCard.model_validate(c_cells["card"]), experiment_text=c_cells["experiment_text"], arm_count=2)
+    assert ck_c["domains"]["specificity"] == "violated"
+    assert ck_c["worst_domain_risk"] == "high"
+
+
+def test_report_v2_renders_v5_adequacy_and_diagnostics():
+    """End-to-end check that `report_html.build` + `report_v2.render` supports `method='v5'` with zero errors."""
+    from hyparena.reports import report_html as rh, report_v2
+
+    cb._disable_network_lookups()
+    c1 = cb.build_synthetic_case("H01", system="human", duration_class="months")
+    c2 = cb.build_synthetic_case("H02", system="mouse", duration_class="weeks", tested_scope="prerequisite")
+
+    run, scores, units, texts = {}, {}, [], {}
+    for raw in (c1, c2):
+        hid = raw["id"]
+        run[hid] = {
+            "meta": {"as_of": "2026-10-01", "method": "v5"},
+            "items": [{
+                "id": hid,
+                "outcome": "ranked",
+                "card": raw["card"],
+                "verification": {"claims": raw["verifications"]},
+                "v3": {"P": 0.8, "I": 0.5, "headroom_I": 0.7, "scope": "organ", "gate": "pass", "weights": {}, "links": {}},
+                "v3_alternatives": raw["alternatives"],
+                "implementation_readiness": raw["implementation_readiness"],
+                "scoring_experiment_text": raw["experiment_text"],
+            }],
+        }
+        scores[hid] = {"P": 0.8, "endpoint_clinical": "function", "trend_pubmed": 0.5, "ai_role": "none"}
+        units.append({"id": hid, "type": "drug/supplement"})
+        texts[hid] = f"Title: {hid}\n{raw['experiment_text']}"
+
+    rep = rh.build(
+        run, scores, units, texts,
+        meta={"method": "v5", "pool": "test-v5", "title_ru": "Тест v5", "about_ru": "Проверка v5", "date": "2026-12-06", "sha": "test"},
+    )
+    assert rep["hyps"]["H01"]["adequacy"] == "direct_rigorous"
+    assert rep["hyps"]["H02"]["adequacy"] == "indirect_animal"
+    assert rep["hyps"]["H01"]["worst_domain_risk"] == "low"
+
+    d = report_v2.data(rep)
+    by_id = {r["id"]: r for r in d["results"]}
+    assert by_id["H01"]["adequacy"] == "direct_rigorous"
+    assert "adequacy_reasons" in by_id["H01"]
+    html_out = report_v2.render(rep)
+    assert "Адекватность эксперимента" in html_out
+    assert "Диагностика эксперимента" in html_out
+
+
+def test_pipeline_accepts_method_v5_fake_end_to_end():
+    """Verify `pipeline.run` with `configs/v5-flash.yaml` (`method: v5`, `normalize_version: v20`)
+    runs cleanly in fake mode and records `METHOD_V5_VERSION`."""
+    from hyparena import METHOD_V5_VERSION
+    from hyparena import pipeline
+
+    res = pipeline.run(
+        ["Metformin activates AMPK and improves gait speed in older adults in a 24-week double-blind placebo-controlled RCT."],
+        config="configs/v5-flash.yaml",
+        fake=True,
+    )
+    assert res["meta"]["method"] == "v5"
+    assert res["meta"]["method_version"] == METHOD_V5_VERSION == "v5.0"
+    assert len(res["items"]) == 1
+
+
 def test_echelon1_negative_control_catches_known_risks():
     """Ensure the bench actually detects the reviewer monotonicity bug and threats constant-'high' bug."""
     cb._disable_network_lookups()
