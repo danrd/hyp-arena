@@ -421,3 +421,153 @@ def variant_groups(rels: list[Relation]) -> list[list[str]]:
         seen |= group
         groups.append(sorted(group))
     return groups
+
+
+# ---------------------------------------------------------------------------
+# Three-measure hybrid hypothesis similarity (backlog 2026-11-09, adopted 2026-12-06):
+#   1. Typed card proximity (same idea / duplicate / variant / competitor / analog / neighbour)
+#   2. Semantic similarity (embedding cosine via SapBERT if available, else offline TF-IDF cosine)
+#   3. Lexical Jaccard over content tokens (surface text rewrite detector)
+# ---------------------------------------------------------------------------
+_HYBRID_STOP = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "than",
+    "aged", "older", "adults", "mice", "mouse", "human", "humans", "patients", "cells",
+    "study", "trial", "randomized", "placebo", "control", "group", "groups", "weeks",
+    "months", "years", "improves", "reduces", "increases", "decreases", "via", "through",
+})
+
+
+def _card_text_for_similarity(card: HypothesisCard) -> str:
+    ivs = " ".join(i.label for i in (card.pico.intervention or []) if i.label)
+    claims_txt = " ".join(
+        f"{c.subject.label} {c.object.label}" for c in (card.claims or []) if c.part != "premise"
+    )
+    return f"{card.claim_plain or ''} {ivs} {card.pico.outcome.metric or ''} {claims_txt}".strip()
+
+
+def _content_tokens(text: str) -> list[str]:
+    return [w for w in re.findall(r"[a-z0-9]{3,}", (text or "").lower()) if w not in _HYBRID_STOP]
+
+
+def lexical_jaccard(text_a: str, text_b: str) -> float:
+    ta, tb = set(_content_tokens(text_a)), set(_content_tokens(text_b))
+    return round(len(ta & tb) / max(1, len(ta | tb)), 4)
+
+
+def _tfidf_vectors(texts: list[str]) -> list[dict[str, float]]:
+    import math
+    tok_lists = [_content_tokens(t) for t in texts]
+    n_docs = len(tok_lists)
+    df: dict[str, int] = defaultdict(int)
+    for tl in tok_lists:
+        for w in set(tl):
+            df[w] += 1
+    vecs: list[dict[str, float]] = []
+    for tl in tok_lists:
+        tf: dict[str, int] = defaultdict(int)
+        for w in tl:
+            tf[w] += 1
+        v = {w: cnt * math.log((n_docs + 1) / (df[w] + 1)) for w, cnt in tf.items()}
+        norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
+        vecs.append({w: x / norm for w, x in v.items()})
+    return vecs
+
+
+def hybrid_similarity(
+    cards: list[HypothesisCard],
+    *,
+    typed_rels: Optional[list[Relation]] = None,
+    tfidf_threshold: float = 0.25,
+    jaccard_threshold: float = 0.20,
+    embedder: Optional[Callable[[list[str]], list[list[float]]]] = None,
+) -> list[dict]:
+    """Compute 3-measure similarity (typed card relation, semantic cosine, lexical Jaccard) across `cards`.
+    Returns all pairs that have a typed card relation OR exceed `tfidf_threshold` / `jaccard_threshold`,
+    sorted by descending semantic cosine.
+    """
+    import math
+    if typed_rels is None:
+        typed_rels = relations(cards, lambda _c: (), embedder=None)
+    rel_map: dict[tuple[str, str], list[str]] = {}
+    for r in typed_rels:
+        rel_map[(r.a, r.b)] = list(r.types)
+        rel_map[(r.b, r.a)] = list(r.types)
+
+    texts = [_card_text_for_similarity(c) for c in cards]
+    if embedder is not None and texts:
+        raw_vecs = embedder(texts)
+        sem_method = "embedding"
+
+        def _cos(i: int, j: int) -> float:
+            va, vb = raw_vecs[i], raw_vecs[j]
+            dot = sum(x * y for x, y in zip(va, vb))
+            na = math.sqrt(sum(x * x for x in va)) or 1.0
+            nb = math.sqrt(sum(y * y for y in vb)) or 1.0
+            return dot / (na * nb)
+    else:
+        vecs = _tfidf_vectors(texts)
+        sem_method = "tfidf_offline"
+
+        def _cos(i: int, j: int) -> float:
+            va, vb = vecs[i], vecs[j]
+            return sum(va[w] * vb[w] for w in va.keys() & vb.keys())
+
+    out: list[dict] = []
+    for i in range(len(cards)):
+        for j in range(i + 1, len(cards)):
+            a_id, b_id = cards[i].id, cards[j].id
+            c_types = rel_map.get((a_id, b_id), [])
+            sem_cos = round(_cos(i, j), 4)
+            jac = lexical_jaccard(texts[i], texts[j])
+            is_close = bool(c_types) or sem_cos >= tfidf_threshold or jac >= jaccard_threshold
+            if is_close:
+                out.append({
+                    "a": a_id,
+                    "b": b_id,
+                    "card_types": c_types,
+                    "semantic_cosine": sem_cos,
+                    "lexical_jaccard": jac,
+                    "semantic_method": sem_method,
+                    "is_close": True,
+                })
+    out.sort(key=lambda d: (-len(d["card_types"]), -d["semantic_cosine"], -d["lexical_jaccard"]))
+    return out
+
+
+def is_new_after_3d(
+    parent: HypothesisCard,
+    child: HypothesisCard,
+    *,
+    typed_rels: Optional[list[Relation]] = None,
+    cos_threshold: float = 0.65,
+    jaccard_threshold: float = 0.55,
+    embedder: Optional[Callable[[list[str]], list[list[float]]]] = None,
+) -> dict:
+    """3-measure `new_after` test for evolution: a child is genuinely new after its parent iff
+    it is neither a typed `duplicate`/`variant`, nor semantically near-identical (`semantic_cosine >= cos_threshold`),
+    nor a surface text rewrite (`lexical_jaccard >= jaccard_threshold`).
+    """
+    rows = hybrid_similarity(
+        [parent, child],
+        typed_rels=typed_rels,
+        tfidf_threshold=0.0,
+        jaccard_threshold=0.0,
+        embedder=embedder,
+    )
+    pair = rows[0] if rows else {"card_types": [], "semantic_cosine": 0.0, "lexical_jaccard": 0.0, "semantic_method": "tfidf_offline"}
+    c_types = set(pair["card_types"])
+    reasons: list[str] = []
+    if c_types & {"duplicate", "duplicate_approx", "variant"}:
+        reasons.append(f"card_relation:{','.join(sorted(c_types & {'duplicate', 'duplicate_approx', 'variant'}))}")
+    if pair["semantic_cosine"] >= cos_threshold:
+        reasons.append(f"semantic_cosine:{pair['semantic_cosine']:.3f}>={cos_threshold}")
+    if pair["lexical_jaccard"] >= jaccard_threshold:
+        reasons.append(f"lexical_jaccard:{pair['lexical_jaccard']:.3f}>={jaccard_threshold}")
+    return {
+        "new_after": not reasons,
+        "reasons": reasons,
+        "card_types": sorted(c_types),
+        "semantic_cosine": pair["semantic_cosine"],
+        "lexical_jaccard": pair["lexical_jaccard"],
+        "semantic_method": pair["semantic_method"],
+    }

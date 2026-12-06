@@ -159,3 +159,152 @@ def test_pmc_recovers_from_a_temporary_provider_failure_and_replays_it(tmp_path)
     assert [s["status"] for s in recovered.provenance] == ["ok", "http_503", "ok"]
     offline = ExternalSources(SourceCache(tmp_path, None), None)
     assert offline.article_context("42", "We measured mobility.", registry=False) == recovered
+
+
+def test_package1_review_deduplication_and_3d_proximity():
+    """Verify `rules_v5.deduplicate_reviews_with_primary` and `proximity.hybrid_similarity` / `is_new_after_3d`."""
+    from hyparena.card.models import ClaimVerification
+    from hyparena.novelty import proximity
+    from hyparena.scoring import rules_v5
+
+    # 1. Review deduplication drops reviews only when primary studies exist on the same link
+    cv_mixed = ClaimVerification.model_validate({
+        "id": "c1",
+        "evidence": [
+            {"record_id": "PMID:1", "source": "pubmed", "design": "rct", "quote": "q1"},
+            {"record_id": "PMID:2", "source": "pubmed", "design": "meta_analysis", "quote": "q2"},
+            {"record_id": "PMID:3", "source": "pubmed", "design": "review", "quote": "q3"},
+        ],
+        "counterevidence": [],
+    })
+    cv_rev_only = ClaimVerification.model_validate({
+        "id": "c2",
+        "evidence": [{"record_id": "PMID:4", "source": "pubmed", "design": "meta_analysis", "quote": "q4"}],
+        "counterevidence": [],
+    })
+    deduped, dropped = rules_v5.deduplicate_reviews_with_primary([cv_mixed, cv_rev_only])
+    assert dropped == 2
+    assert [r.record_id for r in deduped[0].evidence] == ["PMID:1"]
+    assert [r.record_id for r in deduped[1].evidence] == ["PMID:4"]
+
+    # 2. 3D hybrid proximity catches near-duplicate wording even when exact card entities don't match
+    a = HypothesisCard(
+        id="A", hypothesis_type="interventional",
+        claim_plain="Endothelial Kir2.1 channel restoration improves cerebral neurovascular coupling and memory.",
+        pico={"intervention": [{"type": "gene", "label": "Kir2.1 endothelial overexpression"}], "outcome": {"metric": "neurovascular coupling"}},
+    )
+    b = HypothesisCard(
+        id="B", hypothesis_type="interventional",
+        claim_plain="Restoring endothelial Kir2.1 channels enhances cerebral neurovascular coupling and memory.",
+        pico={"intervention": [{"type": "compound", "label": "Kir2.1 endothelial activator"}], "outcome": {"metric": "neurovascular coupling"}},
+    )
+    c = HypothesisCard(
+        id="C", hypothesis_type="interventional",
+        claim_plain="Dietary taurine supplementation improves cardiac systolic ejection fraction.",
+        pico={"intervention": [{"type": "compound", "label": "taurine"}], "outcome": {"metric": "ejection fraction"}},
+    )
+    pairs = proximity.hybrid_similarity([a, b, c], tfidf_threshold=0.25, jaccard_threshold=0.20)
+    assert any({p["a"], p["b"]} == {"A", "B"} and p["semantic_cosine"] >= 0.40 for p in pairs)
+    verdict_ab = proximity.is_new_after_3d(a, b, cos_threshold=0.50, jaccard_threshold=0.45)
+    assert verdict_ab["new_after"] is False
+    verdict_ac = proximity.is_new_after_3d(a, c)
+    assert verdict_ac["new_after"] is True
+
+
+def test_package2_ctgov_chembl_openfda_and_pubtator_respect_cutoff(tmp_path):
+    """Offline mock tests for Package 2 connectors: CT.gov posted results + ROB-ME, ChEMBL potency,
+    OpenFDA boxed warnings/routes, and PubTator3 / Open Genes leads."""
+    def respond(request):
+        host = request.url.host
+        path = request.url.path
+        if "clinicaltrials.gov" in host:
+            return httpx.Response(200, json={"studies": [
+                {
+                    "hasResults": True,
+                    "protocolSection": {
+                        "identificationModule": {"nctId": "NCT00001111"},
+                        "statusModule": {
+                            "overallStatus": "COMPLETED",
+                            "studyFirstPostDateStruct": {"date": "2019-06-01"},
+                            "primaryCompletionDateStruct": {"date": "2020-05-01"},
+                            "resultsFirstPostDateStruct": {"date": "2021-02-01"},
+                            "lastUpdatePostDateStruct": {"date": "2021-02-01"},
+                        },
+                        "referencesModule": {"references": []},
+                    },
+                    "resultsSection": {"outcomeMeasuresModule": {"outcomeMeasures": [
+                        {"type": "PRIMARY", "title": "Gait speed", "unitOfMeasure": "m/s"},
+                    ]}},
+                },
+                {
+                    "hasResults": False,
+                    "protocolSection": {
+                        "identificationModule": {"nctId": "NCT00002222"},
+                        "statusModule": {
+                            "overallStatus": "COMPLETED",
+                            "primaryCompletionDateStruct": {"date": "2019-08-01"},
+                        },
+                        "referencesModule": {"references": []},
+                    },
+                },
+                {
+                    "hasResults": True,
+                    "protocolSection": {
+                        "identificationModule": {"nctId": "NCT00003333"},
+                        "statusModule": {
+                            "overallStatus": "COMPLETED",
+                            "primaryCompletionDateStruct": {"date": "2024-01-01"},
+                            "resultsFirstPostDateStruct": {"date": "2024-06-01"},
+                        },
+                    },
+                },
+            ]})
+        if "api.fda.gov" in host:
+            return httpx.Response(200, json={"results": [{
+                "effective_time": "20200601",
+                "boxed_warning": ["WARNING: LACTIC ACIDOSIS"],
+                "contraindications": ["Severe renal impairment"],
+                "openfda": {"route": ["ORAL"]},
+            }]})
+        if "ebi.ac.uk" in host and ("molecule.json" in path or "molecule/search" in path):
+            return httpx.Response(200, json={"molecules": [{"molecule_chembl_id": "CHEMBL413", "pref_name": "SIROLIMUS"}]})
+        if "ebi.ac.uk" in host and "target/search" in path:
+            return httpx.Response(200, json={"targets": [{"target_chembl_id": "CHEMBL2842", "target_type": "SINGLE PROTEIN"}]})
+        if "ebi.ac.uk" in host and "activity.json" in path:
+            return httpx.Response(200, json={"activities": [
+                {"standard_type": "IC50", "standard_relation": "=", "standard_value": "0.1", "standard_units": "nM",
+                 "pchembl_value": "10.0", "assay_type": "B", "target_organism": "Homo sapiens", "document_year": 2018, "document_chembl_id": "CHEMBL1"},
+                {"standard_type": "IC50", "standard_relation": "=", "standard_value": "0.2", "standard_units": "nM",
+                 "pchembl_value": "9.7", "assay_type": "B", "target_organism": "Homo sapiens", "document_year": 2025, "document_chembl_id": "CHEMBL2"},
+            ]})
+        if "pubtator3" in path:
+            return httpx.Response(200, json={"results": [{"pmid": 123456}, {"pmid": 789012}]})
+        if "open-genes.com" in host:
+            return httpx.Response(200, json={"researches": {"lifespan": [{"pmid": "19587680"}]}})
+        return httpx.Response(404)
+
+    card = HypothesisCard(
+        id="T_EXT", hypothesis_type="interventional", claim_plain="Sirolimus inhibits MTOR in older adults",
+        pico={"population": {"species": "human", "condition": "frailty"}, "intervention": [{"type": "compound", "label": "sirolimus"}], "outcome": {"metric": "gait speed"}},
+        claims=[Claim(id="c1", subject="sirolimus", relation="inhibits", object="MTOR", mechanism_facets={"target": "MTOR"})],
+    )
+    trace: list[dict] = []
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        src = ExternalSources(SourceCache(tmp_path, client), as_of="2022-01-01")
+        ct = src.ctgov_posted_results(card, trace)
+        assert ct["total_prior_completed"] == 2
+        assert [t["nct_id"] for t in ct["posted_trials"]] == ["NCT00001111"]
+        assert ct["silent_prior_count"] == 1
+
+        fda = src.openfda_safety("metformin", trace)
+        assert fda["status"] == "ok"
+        assert fda["boxed_warning_present"] is True
+        assert fda["approved_routes"] == ["oral"]
+
+        ch = src.chembl_target_activity("sirolimus", "MTOR", trace)
+        assert ch["status"] == "ok"
+        assert len(ch["activities"]) == 1  # 2025 activity strictly filtered by cutoff 2022-01-01!
+        assert ch["activities"][0]["document_year"] == 2018
+
+        assert src.pubtator_leads(card.claims[0], card, trace) == ["123456", "789012"]
+        assert src.opengenes_leads(card.claims[0], card, trace) == ["19587680"]

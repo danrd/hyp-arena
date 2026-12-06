@@ -61,9 +61,40 @@ class V5Result:
     precision_diagnostic: dict = field(default_factory=dict)
     operational_feasibility: dict = field(default_factory=dict)
     i_unassessed: bool = False
+    reviews_deduplicated: int = 0
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+_PRIMARY_DESIGNS = frozenset({"rct", "non_randomised", "observational", "animal", "cells"})
+_SECONDARY_REVIEW_DESIGNS = frozenset({"review", "meta_analysis"})
+
+
+def deduplicate_reviews_with_primary(
+    ver_claims: list[ClaimVerification],
+) -> tuple[list[ClaimVerification], int]:
+    """Remove secondary `review` / `meta_analysis` records on any link that already has primary study
+    records (`rct`, `non_randomised`, `observational`, `animal`, `cells`), preventing double-counting
+    of trials and the reviews summarising them. Links with ONLY reviews stay untouched.
+    """
+    out: list[ClaimVerification] = []
+    dropped = 0
+    for cv in ver_claims:
+        cv_copy = copy.deepcopy(cv)
+        all_recs = list(cv_copy.evidence) + list(cv_copy.counterevidence)
+        has_primary = any(str(getattr(r, "design", "") or "") in _PRIMARY_DESIGNS for r in all_recs)
+        if has_primary:
+            ev_before, ce_before = len(cv_copy.evidence), len(cv_copy.counterevidence)
+            cv_copy.evidence = [
+                r for r in cv_copy.evidence if str(getattr(r, "design", "") or "") not in _SECONDARY_REVIEW_DESIGNS
+            ]
+            cv_copy.counterevidence = [
+                r for r in cv_copy.counterevidence if str(getattr(r, "design", "") or "") not in _SECONDARY_REVIEW_DESIGNS
+            ]
+            dropped += (ev_before - len(cv_copy.evidence)) + (ce_before - len(cv_copy.counterevidence))
+        out.append(cv_copy)
+    return out, dropped
 
 
 def assess_adequacy_v5(
@@ -168,7 +199,8 @@ def evaluate(
         experiment_text=experiment_text,
         use_precision_diagnostic_for_null=True,
     )
-    base = r32.evaluate(c4, cvs4, alt_ver4, v36=True)
+    cvs4_dedup, reviews_dedup = deduplicate_reviews_with_primary(cvs4)
+    base = r32.evaluate(c4, cvs4_dedup, alt_ver4, v36=True)
     gate = base.gate
     gate_reason = "" if gate == "pass" else "refuted_chain"
     if bg_refuted and gate == "pass":
@@ -194,7 +226,7 @@ def evaluate(
                 cl.required_for_balance = True
             if cross_species_human and (cl.role == "outcome" or cl.link == "outcome"):
                 cl.required_for_balance = True
-    chain_sum = r32.diagnostic_chain_summary(orig_card_copy, cvs4, res=base)
+    chain_sum = r32.diagnostic_chain_summary(orig_card_copy, cvs4_dedup, res=base)
     if bg_refuted:
         chain_sum["background_gate"]["gate_ok"] = False
 
@@ -253,4 +285,5 @@ def evaluate(
         precision_diagnostic=prec,
         operational_feasibility=op_feas,
         i_unassessed=i_unassessed,
+        reviews_deduplicated=reviews_dedup,
     )

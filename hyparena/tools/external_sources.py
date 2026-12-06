@@ -7,13 +7,18 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
 
-from hyparena.tools import pmc, trials
+from hyparena.tools import drugage, pmc, trials
 from hyparena.tools.source_cache import SourceCache
 
 NCBI_PMC = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
 EUROPE_PMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 UNIPROT = "https://rest.uniprot.org/uniprotkb"
 TARGETS = "https://api.platform.opentargets.org/api/v4/graphql"
+PUBTATOR3 = "https://www.ncbi.nlm.nih.gov/research/pubtator3-api/search/"
+OPEN_GENES = "https://open-genes.com/api/gene"
+CHEMBL_API = "https://www.ebi.ac.uk/chembl/api/data"
+OPENFDA_LABEL = "https://api.fda.gov/drug/label.json"
+MPD_ITP_API = "https://phenome.jax.org/api/itp/interventions"
 NCT = re.compile(r"\bNCT[0-9]{8}\b", re.I)
 REGISTERED = re.compile(r"regist(?:ered|ration)|clinicaltrials\.gov|trial identifi", re.I)
 NAME = re.compile(r"[A-Za-z][A-Za-z0-9-]{1,17}")
@@ -70,7 +75,7 @@ class ExternalSources:
         taxon = TAXA.get(species.casefold())
         target = (getattr(claim, "mechanism_facets", {}).get("target") or "").strip()
         entities = (claim.subject, claim.object)
-        if not target and getattr(claim, "link", None) in ("engagement", "pathway", "step", "effect"):
+        if not target:
             target = next((m.group() for e in reversed(entities) if (m := SYMBOL.search(e.label))), "")
         if not taxon or not NAME.fullmatch(target):
             return leads
@@ -124,6 +129,17 @@ class ExternalSources:
         hits = (values.get("data") or {}).get("search", {}).get("hits", [])
         diseases = {row["id"] for row in hits if row.get("entity") == "disease" and row.get("id")
                     and row.get("name", "").casefold() == name.casefold()}
+        if not diseases:
+            # Relaxed unambiguous match: all alphanumeric query tokens appear in exactly one disease hit
+            q_toks = set(re.findall(r"[a-z0-9]{3,}", name.casefold()))
+            if q_toks:
+                fuzzy = {
+                    row["id"] for row in hits
+                    if row.get("entity") == "disease" and row.get("id")
+                    and q_toks <= set(re.findall(r"[a-z0-9]{3,}", (row.get("name") or "").casefold()))
+                }
+                if len(fuzzy) == 1:
+                    diseases = fuzzy
         if len(diseases) != 1 or values.get("errors"):
             return []
         disease = diseases.pop()
@@ -204,6 +220,344 @@ class ExternalSources:
             return
         context.trial_ids.append(nct)
         context.trial_results.append(_trial_context(result))
+
+    # ------------------------------------------------------------------
+    # Package 1: Curated aging & normalized biomedical PMID leads
+    # (DrugAge, Open Genes, PubTator3) — all strictly cached & provenance-logged
+    # ------------------------------------------------------------------
+    def drugage_leads(self, card, trace: list[dict], *, limit: int = 8) -> dict:
+        """Query local curated DrugAge database (0 network calls) for intervention lifespan PMIDs
+        and structured observations respecting `self.cutoff`."""
+        ivs = [getattr(i, "label", "") for i in getattr(getattr(card, "pico", None), "intervention", None) or []]
+        keys = {re.sub(r"[^a-z0-9]+", "", s.lower()) for s in ivs if s and s.lower() != "unknown"}
+        if not keys:
+            return {"pmids": [], "records": []}
+        try:
+            all_rows = drugage.rows()
+        except Exception:
+            all_rows = []
+        matched: list[dict] = []
+        pmids: list[str] = []
+        cutoff_yr = self.cutoff.year if self.cutoff else None
+        for row in all_rows:
+            cname = re.sub(r"[^a-z0-9]+", "", str(row.get("compound_name") or "").lower())
+            if not cname or cname not in keys:
+                continue
+            yr_raw = str(row.get("year") or row.get("pub_year") or "").strip()
+            yr = int(yr_raw[:4]) if yr_raw[:4].isdigit() else None
+            if cutoff_yr is not None and yr is not None and yr > cutoff_yr:
+                continue
+            pmid = str(row.get("pubmed_id") or row.get("pmid") or "").strip()
+            if pmid.isdigit() and pmid not in pmids:
+                pmids.append(pmid)
+            matched.append({
+                "compound": row.get("compound_name"),
+                "species": row.get("species"),
+                "strain": row.get("strain"),
+                "gender": row.get("gender"),
+                "avg_lifespan_change": row.get("avg_lifespan_change"),
+                "significance": row.get("significance"),
+                "pmid": pmid if pmid.isdigit() else "",
+                "bibliographic_details": row.get("bibliographic_details", ""),
+            })
+        trace.append({"source": "drugage", "status": "ok" if matched else "no_match",
+                      "matched_rows": len(matched), "pmids": len(pmids[:limit])})
+        return {"pmids": pmids[:limit], "records": matched[:20]}
+
+    def opengenes_leads(self, claim, card, trace: list[dict], *, limit: int = 5) -> list[str]:
+        """Fetch curated aging-gene primary PMIDs from Open Genes API (cached via SourceCache)."""
+        target = (getattr(claim, "mechanism_facets", {}).get("target") or "").strip()
+        if not target:
+            for e in (getattr(claim, "subject", None), getattr(claim, "object", None)):
+                lbl = getattr(e, "label", "") if e is not None else ""
+                m = SYMBOL.search(lbl)
+                if m:
+                    target = m.group()
+                    break
+        if not target or not NAME.fullmatch(target):
+            return []
+        resp = self.cache.get("open_genes", f"{OPEN_GENES}/{target}", cutoff=self.cutoff, allow_newer_snapshot=True)
+        trace.append({**resp.provenance(), "gene": target})
+        if resp.status != "ok":
+            return []
+        data = resp.json()
+        pmids: list[str] = []
+        for section in ("researches", "lifespan", "studies"):
+            block = data.get(section)
+            rows = block.values() if isinstance(block, dict) else (block if isinstance(block, list) else [])
+            for item in rows:
+                if isinstance(item, list):
+                    for sub in item:
+                        p = str((sub or {}).get("pmid") or "").strip()
+                        if p.isdigit() and p not in pmids:
+                            pmids.append(p)
+                elif isinstance(item, dict):
+                    p = str(item.get("pmid") or "").strip()
+                    if p.isdigit() and p not in pmids:
+                        pmids.append(p)
+        return pmids[:limit]
+
+    def pubtator_leads(self, claim, card, trace: list[dict], *, limit: int = 5) -> list[str]:
+        """Query PubTator3 normalized biomedical entity search for co-occurring primary PMIDs."""
+        subj = getattr(getattr(claim, "subject", None), "label", "") or ""
+        obj = getattr(getattr(claim, "object", None), "label", "") or ""
+        q = f"{subj} {obj}".strip()
+        if len(q) < 4:
+            return []
+        resp = self.cache.get("pubtator3", PUBTATOR3, params={"text": q, "page": 1},
+                              cutoff=self.cutoff, allow_newer_snapshot=True)
+        trace.append({**resp.provenance(), "query": q})
+        if resp.status != "ok":
+            return []
+        pmids: list[str] = []
+        for row in (resp.json().get("results") or []):
+            p = str(row.get("pmid") or "").strip()
+            if p.isdigit() and p not in pmids:
+                pmids.append(p)
+            if len(pmids) >= limit:
+                break
+        return pmids
+
+    # ------------------------------------------------------------------
+    # Package 2: First-tier structured external evidence connectors
+    # (Direct CT.gov posted results + ROB-ME, ChEMBL target potency, OpenFDA safety, MPD/ITP)
+    # ------------------------------------------------------------------
+    def ctgov_posted_results(self, card, trace: list[dict], *, limit: int = 10) -> dict:
+        """Direct ClinicalTrials.gov v2 search for completed/terminated trials by intervention
+        (+ optional condition) BEFORE `self.cutoff`, capturing both:
+          1. Unpublished trials with directly posted results (`hasResults == True`, `resultsFirstPostDate <= cutoff`)
+          2. Silent prior completed trials (`ROB-ME`: completed before `cutoff` with no posted results & no result pub)
+        """
+        ivs = [getattr(i, "label", "") for i in getattr(getattr(card, "pico", None), "intervention", None) or []]
+        iv = next((s.strip() for s in ivs if s and s.strip().lower() != "unknown"), "")
+        if not iv:
+            return {"posted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
+        cond = (getattr(getattr(getattr(card, "pico", None), "population", None), "condition", "") or "").strip()
+        params: dict[str, str | int] = {
+            "query.intr": iv,
+            "filter.overallStatus": "COMPLETED,TERMINATED",
+            "pageSize": min(25, max(limit, 10)),
+            "format": "json",
+        }
+        if cond and cond.lower() != "unknown":
+            params["query.cond"] = cond
+        resp = self.cache.get("clinicaltrials_search", trials.API, params=params,
+                              cutoff=self.cutoff, allow_newer_snapshot=True)
+        cutoff = self.cutoff or self.cache.today
+        diag = {**resp.provenance(), "intervention": iv, "condition": cond}
+        trace.append(diag)
+        if resp.status != "ok":
+            return {"posted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
+
+        posted: list[dict] = []
+        silent_n = 0
+        prior_n = 0
+        card_id = str(getattr(card, "id", "") or "").upper()
+        for study in (resp.json().get("studies") or []):
+            proto = study.get("protocolSection") or {}
+            nct = (proto.get("identificationModule") or {}).get("nctId", "")
+            if not nct or nct.upper() == card_id:
+                continue
+            st_mod = proto.get("statusModule") or {}
+            comp = ((st_mod.get("primaryCompletionDateStruct") or {}).get("date")
+                    or (st_mod.get("completionDateStruct") or {}).get("date") or "")
+            if not comp or comp[:10] > cutoff.isoformat():
+                continue
+            prior_n += 1
+            res_post = (st_mod.get("resultsFirstPostDateStruct") or {}).get("date") or ""
+            refs = (proto.get("referencesModule") or {}).get("references") or []
+            has_res_pub = any(rf.get("type") in ("RESULT", "DERIVED") for rf in refs)
+            if study.get("hasResults") and res_post and res_post[:10] <= cutoff.isoformat():
+                snap = trials.outcome_snapshot(study, cutoff)
+                if snap.get("status") == "posted_results":
+                    posted.append({
+                        "nct_id": nct,
+                        "overall_status": st_mod.get("overallStatus", ""),
+                        "primary_completion": comp[:10],
+                        "results_posted": res_post[:10],
+                        "summary": _trial_context(snap),
+                    })
+            elif not study.get("hasResults") and not has_res_pub:
+                silent_n += 1
+        diag.update(total_prior_completed=prior_n, posted_count=len(posted), silent_prior_count=silent_n)
+        return {
+            "posted_trials": posted[:limit],
+            "silent_prior_count": silent_n,
+            "total_prior_completed": prior_n,
+        }
+
+    def chembl_target_activity(
+        self, compound_label: str, target_symbol: str, trace: list[dict], *, limit: int = 10
+    ) -> dict:
+        """Query ChEMBL REST API (cached) for measured binding/functional potency (`IC50 / Ki / EC50 / Kd`)
+        of `compound_label` on `target_symbol`. Explicitly returns assay type, units, organism, and
+        `pchembl_value` — never infers clinical efficacy from potency alone."""
+        comp = (compound_label or "").strip()
+        tgt = (target_symbol or "").strip()
+        if not comp or not tgt or comp.lower() == "unknown":
+            return {"status": "not_applicable", "activities": []}
+
+        m_exact = self.cache.get(
+            "chembl", f"{CHEMBL_API}/molecule.json",
+            params={"pref_name__iexact": comp, "limit": 5}, cutoff=self.cutoff, allow_newer_snapshot=True,
+        )
+        mols = m_exact.json().get("molecules") or []
+        if not mols:
+            m_resp = self.cache.get(
+                "chembl", f"{CHEMBL_API}/molecule/search.json",
+                params={"q": comp, "limit": 10}, cutoff=self.cutoff, allow_newer_snapshot=True,
+            )
+            mols = m_resp.json().get("molecules") or []
+        t_resp = self.cache.get(
+            "chembl", f"{CHEMBL_API}/target/search.json",
+            params={"q": tgt, "limit": 10}, cutoff=self.cutoff, allow_newer_snapshot=True,
+        )
+        exact_mols = [m for m in mols if str(m.get("pref_name") or "").casefold() == comp.casefold()]
+        chosen_mol = exact_mols[0] if exact_mols else (mols[0] if mols else None)
+        mol_id = chosen_mol.get("molecule_chembl_id") if chosen_mol else None
+
+        tgts = [x for x in (t_resp.json().get("targets") or []) if x.get("target_type") == "SINGLE PROTEIN"]
+        def _tgt_rank(x: dict) -> tuple[int, int]:
+            is_human = 1 if str(x.get("organism") or "") == "Homo sapiens" else 0
+            syns = {
+                str(s.get("component_synonym") or "").casefold()
+                for c in (x.get("target_components") or [])
+                for s in (c.get("target_component_synonyms") or [])
+            }
+            exact_sym = 1 if (tgt.casefold() in syns or str(x.get("pref_name") or "").casefold() == tgt.casefold()) else 0
+            return (exact_sym, is_human)
+        tgts.sort(key=_tgt_rank, reverse=True)
+        tgt_id = tgts[0].get("target_chembl_id") if tgts else None
+        if not mol_id or not tgt_id:
+            trace.append({"source": "chembl_activity", "status": "unresolved_id",
+                          "compound": comp, "target": tgt, "mol_id": mol_id, "tgt_id": tgt_id})
+            return {"status": "unresolved_id", "mol_id": mol_id, "tgt_id": tgt_id, "activities": []}
+
+        a_resp = self.cache.get(
+            "chembl", f"{CHEMBL_API}/activity.json",
+            params={"molecule_chembl_id": mol_id, "target_chembl_id": tgt_id, "limit": limit},
+            cutoff=self.cutoff, allow_newer_snapshot=True,
+        )
+        cutoff_yr = self.cutoff.year if self.cutoff else None
+        acts: list[dict] = []
+        for row in (a_resp.json().get("activities") or []):
+            st = str(row.get("standard_type") or "")
+            if st not in ("IC50", "Ki", "EC50", "Kd", "Potency", "AC50"):
+                continue
+            yr = row.get("document_year")
+            if cutoff_yr is not None and isinstance(yr, int) and yr > cutoff_yr:
+                continue
+            acts.append({
+                "standard_type": st,
+                "standard_relation": row.get("standard_relation"),
+                "standard_value": row.get("standard_value"),
+                "standard_units": row.get("standard_units"),
+                "pchembl_value": row.get("pchembl_value"),
+                "assay_type": row.get("assay_type"),
+                "assay_organism": row.get("target_organism"),
+                "document_year": yr,
+                "document_chembl_id": row.get("document_chembl_id"),
+            })
+        trace.append({**a_resp.provenance(), "source": "chembl_activity", "mol_id": mol_id,
+                      "tgt_id": tgt_id, "n_activities": len(acts)})
+        return {"status": "ok" if acts else "no_match", "mol_id": mol_id, "tgt_id": tgt_id, "activities": acts}
+
+    def openfda_safety(self, compound_label: str, trace: list[dict]) -> dict:
+        """Query official OpenFDA Drug Label API (cached) for verified boxed warnings, contraindications,
+        and FDA-approved administration routes (for grounded living-human `safety_flags` & `readiness`)."""
+        comp = (compound_label or "").strip()
+        if not comp or comp.lower() == "unknown":
+            return {"status": "not_applicable", "boxed_warning_present": False, "approved_routes": []}
+        q = f'openfda.generic_name:"{comp}"'
+        resp = self.cache.get("openfda", OPENFDA_LABEL, params={"search": q, "limit": 3},
+                              cutoff=self.cutoff, allow_newer_snapshot=True)
+        diag = {**resp.provenance(), "compound": comp}
+        trace.append(diag)
+        if resp.status != "ok":
+            return {"status": resp.status, "boxed_warning_present": False, "approved_routes": []}
+        cutoff_str = self.cutoff.strftime("%Y%m%d") if self.cutoff else None
+        results = resp.json().get("results") or []
+        eligible = []
+        for row in results:
+            eff = str(row.get("effective_time") or "")
+            if cutoff_str and eff and eff[:8] > cutoff_str:
+                continue
+            eligible.append(row)
+        if not eligible:
+            diag["status"] = "no_pre_cutoff_label"
+            return {"status": "no_pre_cutoff_label", "boxed_warning_present": False, "approved_routes": []}
+        row = eligible[0]
+        bw = " ".join(row.get("boxed_warning") or []).strip()
+        contra = " ".join(row.get("contraindications") or []).strip()
+        routes = sorted({str(r).lower() for r in (row.get("openfda") or {}).get("route") or []})
+        diag.update(boxed_warning_present=bool(bw), approved_routes=routes)
+        return {
+            "status": "ok",
+            "effective_time": str(row.get("effective_time") or ""),
+            "boxed_warning_present": bool(bw),
+            "boxed_warning_excerpt": bw[:500],
+            "contraindications_excerpt": contra[:500],
+            "approved_routes": routes,
+        }
+
+    def mpd_itp_lookup(self, compound_label: str, trace: list[dict]) -> dict:
+        """Retrieve curated NIA Interventions Testing Program (ITP) sex-stratified mouse lifespan results
+        (positive and null) respecting `self.cutoff` — combining local curated DrugAge ITP entries with
+        cached MPD API metadata when available."""
+        comp = (compound_label or "").strip()
+        if not comp or comp.lower() == "unknown":
+            return {"status": "not_applicable", "cohorts": []}
+        key = re.sub(r"[^a-z0-9]+", "", comp.lower())
+        cutoff_yr = self.cutoff.year if self.cutoff else None
+        cohorts: list[dict] = []
+        try:
+            for row in drugage.rows():
+                cname = re.sub(r"[^a-z0-9]+", "", str(row.get("compound_name") or "").lower())
+                if cname != key:
+                    continue
+                bib = str(row.get("bibliographic_details") or "")
+                strain = str(row.get("strain") or "")
+                if "UM-HET3" not in strain and not re.search(r"\b(?:Miller|Harrison|Strong|Nadon)\b", bib):
+                    continue
+                yr_m = re.search(r"\b(19|20)\d{2}\b", bib)
+                yr = int(yr_m.group()) if yr_m else None
+                if cutoff_yr is not None and yr is not None and yr > cutoff_yr:
+                    continue
+                cohorts.append({
+                    "compound": row.get("compound_name"),
+                    "strain": strain,
+                    "sex": row.get("gender"),
+                    "avg_lifespan_change_pct": row.get("avg_lifespan_change"),
+                    "max_lifespan_change_pct": row.get("max_lifespan_change"),
+                    "significance": row.get("significance"),
+                    "year": yr,
+                    "pmid": str(row.get("pubmed_id") or "").strip(),
+                })
+        except Exception:
+            pass
+        trace.append({"source": "mpd_itp", "status": "ok" if cohorts else "no_match",
+                      "compound": comp, "n_cohorts": len(cohorts)})
+        return {"status": "ok" if cohorts else "no_match", "cohorts": cohorts}
+
+    def intervention_dossier(self, card, trace: list[dict]) -> dict:
+        """One-call structured external dossier for a card (CT.gov posted results + ROB-ME,
+        OpenFDA label safety, DrugAge, NIA ITP, and ChEMBL target potency if a target is named)."""
+        ivs = [getattr(i, "label", "") for i in getattr(getattr(card, "pico", None), "intervention", None) or []]
+        iv = next((s.strip() for s in ivs if s and s.strip().lower() != "unknown"), "")
+        target = ""
+        for cl in getattr(card, "claims", None) or []:
+            t = (getattr(cl, "mechanism_facets", {}).get("target") or "").strip()
+            if t:
+                target = t
+                break
+        return {
+            "intervention": iv,
+            "ctgov": self.ctgov_posted_results(card, trace),
+            "openfda": self.openfda_safety(iv, trace) if iv else {"status": "not_applicable"},
+            "drugage": self.drugage_leads(card, trace),
+            "mpd_itp": self.mpd_itp_lookup(iv, trace) if iv else {"status": "not_applicable"},
+            "chembl_activity": self.chembl_target_activity(iv, target, trace) if (iv and target) else {"status": "not_applicable"},
+        }
 
 
 def _trial_context(result: dict) -> str:
