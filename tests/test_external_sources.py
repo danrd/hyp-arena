@@ -205,10 +205,12 @@ def test_package1_review_deduplication_and_3d_proximity():
     )
     pairs = proximity.hybrid_similarity([a, b, c], tfidf_threshold=0.25, jaccard_threshold=0.20)
     assert any({p["a"], p["b"]} == {"A", "B"} and p["semantic_cosine"] >= 0.40 for p in pairs)
-    verdict_ab = proximity.is_new_after_3d(a, b, cos_threshold=0.50, jaccard_threshold=0.45)
+    verdict_ab = proximity.is_new_after_3d(a, b)
     assert verdict_ab["new_after"] is False
+    assert verdict_ab["semantic_cosine"] > 0.30  # smooth IDF ensures non-zero cosine on 2-doc pairs
     verdict_ac = proximity.is_new_after_3d(a, c)
     assert verdict_ac["new_after"] is True
+    assert verdict_ac["semantic_cosine"] < 0.10
 
 
 def test_package2_ctgov_chembl_openfda_and_pubtator_respect_cutoff(tmp_path):
@@ -308,3 +310,78 @@ def test_package2_ctgov_chembl_openfda_and_pubtator_respect_cutoff(tmp_path):
 
         assert src.pubtator_leads(card.claims[0], card, trace) == ["123456", "789012"]
         assert src.opengenes_leads(card.claims[0], card, trace) == ["19587680"]
+
+
+def test_package2_chembl_parent_openfda_rx_and_opengenes_doi(tmp_path):
+    """Regression tests for bugs caught on live Task 1 benchmark (2026-12-06):
+    1. ChEMBL resolves parent_chembl_id over salt forms and filters standard_type__in;
+    2. OpenFDA picks an eligible Rx label with boxed_warning when OTC labels precede it;
+    3. Open Genes resolves DOI-only entries via batched Europe PMC lookup respecting cutoff."""
+    seen_chembl_mol: list[str] = []
+
+    def respond(request):
+        host = request.url.host
+        path = request.url.path
+        qstr = str(request.url)
+        if "api.fda.gov" in host:
+            if "cholecalciferol" in qstr.lower():
+                return httpx.Response(200, json={"results": [
+                    {"effective_time": "20210101", "boxed_warning": ["IRON OVERDOSE WARNING"],
+                     "openfda": {"generic_name": ["ASCORBIC ACID, CHOLECALCIFEROL, IRON"], "route": ["ORAL"]}},
+                ]})
+            return httpx.Response(200, json={"results": [
+                {"effective_time": "20200101", "openfda": {"generic_name": ["IBUPROFEN"], "route": ["ORAL"]}},
+                {"effective_time": "20210601", "boxed_warning": ["CARDIOVASCULAR THROMBOTIC EVENTS"],
+                 "openfda": {"generic_name": ["IBUPROFEN"], "route": ["ORAL"]}},
+            ]})
+        if "ebi.ac.uk" in host and "molecule.json" in path:
+            return httpx.Response(200, json={"molecules": [
+                {"molecule_chembl_id": "CHEMBL_SALT", "pref_name": "CANAGLIFLOZIN",
+                 "max_phase": 4, "molecule_hierarchy": {"parent_chembl_id": "CHEMBL_PARENT"}},
+            ]})
+        if "ebi.ac.uk" in host and "target/search" in path:
+            return httpx.Response(200, json={"targets": [
+                {"target_chembl_id": "CHEMBL3884", "target_type": "SINGLE PROTEIN", "organism": "Homo sapiens",
+                 "target_components": [{"target_component_synonyms": [{"component_synonym": "SLC5A2"}]}]},
+            ]})
+        if "ebi.ac.uk" in host and "activity.json" in path:
+            seen_chembl_mol.append(request.url.params.get("molecule_chembl_id", ""))
+            assert "IC50" in (request.url.params.get("standard_type__in") or "")
+            return httpx.Response(200, json={"activities": [
+                {"standard_type": "IC50", "standard_relation": "=", "standard_value": "2.7", "standard_units": "nM",
+                 "pchembl_value": "8.57", "assay_type": "B", "target_organism": "Homo sapiens", "document_year": 2015},
+            ]})
+        if "open-genes.com" in host:
+            return httpx.Response(200, json={"researches": {
+                "increaseLifespan": [
+                    {"pmid": "", "doi": "10.1126/science.1112766"},
+                    {"pmid": "", "doi": "10.1038/future.2025"},
+                ],
+            }})
+        if "europepmc" in qstr:
+            return httpx.Response(200, json={"resultList": {"result": [
+                {"pmid": "16186101", "firstPublicationDate": "2005-09-09"},
+                {"pmid": "99999999", "firstPublicationDate": "2025-02-01"},
+            ]}})
+        return httpx.Response(404)
+
+    card = HypothesisCard(
+        id="T_REG", hypothesis_type="interventional", claim_plain="Klotho extends lifespan",
+        pico={"population": {"species": "mouse"}, "intervention": [{"type": "gene", "label": "KL"}], "outcome": {"metric": "lifespan"}},
+        claims=[Claim(id="c1", subject="KL", relation="extends_lifespan_in", object="mouse", mechanism_facets={"target": "KL"})],
+    )
+    trace: list[dict] = []
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        src = ExternalSources(SourceCache(tmp_path, client), as_of="2022-01-01")
+        ch = src.chembl_target_activity("canagliflozin", "SLC5A2", trace)
+        assert ch["status"] == "ok" and ch["mol_id"] == "CHEMBL_PARENT"
+        assert seen_chembl_mol == ["CHEMBL_PARENT"]
+
+        fda = src.openfda_safety("ibuprofen", trace)
+        assert fda["status"] == "ok" and fda["boxed_warning_present"] is True
+
+        fda_combo = src.openfda_safety("cholecalciferol", trace)
+        assert fda_combo["boxed_warning_present"] is False  # multi-ingredient combo boxed warning ignored!
+
+        og = src.opengenes_leads(card.claims[0], card, trace, limit=5)
+        assert og == ["16186101"]  # 2025 DOI strictly excluded by cutoff 2022-01-01!

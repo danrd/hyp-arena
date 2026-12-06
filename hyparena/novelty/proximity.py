@@ -467,7 +467,7 @@ def _tfidf_vectors(texts: list[str]) -> list[dict[str, float]]:
         tf: dict[str, int] = defaultdict(int)
         for w in tl:
             tf[w] += 1
-        v = {w: cnt * math.log((n_docs + 1) / (df[w] + 1)) for w, cnt in tf.items()}
+        v = {w: cnt * (1.0 + math.log((n_docs + 1) / (df[w] + 1))) for w, cnt in tf.items()}
         norm = math.sqrt(sum(x * x for x in v.values())) or 1.0
         vecs.append({w: x / norm for w, x in v.items()})
     return vecs
@@ -477,8 +477,8 @@ def hybrid_similarity(
     cards: list[HypothesisCard],
     *,
     typed_rels: Optional[list[Relation]] = None,
-    tfidf_threshold: float = 0.25,
-    jaccard_threshold: float = 0.20,
+    tfidf_threshold: float = 0.14,
+    jaccard_threshold: float = 0.14,
     embedder: Optional[Callable[[list[str]], list[list[float]]]] = None,
 ) -> list[dict]:
     """Compute 3-measure similarity (typed card relation, semantic cosine, lexical Jaccard) across `cards`.
@@ -539,8 +539,8 @@ def is_new_after_3d(
     child: HypothesisCard,
     *,
     typed_rels: Optional[list[Relation]] = None,
-    cos_threshold: float = 0.65,
-    jaccard_threshold: float = 0.55,
+    cos_threshold: float = 0.16,
+    jaccard_threshold: float = 0.16,
     embedder: Optional[Callable[[list[str]], list[list[float]]]] = None,
 ) -> dict:
     """3-measure `new_after` test for evolution: a child is genuinely new after its parent iff
