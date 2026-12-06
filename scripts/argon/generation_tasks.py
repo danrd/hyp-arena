@@ -400,38 +400,36 @@ _V7_EXPERIMENT = (
     "worked, so the result can distinguish failure of the test from evidence against the claim."
 )
 
-# Generation prompt v8 (2026-12-06, post v5-vs-v6 Judge v4.1 [97-0 for v5 on utility/testability, v6 ahead on novelty]
-# and v6-vs-v7 audit [20/20 ex vivo slices/explants, 0/20 randomization/blinding, repeated 5 textbook assays]):
-# Combines v6/v7's open-scope novelty & clean offline card with four targeted fixes aligned with Method v5.0:
-#   1) Actionable, deliverable intervention tested in a LIVING organism (in vivo humans or aged mammals) on an
-#      organismal/functional ageing endpoint — no descriptive acute ex vivo slice/patch-clamp substitutes unless
-#      explicitly requested by --scope.
-#   2) Genuine untested causal link or decisive fork (forbidding minor protocol/dosing tweaks) paired with a concrete
-#      unresolved ageing bottleneck before T and hard batch diversity (no shared organ/domain, target family, or core mechanism).
-#   3) Full Method-v5 experimental rigor without leaking scoring jargon: independent experimental unit, randomization
-#      of allocation, blinding/masking of outcome assessment, matched placebo/sham/vehicle/active control, MDE-justified
-#      sample size per arm, and target-engagement + specificity control so null results are interpretable.
-#   4) Lean offline BS8 card adding unresolved_problem and explicit design controls (no forced PMID hunting when offline).
+# Generation prompt v8 (2026-12-06, post v5-vs-v6 and v6-vs-v7 audits):
+# Preserves v6/v7's open-scope universality (zero hardcoded species, human-clinical bias, or ban on ex vivo/cellular
+# models; any target species or system belongs strictly to `--scope`) while fixing the four domain-general failures
+# observed across A6/BS6/A7/BS7 (0/20 randomization/blinding, 0/20 MDE/specificity controls, 5 recycled templates):
+#   1) Decision value & novelty: genuine untested causal link or mechanism fork (no routine protocol tweaks), tied to
+#      a concrete unresolved question before T and what scientific or practical decision positive vs null outcomes change.
+#   2) Universal batch diversity: no shared target/pathway family, organ/system, core mechanism, or experimental template
+#      across the batch — span distinct levers, modalities, and experimental levels suited to each question.
+#   3) Universal Method-v5-aligned rigor (for any system from cells to humans, without leaking scoring jargon):
+#      claim <-> system alignment, independent experimental unit (no pseudoreplication), randomization/blinding/matched
+#      control, MDE-justified achievable sample size per arm, and engagement + specificity check.
+#   4) Lean offline BS8 card adding unresolved_problem and explicit design controls (no forced PMID hunting offline).
 _V8_GUIDANCE = (
     "When choosing ideas, focus on genuine scientific novelty known to be open by {T}: a previously untested causal "
-    "link or a decisive fork between competing ageing mechanisms—not minor protocol, dosing, or timing tweaks to an "
-    "already-tested therapy unless the change isolates a distinct scientific prediction. Every hypothesis must address "
-    "a concrete unresolved ageing bottleneck before {T} (explain concisely in rationale what currently fails or remains "
-    "unanswered and what scientific or clinical decision the test resolves) and propose an actionable, deliverable "
-    "intervention tested in a living organism (in vivo humans or aged mammals) on an organismal or functional ageing "
-    "endpoint—do not substitute purely descriptive acute ex vivo slice, explant, or patch-clamp assays unless the "
-    "opening scope explicitly requests ex vivo or cellular models. Make the hypotheses fundamentally distinct across "
-    "the batch: no two may share the same organ or functional domain, molecular target or channel family, or core "
-    "causal mechanism, and span distinct intervention modalities.",
-    "Design a decisive experiment in the same species and biological system as the stated claim that cleanly "
-    "separates the main prediction from the strongest plausible alternative. Specify: (1) the independent experimental "
-    "unit (individual participants, animals, or litters—never treating multiple cells, fibers, or slices from the same "
-    "donor as independent units), (2) randomization of allocation, blinding or masking of outcome assessment, and a "
-    "matched control (placebo, sham, vehicle, or active comparator), (3) a planned sample size per arm justified from "
-    "a concrete minimum clinically or biologically meaningful effect (MDE) and logistically achievable in that system, "
-    "and (4) a target-engagement and specificity check verifying that the intervention engaged its intended lever and "
-    "distinguishing on-target mechanism from off-target or nonspecific effects, so a null result is interpretable "
-    "rather than inconclusive.",
+    "link or a decisive fork between competing mechanisms—not minor protocol, dosing, or timing tweaks to an "
+    "already-tested intervention unless the change isolates a distinct scientific prediction. Every hypothesis must "
+    "address a concrete unresolved question or bottleneck before {T}: explain concisely in rationale what currently "
+    "fails or remains unanswered, and what scientific or practical decision a positive or null outcome would resolve. "
+    "Make the hypotheses fundamentally distinct across the batch: no two may share the same organ or system, molecular "
+    "target or pathway family, core causal mechanism, or experimental template; span distinct intervention modalities "
+    "and experimental levels suited to each question unless the opening scope restricts the level.",
+    "Design a decisive experiment whose system and readout directly match the stated claim (never overclaim beyond "
+    "the tested system) and cleanly separate the main prediction from the strongest plausible alternative. Specify: "
+    "(1) the independent experimental unit (individual donor, animal, litter, independent batch, or participant—never "
+    "treating technical replicates, cells, or slices from the same donor as independent units), (2) randomization or "
+    "balanced allocation, blinding or masking of outcome assessment, and a matched control (vehicle, sham, placebo, "
+    "or active comparator), (3) a planned sample size per arm justified from a concrete minimum meaningful effect "
+    "(MDE) and logistically achievable in that system, and (4) an engagement and specificity check verifying that the "
+    "intervention engaged its intended lever and distinguishing on-target mechanism from off-target or nonspecific "
+    "effects, so a null result is interpretable rather than inconclusive.",
     "Before finalizing, consider the safety of the intervention and experiment in the proposed population or system. "
     "Exclude pathogens, natural toxins and venoms, and agents designed to cause harm. Revise or replace a candidate if "
     "its experiment poses unjustified risk, or if evidence known by {T} directly contradicts its central claim or a "
@@ -439,21 +437,21 @@ _V8_GUIDANCE = (
     "inline URLs, PMIDs, or PMCIDs.",
 )
 _V8_BS = (
-    "Before finalizing each hypothesis, formulate it as a structured card. Specify the living target system or "
-    "population, the concrete deliverable intervention, the unresolved ageing bottleneck it addresses, and the claims "
-    "linking intervention to organismal/functional outcome. Assign each claim its role: premise, mechanism, or "
-    "outcome. Phrase each material claim so it can be assessed on its own.",
+    "Before finalizing each hypothesis, formulate it as a structured card. Specify the target system or population, "
+    "the concrete intervention or perturbation, the unresolved question it addresses, and the claims linking "
+    "intervention to outcome. Assign each claim its role: premise, mechanism, or outcome. Phrase each material claim "
+    "so it can be assessed on its own.",
     "State the established finding or understanding that the hypothesis extends and mark the claim IDs that carry the "
     "new contribution. Check that the new contribution is a genuine causal link, mechanism fork, or distinct "
     "prediction rather than a routine protocol tweak.",
     "Build on substantive premises supported by published findings available by {T}. Identify which necessary premises "
     "are established versus open, and prioritize competing explanations that have empirical plausibility in the "
-    "proposed living system.",
-    "Audit the decisive experiment against four rigor checks before finalizing: (a) independent experimental unit and "
-    "MDE-justified sample size per arm, (b) randomization, blinding/masking, and matched control, (c) target-"
-    "engagement and specificity control distinguishing on-target action from off-target/placebo effects, and (d) clear "
-    "interpretation of both positive and null outcomes. Revise the claim or design if any check leaves the central "
-    "question unresolved.",
+    "proposed system.",
+    "Audit the decisive experiment against four rigor checks before finalizing: (a) direct claim-to-system match with "
+    "independent experimental unit and MDE-justified sample size per arm, (b) randomization, blinding/masking, and "
+    "matched control, (c) engagement and specificity control distinguishing on-target action from off-target or "
+    "nonspecific effects, and (d) clear interpretation of both positive and null outcomes. Revise the claim or design "
+    "if any check leaves the central question unresolved.",
 )
 _CARD_V8 = {
     "claim_scope": "",
@@ -540,7 +538,7 @@ def build_v7(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
 
 def build_v8(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
              subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
-    """Build A8 or BS8: living-organism actionable interventions, hard batch diversity, unresolved bottleneck,
+    """Build A8 or BS8: universal species-agnostic prompt adding decision value, cross-template diversity,
     and Method-v5-aligned experimental rigor (independent unit, randomization, blinding, MDE, specificity control)."""
     if participant not in V8_ARMS:
         raise ValueError(f"unknown v8 arm: {participant}")
