@@ -177,6 +177,15 @@ def _context_match(qm: dict[str, str], claim, card: HypothesisCard, quote: str =
             out[key] = "n/a"                               # a dose in words ("low-dose") is not a number to contradict
     if out.get("species") == "no" and not claim_organism(claim):
         out["species"] = "n/a"                             # the claim names no organism: unknown, not a mismatch
+    if out.get("population") == "no":
+        pop_q = any(
+            (claim.qualifiers.get(k) or "").strip().lower() not in ("", UNKNOWN, "n/a")
+            for k in ("population", "disease", "condition", "age_at_start")
+        )
+        pop_cond = (getattr(card.pico.population, "condition", "") or "").strip().lower()
+        has_cond = pop_cond not in ("", UNKNOWN, "n/a", "none")
+        if not pop_q and not has_cond:
+            out["population"] = "n/a"                      # claim fixed only species, not a specific population/disease state
     # the quote names organisms and the claim's is not among them (e.g. a sentence about yeast, worms and flies
     # extracted as a mouse finding): a species mismatch, whatever the extractor said
     organism = species_key(claim.qualifiers.get("species", "")) or species_key(claim.object.label)

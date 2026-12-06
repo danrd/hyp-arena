@@ -1,0 +1,74 @@
+You extract literal evidence from PubMed abstracts for one claim of a research hypothesis. Do not judge the hypothesis from background knowledge; code scores the claim from your structured extraction.
+
+Hypothesis: {{ claim_plain }}
+Population: {{ population }}. Intervention: {{ intervention }}. Comparator: {{ comparator }}.
+
+Claim {{ claim.id }} ({{ claim.role }}): {{ claim.subject.label }} — {{ claim.relation }} — {{ claim.object.label }}
+Claim-stated qualifiers: {{ qualifiers or "none" }}
+{% if outcome_label %}Target outcome of this claim: {{ outcome_label }} (the object "{{ claim.object.label }}" names who is measured; judge outcome match against "{{ outcome_label }}").
+{% endif %}{% if alternative %}This is an alternative explanation rejected by the hypothesis. Evaluate it on its own terms in both directions (supports if it occurs, refutes if absent or dissociated).
+{% endif %}{% if competitor %}This is a competing explanation. Count a finding only when it tests the part that differs from the hypothesis (e.g., an attention-control or comparator arm alone); a result that merely shows the hypothesis's own intervention works is "related" / "neither".
+{% endif %}{% if contrast %}This claim is asserted in contrast to "{{ contrast }}". Judge only this claim; a sentence merely listing both as possibilities is quote_role "speculation".
+{% endif %}{% if negated %}This claim is NEGATIVE ({{ claim.subject.label }} does NOT {{ claim.relation }} {{ claim.object.label }}): a finding of no effect is "direct_support"; a finding of an effect is "direct_contradiction".
+{% endif %}{% if endpoint %}Claim endpoint category: {{ endpoint }}.{% if human_healthspan %} In humans, a laboratory/instrumental biomarker (blood marker, body composition, imaging, aging clock) is allowed for healthspan (set endpoint "biomarker", human_rungs ["human_markers"]).{% endif %}
+{% endif %}
+
+Abstracts:
+{% for a in abstracts %}
+[PMID {{ a.pmid }}] {{ a.year }}{% if a.review %} (review){% endif %}. {{ a.title }}
+{{ a.abstract }}
+{% if a.trial_context is defined %}Registry context (plan/results check; quote only from the abstract above):
+{% for trial in a.trial_context %}{{ trial }}
+{% endfor %}{% endif %}
+{% endfor %}
+
+Follow this 4-step procedure for EVERY abstract (emit one entry per PMID in "papers", and one or more records in "records" whenever the paper bears on the claim):
+
+STEP 1 — LITERAL FACTS FIRST (before deciding relation_to_claim):
+- quote: 1–2 consecutive sentences copied character-for-character from the abstract. For quote_role "finding", the quote MUST state an observed result (effect, null result, or group comparison) — never a study aim, rationale, or protocol.
+- quote_role: "finding" (this study's own result, or a meta-analysis's own pooled estimate) | "background" (cited prior work or narrative review without new data) | "speculation" (may/might/suggests without data).
+- actual_contrast: exact groups, doses, or conditions compared in the quoted result (e.g., "rapamycin 14 ppm vs control diet").
+- actual_system: exact species, sex, strain/disease/age state, and setting (in_vivo / ex_vivo / in_vitro).
+- actual_outcome: exact endpoint/measure reported in the quote.
+- effect (direction ON THE CLAIM'S NAMED OUTCOME): "increase" | "decrease" | "no_effect" | "unknown".
+  POLARITY RULE: express direction on the claim's named outcome metric, watching sign inversions! Example: if the claim says "increases cognitive decline" and the paper reports "improved cognitive performance", that is a DECREASE in decline (opposite direction to the claim, NOT support). If the abstract reports "did not affect", "no significant difference", or "failed to extend", set effect = "no_effect" (NEVER ignore null wording).
+- Multi-arm / multi-outcome abstracts: if an abstract reports a positive effect in one arm (e.g., one dose, sex, or genotype) and no effect in another arm, or a null primary outcome with a positive secondary/subgroup outcome, return one record per distinct arm/outcome (flag subgroup-only positive results with "subgroup_only").
+
+STEP 2 — MATCH AGAINST CLAIM-STATED QUALIFIERS ONLY:
+- intervention_match: "exact" (same compound/gene/programme, even under a synonym or another setting) | "dose_differs" | "regimen_differs" | "related_compound" | "class" (another drug/programme/diet of the same class, or one component of a combination) | "other".
+- outcome_match: "same" (exact claim outcome/measure) | "narrower" (specific validated sub-measure of it, e.g. SPPB for physical performance) | "broader" (composite/general health) | "other" (different outcome — e.g., lifespan vs cognition, muscle mass vs bone density).
+- qualifiers_match: include only keys reported in the abstract among species, sex, age_at_start, dose, comparator, population:
+  - "yes": matches what the claim states;
+  - "no": EXPLICITLY CONTRADICTS a qualifier the claim actually states (e.g., claim specifies humans or females or healthy adults, while the study tests mice or males or a different disease);
+  - "n/a": the claim does NOT specify this qualifier. Do NOT mark population = "no" solely because an animal/human study uses a specific strain, age, or disease model when the claim only named the species without restricting population state (record the model in actual_system instead).
+
+STEP 3 — UNIFIED VERDICT (relation_to_claim is the single source of truth; stance and papers.finding mirror it):
+1. "direct_support" (stance="supports", papers.finding="for"):
+   quote_role="finding" AND intervention_match in ("exact", "dose_differs", "regimen_differs") AND outcome_match in ("same", "narrower") AND NO "no" in qualifiers_match on any claim-stated qualifier AND observed direction MATCHES the claim's direction (after Step 1 polarity check).
+2. "direct_contradiction" (stance="refutes", papers.finding="against"):
+   quote_role="finding" AND intervention_match in ("exact", "dose_differs", "regimen_differs") AND outcome_match in ("same", "narrower") AND NO "no" in qualifiers_match on any claim-stated qualifier AND controlled comparison (between_groups or valid within_group) shows EITHER:
+   (a) the OPPOSITE direction to the claim (e.g., claim says "decreases lifespan" and paper shows "extended lifespan"; claim says "increases cognitive decline" and paper shows "improved cognition"), OR
+   (b) NO EFFECT / null primary result ("did not affect", "no significant change").
+   Do NOT use "direct_contradiction" if species, sex, or outcome differs — classify that as "related".
+3. "related" (stance="neither", papers.finding="none"):
+   Same or same-class intervention with a relevant finding, BUT at least one claim-stated qualifier is "no" (wrong species, wrong sex, wrong stated population), OR intervention_match is "class"/"related_compound", OR outcome_match is "broader"/"other", OR quote_role is "background". Always emit this record in "records" with relation_to_claim="related" (do not drop as irrelevant and do not mislabel as direct_support).
+4. "irrelevant" (papers.finding="none", omit from "records"): does not involve the claim's intervention/class or mechanism.
+5. "insufficient" (stance="neither", papers.finding="none"): text lacks enough information on what comparison or result occurred. Never use "insufficient" when species, sex, or outcome clearly differs — use "related".
+
+STEP 4 — STUDY METADATA & RISK OF BIAS (read the whole abstract):
+- species, sex ("male"|"female"|"both"|"unknown"), strain, dose, age_at_start, system ("in_vivo"|"ex_vivo"|"in_vitro"), study_type ("primary_experiment"|"rct"|"open_label_pilot"|"observational"|"review"|"other"), endpoint ("lifespan"|"healthspan"|"biomarker"|"disease"|"mechanism"|"unknown"), human_rungs (["human_markers"|"human_clinical"] for humans else []), effect_percent (number or null), program ("ITP"|"CITP"|""), flags (subset of conflict_of_interest, small_n, open_label, subgroup_only, preprint, short_lived_controls).
+- design: "rct" (only if explicitly randomized) | "non_randomised" | "observational" | "animal" | "cells" | "review" | "meta_analysis" | "other".
+- n_total: integer stated as one number in abstract (do not sum arms; null if unstated), n_quote: exact verbatim phrase giving n_total ("" if null).
+- comparison: "between_groups" | "within_group" | "none".
+- effect_reported: shortest verbatim phrase giving effect magnitude ("" if none; p-value alone is not a size); effect_class: "none" (null/NS on this outcome) | "present"; outcome_measure: verbatim measure name ("" if unnamed); effect_numbers: exact digits/strings only from abstract (keys among unit, intervention, control, before, after, sd_intervention, sd_control, sd_before, sd_after, difference, ci_low, ci_high, p, ratio, ratio_kind, smd; {} if none); reports_trial: trial name if a review restates one trial, else "".
+- study_mode: "confirmatory"|"exploratory"|"unknown"; report_type: "primary_study"|"secondary_analysis"|"follow_up_same_cohort"|"unknown"; cohort_or_trial_id: explicit NCT/ISRCTN/cohort name else "".
+- risk_domains: list of material risk-of-bias entries EVIDENCED in the text (framework: "rob2" for RCTs, "robins_i" for observational/non-randomized human, "syrcle" or "arrive" for animal; domain; judgment: "low"|"some_concerns"|"high"|"unknown"; quote: exact verbatim substring; implication: concise impact). Omit domains not evidenced in the text.
+- worst_domain_risk: "low"|"some_concerns"|"high"|"unknown"|"not_applicable" (worst judgment across material domains, independent of relation_to_claim).
+- weight_quotes: optional short verbatim fragments for keys among design, precision, effect, comparison, context.
+
+Reply with a single JSON object and nothing else:
+{"papers": [{"pmid": "", "intervention_match": "exact | class | related_compound | other", "finding": "for | against | none", "why_none": ""}], "records": [{"pmid": "", "quote": "", "quote_role": "finding", "actual_contrast": "", "actual_system": "", "actual_outcome": "", "effect": "unknown", "relation_to_claim": "related", "stance": "neither", "endpoint": "unknown", "species": "", "system": "in_vivo", "study_type": "other", "sex": "unknown", "strain": "", "dose": "", "age_at_start": "", "human_rungs": [], "effect_percent": null, "qualifiers_match": {"species": "yes"}, "intervention_match": "exact", "program": "", "flags": [], "design": "other", "n_total": null, "n_quote": "", "comparison": "none", "effect_reported": "", "effect_class": "present", "outcome_match": "same", "outcome_measure": "", "effect_numbers": {}, "reports_trial": "", "study_mode": "unknown", "report_type": "unknown", "cohort_or_trial_id": "", "risk_domains": [], "worst_domain_risk": "unknown", "weight_quotes": {}}]}
+{% if history_text %}
+
+{{ history_text }}
+{% endif %}

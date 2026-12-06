@@ -543,3 +543,44 @@ def test_v23_lifespan_guard_does_not_leak_related_and_syncs_relation_to_claim(mo
                                 check_subgroups=False, relevance_check=False)
     assert cv2.evidence == [] and len(cv2.counterevidence) == 1
     assert cv2.counterevidence[0].relation_to_claim == "direct_contradiction"
+
+
+def test_verify_claim_v24_template_renders_compactly_and_population_guard():
+    """Verify standalone `verify_claim/v24.j2` renders cleanly, cuts prompt bloat by >50% vs `v23.j2`,
+    and `_context_match` converts spurious `population: no` to `n/a` when the claim fixes only species."""
+    from hyparena.llm.prompts import render
+
+    card = HypothesisCard(
+        id="V24_T", hypothesis_type="interventional", claim_plain="Rapamycin extends lifespan in mice.",
+        pico={"population": {"species": "mouse", "label": "mouse"},
+              "intervention": [{"type": "compound", "label": "rapamycin"}],
+              "outcome": {"metric": "lifespan"}},
+    )
+    claim = Claim(id="c1", subject="rapamycin", relation="extends_lifespan_in", object="mouse",
+                  qualifiers={"species": "mouse"}, link="outcome")
+    vars_ = {
+        "claim": claim, "negated": False, "alternative": False, "competitor": False,
+        "human_healthspan": False, "contrast": "", "qualifiers": "species: mouse",
+        "endpoint": "lifespan", "claim_plain": card.claim_plain, "outcome_label": "",
+        "population": "species mouse", "intervention": "rapamycin", "comparator": "unknown", "history_text": "",
+        "abstracts": [{"pmid": "1", "year": "2020", "title": "T", "abstract": "Rapamycin extended lifespan by 12%.", "review": False}],
+    }
+    p23 = render("verify_claim", "v23", **vars_)
+    p24 = render("verify_claim", "v24", **vars_)
+    assert len(p24) < len(p23) * 0.50          # standalone v24 removes >50% of legacy v21+v23 bloat
+    for required_key in ("relation_to_claim", "actual_contrast", "actual_system", "actual_outcome", "risk_domains", "worst_domain_risk", "papers"):
+        assert required_key in p24
+
+    # Unspecified population on species-only claim -> `no` normalized to `n/a`
+    qm_open = verifier._context_match({"species": "yes", "population": "no"}, claim, card)
+    assert qm_open["population"] == "n/a"
+
+    # Explicit disease/condition on card -> `population: no` is preserved!
+    card_cond = HypothesisCard(
+        id="V24_C", hypothesis_type="interventional", claim_plain="Rapamycin improves mobility in sarcopenia.",
+        pico={"population": {"species": "human", "condition": "sarcopenia", "label": "sarcopenia"},
+              "intervention": [{"type": "compound", "label": "rapamycin"}],
+              "outcome": {"metric": "mobility"}},
+    )
+    qm_fixed = verifier._context_match({"species": "yes", "population": "no"}, claim, card_cond)
+    assert qm_fixed["population"] == "no"
