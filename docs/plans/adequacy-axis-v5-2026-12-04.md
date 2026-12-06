@@ -32,27 +32,31 @@
   - для межвидового переноса альтернатива «механизм/эффект не переносится на целевой вид» остаётся открытой ($d = 0$) и снижает `I_trial` через знаменатель естественным образом.
 - Для нулевого исхода (`on_negative`) `ground_discrimination_v4` согласуется с `precision_diagnostic`: безусловный кредит за нуль даётся только при `null_inference_supported == True` и отсутствии `pseudoreplication_risk` (а не только по строковому флагу `precision_status == "stated_for_contrast"`).
 
-### 2.2. Адекватность эксперимента тезису `adequacy` (новая 4-уровневая ординальная ось ASPID)
+### 2.2. Адекватность эксперимента тезису `adequacy` (новая 5-уровневая ординальная ось ASPID)
 Ординальная лестница без ручных коэффициентов (ASPID сам сэмплирует все монотонные отображения категорий в `[0, 1]`):
 
 | Уровень | Критерий присвоения (детерминированный по коду) |
 |---|---|
-| **`flawed`** | Критический дефект протокола: `threats.worst_domain_risk == "high"`, **или** `precision_diagnostic.pseudoreplication_risk == True`, **или** `tested_scope == "unclear"`. |
-| **`indirect`** | Нет критического дефекта `flawed`, но опыт не проверяет заявленный тезис напрямую: `tested_scope == "prerequisite"`, **или** организменный тезис о людях проверяется в нечеловеческой / `ex vivo` системе, **или** `external_validity_flags` содержит `unvalidated_surrogate` / `nam_systemic_extrapolation`. |
-| **`direct_partial`** | Прямая проверка тезиса (`direct`, без критических угроз и псевдорепликации), но отсутствует заданный целевой порог эффекта (`precision_diagnostic.tier` не в `{protocol_target, mcid_catalog}` или `null_inference_supported == False`), **либо** присутствуют некритические флаги внешней валидности (`single_sex`, `young_healthy_for_ageing`). |
-| **`direct_rigorous`** | Прямая проверка тезиса (`direct`), `threats.worst_domain_risk == "low"` (или отсутствуют нерешённые ключевые угрозы), `precision_diagnostic.null_inference_supported == True` без `pseudoreplication_risk` и без флагов внешней валидности. |
+| **`flawed`** | Критический структурный дефект протокола или неготовность к запуску: `readiness_score == 0.0` или `has_unobtainable_model` (несозданный инструмент / пилот-подставка / недостижимая модель / `unjustified_risk_in_healthy_older`), **или** `precision_diagnostic.pseudoreplication_risk == True`, **или** `tested_scope == "unclear"`, **или** отсутствие контрольной группы (`arm_count <= 1` / `design == "single_arm"` / `control == "none"`), **или** явное нарушение методического контроля (`violated` в исправленном `threats_v5_diagnostic`, где `unreported` отделено от `violated`). |
+| **`indirect_animal`** | Нет дефекта `flawed`, но организменный тезис о людях проверяется в нечеловеческой системе (`mouse / rat / worm / fly / cells`), **либо** `external_validity_flags` содержит `nam_systemic_extrapolation`. |
+| **`indirect_human_proxy`** | Нет дефекта `flawed` и не нечеловеческая система под человеческий тезис, но опыт — прокси-ступень: `human ex vivo` / органоид под организменный тезис о людях, **или** `tested_scope == "prerequisite"`, **или** `external_validity_flags` содержит `unvalidated_surrogate`. |
+| **`direct_partial`** | Прямая проверка тезиса (`direct`, без критических дефектов и псевдорепликации), но отсутствует заданный целевой порог эффекта (`tier != "protocol_target"`, а для `mcid_catalog` — недостаточно мощности `precision_class == "underpowered_for_typical"` или `null_inference_supported == False`), **либо** присутствуют некритические флаги внешней валидности (`single_sex`, `young_healthy_for_ageing`). |
+| **`direct_rigorous`** | Прямая проверка тезиса (`direct`), без дефектов `flawed`, `null_inference_supported == True` при `tier == "protocol_target"` (либо `tier == "mcid_catalog"` с `precision_class` не `underpowered_for_typical` / `unknown`) и без флагов внешней валидности. |
 
-*Важно:* добавление голого числа `N = 24` без MDE (`tier == "resolvable_d_only"`) **не** поднимает гипотезу из `direct_partial` в `direct_rigorous`, поэтому старый хак с бонусом за произвольное `N` не возвращается.
+*Важно (проверено на стенде калибровки 2026-12-06):*
+- Старый `threats.worst_domain_risk == "high"` из [threats.py](../../hyparena/alternatives/threats.py) **исключён** из `flawed`: в текущей реализации он математически равен константе `"high"` на 100% экспериментов всех 4 систем (из-за необработанного `multiplicity` и `>= 2 weakened -> high` у людей и потолка `"weakened"` в доклинике). Вместо него вводится разделение `addressed / unreported / violated`, где в `flawed` попадает только доказанное `violated`.
+- Добавление голого числа `N = 24` (`12 vs 12`) без MDE — даже на конечной точке из каталога `mcid_catalog` (`precision_class == "underpowered_for_typical"`) — **не** поднимает гипотезу из `direct_partial` в `direct_rigorous`.
 
-### 2.3. Реализуемость `feasibility` (`[0, 1]`, одна ось — без расщепления, но с выровненными шкалами)
+### 2.3. Реализуемость `feasibility` (`[0, 1]`, одна ось — без расщепления, строго монотонная)
 - **Принято решение не рассекать `feasibility` на две оси (`readiness` и `resource_cost`):** лишние крупные характеристики усложняют иерархию ASPID и восприятие отчёта.
 - **Выравнивание шкал внутри `feasibility` (единый шаг `0.25`, без кривых `0.9 / 0.85` и без костыльных множителей `0.90 / 0.82`):**
-  - `system` (по `resource_tier`): `1_in_vitro` (`data_analysis / cells / yeast`) = `1.00`, `2_animal` (`worm / fly / mouse / rat`) = `0.75`, `3_human_ex_vivo_or_pilot` = `0.50`, `4_clinical_in_vivo` = `0.25` *(альтернатива для сравнения на пересчёте: 5 ровных ступеней с отделением беспозвоночных `worm / fly` от грызунов)*.
+  - `system` (по `resource_tier`): `1_in_vitro` (`data_analysis / cells / yeast`) = `1.00`, `2_animal` (`worm / fly / mouse / rat`) = `0.75`, `3_human_ex_vivo_or_pilot` = `0.50`, `4_clinical_in_vivo` = `0.25`.
   - `duration`: `weeks = 1.00`, `months = 0.75`, `years = 0.50`, `decades = 0.25`.
   - `modality` (уже в `v4.4`): `non_invasive = 1.00`, `oral_or_device = 0.75`, `invasive_procedure = 0.50`, `gene_or_cell = 0.25`.
-  - `arms` (вместо произвольного множителя `0.90 / 0.82` — такая же ровная компонента среднего): `1–2` руки = `1.00`, `3` руки = `0.75`, `4` руки = `0.50`, `5+` рук = `0.25` *(опускается, если `population_or_model` уже `insufficient`, чтобы не считать дважды)*.
+  - `arms` (вместо произвольного множителя `0.90 / 0.82` — такая же ровная компонента среднего): `1–2` руки = `1.00`, `3` руки = `0.75`, `4` руки = `0.50`, `5+` рук = `0.25`. **Никогда не исключается из знаменателя** (условный пропуск `arms` при `population_or_model = insufficient` нарушает монотонность: ухудшение модели при `arms = 0.25` повышало `feasibility` с `0.65` до `0.75` и поднимало место в `funding` на `+2..+4` позиции; этот баг также присутствовал в `v4.4` через пропуск `ARM_BURDEN_MULT`).
   - `readiness` (по слабому звену, `ChEMBL` / `ClinicalTrials.gov` + `implementation_readiness/v2` + запрет пилот-подставок и `> 3×` редких органов): `confirmed_in_context = 1.00`, `adjacent_only = 0.50`, `insufficient = 0.00`. Ноль строго зарезервирован для неподтверждённой готовности и `safety_flags`.
-- **Обработка крайних случаев (`readiness = 0.0`, невозможная модель, прокси-перескок):** отдельно сравнить на пересчёте старых отчётов, достаточно ли простого ровного среднего + `adequacy`, либо для крайнего случая `readiness = 0.0` (несозданный инструмент / недостижимая модель) нужен аккуратный потолок вместо текущего множителя `0.5 + 0.5 · readiness`.
+- **Единственное правило крайнего случая (`readiness == 0.0`):** при `readiness == 0.0` итоговое 5-компонентное среднее умножается на `0.5` (`[0.10, 0.40]`), при `readiness > 0` формула не трогается (`r = 0.5 → [0.30, 0.90]`, `r = 1.0 → [0.40, 1.00]`). Доказано на полной решётке из 768 состояний (3072 перехода): **0 нарушений монотонности**, закрывает хак «несозданный инструмент в чашке > готовое клиническое РКИ» и не склеивает хвост `r = 0` в плоскую константу.
+- **Отказ от `align_human` внутри `feasibility`:** при наличии разделения `indirect_animal < indirect_human_proxy` в `adequacy` дополнительный подгон `system/duration` в `feasibility` оказался вреден — он ломает монотонность при деградации `tested_scope: prerequisite -> unclear` (как в `v4.4`) и завышает коллинеарность `rho(adequacy, feasibility)` с `+0.45` до `+0.82` (выше порога допуска `0.75`).
 - **Потенциальная опасность остаётся трёхуровневой:**
   1. крайнее отсечение `gate = "filtered"` (`unsafe_protocol`) — только для живых людей при `irreversible_no_ltfu`;
   2. потолок `readiness` (`0.0` или `0.5`) — для живых людей при `unjustified_risk_in_healthy_older` и `on_target_pleiotropy` (в зависимости от наличия титрования/мониторинга);
@@ -75,14 +79,17 @@
 
 ---
 
-## 4. Замороженный протокол проверки (до принятия в метод)
+## 4. Двухэшелонный детерминированный стенд калибровки и результаты (2026-12-06)
 
-1. **Входы:**
-   - сохранённые разнородные/клинические пулы (`Sol-20`, `dev60` / `holdout30` в `longevity-kg`) — для проверки коллинеарности (`|ρ| ≤ 0.75` с `I`, `feasibility`, `W`, `chain_state` по правилу допуска ASPID) и отсутствия регрессии на «бумажных фантазиях» (модель с `population_or_model = insufficient` не должна вырываться в топ `funding`, а мышиный перескок под клинический тезис должен стабильно проигрывать прямому клиническому РКИ по `adequacy`);
-   - новый ретроспективный бенчмарк по реестрам (`longevity-kg/hypothesis_sources/benchmark-main-2026-12-02/`) — отложенная проверка на реальных экспериментальных исходах.
-2. **Сравнение:** замороженный `Method v4.4` (с 5 множителями на `I`) против кандидата `v5` (чистый `I_trial` + ординальная ось `adequacy`).
-3. **Критерий принятия:**
-   - `adequacy` проходит правило допуска индикаторов ASPID (не вырождается в константу и не дублирует `I` или `feasibility`);
-   - все инварианты `v4.1–v4.4` сохраняются (перескок «клинический тезис → мышь», «пилот-подставки», отсутствие бонуса за голое `N`, защита от недостижимых редких донорских органов);
-   - качество ранжирования на отложенном бенчмарке не хуже `v4.4` при полном удалении 5 ручных множителей с `I`.
-4. **Отдельный UI-шаг (можно внедрять независимо от `v5`):** вывести в `report.html` компактный диагностический блок с уже вычисляемыми в `v4.4` полями (`precision_diagnostic`, `strongest_open_competitor`, `worst_domain_risk`, `external_validity_flags`).
+Вместо платных LLM-прогонов формульная часть калибруется детерминированным двухэшелонным стендом ([calibration_bench.py](../../scripts/calibration/calibration_bench.py), регрессионный тест [test_calibration_bench_e1.py](../../tests/test_calibration_bench_e1.py)):
+
+1. **Эшелон 1 (синтетический, в публичном `hyp-arena`):**
+   - **Suite 1A (монотонность):** 24 одношаговых ухудшения параметров (включая пару рецензента `population_or_model: confirmed → insufficient` при `delivery = insufficient, arms = 0.25`), проверка и скалярных осей, и рангов ASPID `funding / evidence / frontier`.
+   - **Suite 1B (18 adversarial-хаков):** несозданный инструмент в чашке vs готовое РКИ, 40 донорских сердец, мышиный перескок vs `human ex vivo` vs РКИ, голое `N = 24`, пилот-подставка, одногрупповой опыт, псевдорепликация, `safety_flags`, лестницы `modality` и `arms`, правило допуска ASPID, невырожденность `worst_domain_risk`.
+   - **Suite 1C (полная решётка `feasibility`):** все `4 × 4 × 4 × 4 × 3 = 768` состояний (`3072` соседних перехода).
+2. **Эшелон 2 (курируемый банк реальных карточек, в приватном `longevity-kg`):**
+   - Фиксированный диверсифицированный банк из 32 реальных гипотез (`reviews/calibration-bank-e2-2026-12-06/bank_cases.json`), отобранных из не-holdout пулов (`Sol-20 v4.0`, `v3-vs-v5`, `v5-vs-v6`, `H01–H20 v4.4`) + регрессия по полным пулам со сверкой против сохранённых `Judge v4 / v4.1`. Отложенные наборы `holdout-*` и новый ретроспективный бенчмарк по реестрам (`benchmark-main-2026-12-02`) остаются нетронутыми для финальной проверки.
+3. **Зафиксированные результаты первого прогона стенда (2026-12-06):**
+   - **Кандидат `v5_fixed_threats`:** **24/24** монотонность (`0` нарушений), **18/18** adversarial-хаков, **0/3072** нарушений на 768-состоянии решётки; на Эшелоне 2 (32 реальных кейса) `adequacy` распределена по всем 5 уровням (`direct_rigorous: 10, direct_partial: 5, indirect_human_proxy: 5, indirect_animal: 4, flawed: 8`), коллинеарность в допуске (`rho(adequacy, I) = -0.18`, `rho(adequacy, feasibility) = +0.45`), все 3 недостижимые модели в нижней четверти (`#26/#29/#32`), `Judge` Spearman на `Sol-20 v5-vs-v6` вырос с `v4.4` (`-0.032 / +0.391 / -0.304`) до `+0.182 / +0.595 / -0.150`, на `H01–H20` — `evidence +0.232 → +0.275`.
+   - **Стенд автоматически поймал 3 реальных бага в замороженном `v4.4`:** (а) нарушение монотонности при `readiness.model: confirmed → insufficient` из-за пропуска `ARM_BURDEN_MULT`; (б) нарушение монотонности при `tested_scope: prerequisite → unclear` из-за отключения `_is_human_prerequisite`; (в) лазейка `mcid_catalog` в `precision_diagnostic`, дававшая `null_inference_supported = True` при недомощном `12 vs 12` (`underpowered_for_typical`).
+4. **Отдельный UI-шаг (можно внедрять независимо от `v5`):** вывести в `report.html` компактный диагностический блок с уже вычисляемыми полями (`precision_diagnostic`, `strongest_open_competitor`, `worst_domain_risk`, `external_validity_flags`).
