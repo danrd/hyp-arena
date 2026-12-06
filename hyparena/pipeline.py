@@ -172,7 +172,9 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
     # unless the config asks (`legacy_v2_checks: true`); user decision 2026-11-11, H49 walkthrough
     legacy = bool(cfg_extra.get("legacy_v2_checks", not v3_like))
     norm_runs = int(cfg_extra.get("normalize_runs", 1))               # v3.9: 2 = union of two parses (user decision 2026-11-11)
-    verify_version = cfg_extra.get("verify_version") or ("v23" if v4_or_v5 else ("v6" if method == "v3" else ""))
+    verify_version = cfg_extra.get("verify_version") or (
+        "v24" if method == "v5" else ("v23" if method == "v4" else ("v6" if method == "v3" else ""))
+    )
     proposal_version = cfg_extra.get("propose_alternatives_version", "v4" if v4_or_v5 else "v1")
     impl_version = cfg_extra.get("implementation_version", "v2" if v4_or_v5 else "v1")
     from hyparena.reading import verifier as _verifier

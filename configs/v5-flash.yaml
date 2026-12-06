@@ -24,7 +24,7 @@ admission: graded
 method: v5
 normalize_version: v20
 normalize_runs: 1
-verify_version: v23
+verify_version: v24
 read_batch: 10
 propose_alternatives_version: v4
 implementation_version: v2

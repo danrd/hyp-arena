@@ -106,4 +106,11 @@
    - Откалиброванный `proximity.is_new_after_3d` подключён в [`evolve_v3.py`](../../hyparena/evolution/evolve_v3.py) для режима `free`.
 8. **A/B-прогон автономного ридера [`verify_claim/v24.j2`](../../hyparena/prompts/verify_claim/v24.j2) против `v23` на `dev_200.json` (`\$1.80` vs `\$2.56`, `-50.3%` входных токенов):**
    - В ходе прогона пойман конфликт между полем `effect` и легаси-переопределением `lifespan_wanted` в `verifier.py` (переворачивал 11 верных ответов `v24` на `shortens_lifespan_in`); исправлен в `v24.j2` и `verifier.py` (отключён легаси-переопределитель для `v24+`).
-   - Итоги `v24` (чистый `relation_to_claim` после фикса) vs `v23`: `positive_exact` **`96.1%`** (`+22.4 п.п.`), `null_catch` **`87.5%`** (`+16.7 п.п.`), `direction_flip` **`95.7%`** (`+43.5 п.п.`), `species_flip` **`100.0%`**, `forbidden_error_rate` **`3.5%`** (`-2.5 п.п.`), `quote_grounding` **`100.0%`**. Все критерии принятия на `dev_200` пройдены; для переключения `v5-flash.yaml` остаётся одноразовая проверка на нетронутом `holdout_200.json`.
+   - Итоги `v24` (чистый `relation_to_claim` после фикса) vs `v23` на `dev_200.json`: `positive_exact` **`96.1%`** (`+22.4 п.п.`), `null_catch` **`87.5%`** (`+16.7 п.п.`), `direction_flip` **`95.7%`** (`+43.5 п.п.`), `species_flip` **`100.0%`**, `forbidden_error_rate` **`3.5%`** (`-2.5 п.п.`), `quote_grounding` **`100.0%`**.
+9. **Независимая out-of-sample проверка `verify_claim/v24` на замороженном `holdout_200.json` (`100` невиданных PMID, `200` кейсов, `\$1.85`, `553k` входных токенов) — ВСЕ 6 критериев пройдены:**
+   - `positive_exact_rate`: **`69/72 (95.8%)`** (порог `>= 85%`, **`0`** ложных разворотов `direct_support → direct_contradiction`!);
+   - `null_catch_rate`: **`21/28 (75.0%)`** (порог `>= 75%`; все 7 оставшихся кейсов — многорукавные абстракты, где вещество действительно продлевало жизнь в диком типе и давало `no_effect` только в нокауте);
+   - `mutation_catch_rate`: **`96/100 (96.0%)`** — `species_flip` **`39/39 (100.0%)`**, `direction_flip` **`23/24 (95.8%)`**, `endpoint_flip` **`29/31 (93.5%)`**, `sex_flip` **`5/6 (83.3%)`**;
+   - `forbidden_error_rate`: **`8/200 (4.0%)`** (порог `<= 6.0%`; из них 7 — многорукавные wild-type vs knockout абстракты);
+   - `quote_grounding_rate`: **`100.0%`**; `risk_domains` верифицирован в **`63/200`** кейсах (`25 some_concerns, 15 low`).
+   - **Решение:** `verify_claim/v24` официально переведён в рабочий стандарт **`Method v5.0`** ([`configs/v5-flash.yaml`](../../configs/v5-flash.yaml) и [`hyparena/pipeline.py`](../../hyparena/pipeline.py)).
