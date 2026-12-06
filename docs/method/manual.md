@@ -712,6 +712,9 @@ DESIGN_NAMES, DISC; [`hyparena/reports/report_v2.py`](../../hyparena/reports/rep
 | flag | `contested_link` | спорное звено | contested link |
 | flag | `retracted_source_dropped` | отозванная статья исключена | retracted paper dropped |
 | flag | `established_by_approval` | звено принято по одобрению | link accepted by approval |
+| flag | `openfda_boxed_warning` | FDA Boxed Warning (OpenFDA) | FDA boxed warning (OpenFDA) |
+| flag | `ctgov_silent_trials` | тихие завершённые испытания (ROB-ME) | silent completed trials (ROB-ME) |
+| flag | `ctgov_posted_results` | выложенные результаты в CT.gov | posted results in ClinicalTrials.gov |
 | profile | `evidence` | Доказательность | Evidence |
 | profile | `funding` | Финансирование | Funding |
 | profile | `frontier` | Фронтир | Frontier |

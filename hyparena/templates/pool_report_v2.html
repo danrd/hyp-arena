@@ -633,9 +633,27 @@
         const evfHtml = (r.external_validity_flags || []).length
           ? `<p><b>Флаги внешней валидности:</b> ${esc(r.external_validity_flags.join(', '))}.</p>`
           : '';
+        const dos = r.external_dossier || null;
+        let dosHtml = '';
+        if (dos && typeof dos === 'object') {
+          const bits = [];
+          const ct = dos.ctgov || {};
+          if ((ct.posted_trials || []).length) bits.push(`CT.gov результаты: ${ct.posted_trials.map(t => t.nct_id).slice(0, 4).join(', ')}`);
+          if ((ct.silent_prior_count || 0) > 0) bits.push(`ROB-ME тихих испытаний: ${ct.silent_prior_count}/${ct.total_prior_completed || ct.silent_prior_count}`);
+          const fda = dos.openfda || {};
+          if (fda.status === 'ok') bits.push(`OpenFDA: ${fda.boxed_warning_present ? 'Boxed Warning' : 'без Boxed Warning'}${(fda.approved_routes || []).length ? ' (' + fda.approved_routes.join(', ') + ')' : ''}`);
+          const ch = dos.chembl_activity || {};
+          if ((ch.activities || []).length) {
+            const a0 = ch.activities[0];
+            bits.push(`ChEMBL: ${a0.standard_type} ${a0.standard_relation || '='} ${a0.standard_value} ${a0.standard_units || ''} (${ch.activities.length} изм.)`);
+          }
+          const itp = dos.mpd_itp || {};
+          if ((itp.cohorts || []).length) bits.push(`NIA ITP: ${itp.cohorts.length} когорт`);
+          if (bits.length) dosHtml = `<p><b>Внешнее досье:</b> ${esc(bits.join(' · '))}.</p>`;
+        }
         return `<div class="mt-3 text-xs"><h5 class="font-semibold">Из чего складывается реализуемость</h5><table class="tbl w-full"><tbody>${rows}</tbody></table>
           <h5 class="font-semibold mt-2">Диагностика эксперимента</h5>
-          ${adeqHtml}${wdrHtml}${socHtml}${evfHtml}
+          ${adeqHtml}${wdrHtml}${socHtml}${evfHtml}${dosHtml}
           <p><b>Точность:</b> независимые единицы — ${n == null ? 'не указаны' : esc(n)}${pTier}; MDE при 80% мощности — ${d == null ? 'не рассчитан' : f(d, 2)}.</p>${info}</div>`;
       }
       if (!fb || !(fb.parts || []).length) return '';

@@ -314,6 +314,14 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                     implementation=x.get("implementation_readiness"),
                     as_of=as_of or "", experiment_text=x["text"],
                 ).as_dict()
+        if sources is not None and hasattr(sources, "intervention_dossier"):
+            dossier_trace: list[dict] = []
+            try:
+                dossier = sources.intervention_dossier(card, dossier_trace)
+                dossier["provenance"] = dossier_trace
+                x["external_dossier"] = dossier
+            except Exception as exc:                      # noqa: BLE001 - external API trouble never fails a card
+                x["external_dossier"] = {"status": "error", "error": str(exc), "provenance": dossier_trace}
         if check_alternatives and legacy and x["verification"].evidence_profile.gate == "pass":
             alternatives.check(client, checker, card, x["verification"], avoid=frozenset({writer}), log=log)
         x["extra"] = _extra(card, as_of)
@@ -377,6 +385,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                        **({"v3": x["v3"], "v3_alternatives": x.get("v3_alternatives", {})} if "v3" in x else {}),
                        **({"v4": x["v4"]} if "v4" in x else {}),
                        **({"v5": x["v5"]} if "v5" in x else {}),
+                       **({"external_dossier": x["external_dossier"]} if "external_dossier" in x else {}),
                        **({"paper_outcomes": x["paper_outcomes"]} if "paper_outcomes" in x else {}),
                        **({"implementation_readiness": x["implementation_readiness"]} if "implementation_readiness" in x else {}),
                        **({"cross_link": x["cross_link"]} if "cross_link" in x else {})} for x in items],

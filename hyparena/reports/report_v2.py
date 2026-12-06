@@ -145,6 +145,7 @@ def data(rep: dict) -> dict:
             "worst_domain_risk": x.get("worst_domain_risk"),
             "strongest_open_competitor": x.get("strongest_open_competitor"),
             "external_validity_flags": x.get("external_validity_flags") or [],
+            "external_dossier": x.get("external_dossier"),
             "i_unassessed": x.get("i_unassessed", False),
             "endpoint": x.get("endpoint_clinical"), "ai_role": x.get("ai_role") or "none", "trend": x.get("trend_pubmed"),
             "best_design": v.get("best_design_outcome"), "independent": v.get("independent_outcome"), "flags": flag_details(x),
@@ -270,6 +271,29 @@ def flag_details(x: dict) -> list[dict]:
             detail = (f"Звено «{c['text']}» принято как умеренно подтверждённое без поиска: вещество одобрено (ChEMBL, фаза 4) "
                       "и действует на названную в звене мишень.") if c else ""
         out.append({"code": code, "name": FLAG_NAMES.get(code, (code,))[0], "detail": ru_claims(detail)})
+    dos = x.get("external_dossier") or {}
+    if isinstance(dos, dict):
+        fda = dos.get("openfda") or {}
+        if fda.get("boxed_warning_present"):
+            exc = str(fda.get("boxed_warning_excerpt") or "").strip()
+            routes = ", ".join(fda.get("approved_routes") or [])
+            det = f"Зафиксирован FDA Boxed Warning ({routes or 'маршрут не указан'})" + (f": {exc[:180]}" if exc else ".")
+            out.append({"code": "openfda_boxed_warning", "name": FLAG_NAMES["openfda_boxed_warning"][0], "detail": det})
+        ct = dos.get("ctgov") or {}
+        if (ct.get("silent_prior_count") or 0) > 0:
+            out.append({
+                "code": "ctgov_silent_trials",
+                "name": FLAG_NAMES["ctgov_silent_trials"][0],
+                "detail": f"Найдено {ct['silent_prior_count']} из {ct.get('total_prior_completed', ct['silent_prior_count'])} завершённых до среза испытаний без опубликованных результатов (риск публикационного смещения ROB-ME).",
+            })
+        posted = ct.get("posted_trials") or []
+        if posted:
+            ncts = ", ".join(str(t.get("nct_id")) for t in posted[:5] if t.get("nct_id"))
+            out.append({
+                "code": "ctgov_posted_results",
+                "name": FLAG_NAMES["ctgov_posted_results"][0],
+                "detail": f"До среза выложены результаты в реестре ClinicalTrials.gov ({len(posted)}): {ncts}.",
+            })
     return out
 
 
@@ -278,6 +302,9 @@ FLAG_NAMES = {
     "improve_experiment": ("эксперимент оставляет альтернативы", ""), "threats_open": ("эксперимент оставляет методологические угрозы", ""), "find_primary_report": ("найти статью самого испытания", ""),
     "contested_link": ("спорное звено", ""), "retracted_source_dropped": ("отозванная статья исключена", ""),
     "established_by_approval": ("звено принято по одобрению", ""),
+    "openfda_boxed_warning": ("FDA Boxed Warning (OpenFDA)", ""),
+    "ctgov_silent_trials": ("тихие завершённые испытания (ROB-ME)", ""),
+    "ctgov_posted_results": ("выложенные результаты в CT.gov", ""),
 }
 
 

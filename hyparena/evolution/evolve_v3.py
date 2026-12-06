@@ -241,7 +241,13 @@ def evolve(run: dict, units: list[str], extras: dict[str, dict], config: str, it
             entry.update({"child_text": value["text"], "applied": [], "changes": value.get("changes", []), "child_run": child,
                           "cited_pmids": value["cited_pmids"], "cited_found": sorted(set(value["cited_pmids"]) & found),
                           "distance": distance(it["text"], value["text"])})
-            entry["new_hypothesis_after"] = entry["distance"] > NEW_AFTER
+            if ci.get("card"):
+                from hyparena.novelty import proximity as _prox
+                v3d = _prox.is_new_after_3d(card, HypothesisCard.model_validate(ci["card"]))
+                entry["new_after_3d"] = v3d
+                entry["new_hypothesis_after"] = v3d["new_after"]
+            else:
+                entry["new_hypothesis_after"] = entry["distance"] > NEW_AFTER
         entry["child_endpoint"] = endpoint(client, entry["child_text"])
         done["pairs"][u] = entry
         if out_path:

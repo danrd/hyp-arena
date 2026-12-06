@@ -396,6 +396,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                        "strongest_open_competitor": strongest_open, "external_validity_flags": ev_flags_all,
                        "i_unassessed": v4_res.i_unassessed} if v4_res is not None else {}),
                    **({"adequacy": v5_res.adequacy, "adequacy_reasons": v5_res.adequacy_reasons} if v5_res is not None else {}),
+                   **({"external_dossier": it["external_dossier"]} if it.get("external_dossier") else {}),
                    "weakest": weakest["id"] if weakest else None, "strongest": strongest["id"] if strongest else None,
                    "P_if_weakest_moderate": raise_to, "raise_link": raise_link, "support_share": res.support_share, "coverage": res.coverage,
                    "coverage_counts": res.coverage_counts,

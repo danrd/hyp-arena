@@ -474,3 +474,72 @@ def test_kg_reading_eval_scores_positives_nulls_and_mutations():
     assert res["mutation_catch_rate"] == 1.0
     assert res["forbidden_error_rate"] == 0.0
     assert res["quote_grounding_rate"] == 1.0
+
+
+def test_report_v2_surfaces_external_dossier_flags():
+    """Verify `report_v2.flag_details` emits OpenFDA boxed warning, CT.gov ROB-ME silent trials,
+    and CT.gov posted results flags from `external_dossier`."""
+    from hyparena.reports import report_v2
+
+    flags = report_v2.flag_details({
+        "flags": [],
+        "chain": [],
+        "external_dossier": {
+            "openfda": {"status": "ok", "boxed_warning_present": True, "boxed_warning_excerpt": "LACTIC ACIDOSIS", "approved_routes": ["oral"]},
+            "ctgov": {"silent_prior_count": 2, "total_prior_completed": 5, "posted_trials": [{"nct_id": "NCT00001111"}]},
+            "chembl_activity": {"status": "ok", "activities": [{"standard_type": "IC50", "standard_value": "5", "standard_units": "nM"}]},
+            "mpd_itp": {"status": "ok", "cohorts": [{"sex": "male"}]},
+        },
+    })
+    codes = {f["code"] for f in flags}
+    assert codes == {"openfda_boxed_warning", "ctgov_silent_trials", "ctgov_posted_results"}
+    assert "LACTIC ACIDOSIS" in next(f["detail"] for f in flags if f["code"] == "openfda_boxed_warning")
+    assert "2 из 5" in next(f["detail"] for f in flags if f["code"] == "ctgov_silent_trials")
+    assert "NCT00001111" in next(f["detail"] for f in flags if f["code"] == "ctgov_posted_results")
+
+
+def test_v23_lifespan_guard_does_not_leak_related_and_syncs_relation_to_claim(monkeypatch):
+    """Regression test for bug caught on live dev_200 KG reading benchmark (2026-12-06):
+    1. A v23 lifespan record marked `related` (e.g. species/sex mismatch) must stay in `no_stance`,
+       not be promoted into `evidence` by the legacy lifespan direction override.
+    2. When the lifespan direction override flips a `direct_support` record to `refutes`,
+       `rec.relation_to_claim` must stay synchronized as `direct_contradiction`."""
+    monkeypatch.setattr(verifier, "curated", lambda *a, **k: ([], []))
+    monkeypatch.setattr(verifier.pubmed, "fetch", lambda _: {
+        "10": {"title": "Mouse", "year": "2020", "abstract": "Drug X extended mouse lifespan by 15%.", "pubtypes": []},
+        "11": {"title": "Worm", "year": "2020", "abstract": "Drug Y extended worm lifespan by 20%.", "pubtypes": []},
+    })
+
+    # Case 1: Human claim, mouse lifespan paper -> v23 says `related`, must stay in no_stance (not evidence!)
+    card_h = HypothesisCard(
+        id="H_SP", hypothesis_type="interventional", claim_plain="Drug X increases lifespan in humans.",
+        pico={"population": {"species": "human"}, "intervention": [{"type": "compound", "label": "Drug X"}], "outcome": {"metric": "lifespan"}},
+    )
+    claim_h = Claim(id="c1", subject="Drug X", relation="extends_lifespan_in", object="human", qualifiers={"species": "human"}, link="outcome")
+    monkeypatch.setattr(verifier, "ask", lambda *a, **k: ({"records": [{
+        "pmid": "10", "quote": "Drug X extended mouse lifespan by 15%.", "quote_role": "finding",
+        "endpoint": "lifespan", "effect": "increase", "species": "mouse", "relation_to_claim": "related",
+        "qualifiers_match": {"species": "no"}, "intervention_match": "exact",
+    }]}, "test"))
+    cv1 = verifier.verify_claim(None, "test", frozenset(), claim_h, card_h, search="fixed",
+                                expert_pmids=[("10", "fixture")], template_version="v23",
+                                check_subgroups=False, relevance_check=False)
+    assert cv1.evidence == [] and cv1.counterevidence == []
+    assert len(cv1.no_stance) == 1 and cv1.no_stance[0].relation_to_claim == "related"
+
+    # Case 2: Claim says "decreases lifespan", paper says "extended lifespan", LLM erroneously emits direct_support
+    card_w = HypothesisCard(
+        id="H_DIR", hypothesis_type="interventional", claim_plain="Drug Y decreases lifespan in worms.",
+        pico={"population": {"species": "worm"}, "intervention": [{"type": "compound", "label": "Drug Y"}], "outcome": {"metric": "lifespan"}},
+    )
+    claim_w = Claim(id="c1", subject="Drug Y", relation="shortens_lifespan_in", object="worm", qualifiers={"species": "worm"}, link="outcome")
+    monkeypatch.setattr(verifier, "ask", lambda *a, **k: ({"records": [{
+        "pmid": "11", "quote": "Drug Y extended worm lifespan by 20%.", "quote_role": "finding",
+        "endpoint": "lifespan", "effect": "increase", "species": "worm", "relation_to_claim": "direct_support",
+        "qualifiers_match": {"species": "yes"}, "intervention_match": "exact",
+    }]}, "test"))
+    cv2 = verifier.verify_claim(None, "test", frozenset(), claim_w, card_w, search="fixed",
+                                expert_pmids=[("11", "fixture")], template_version="v23",
+                                check_subgroups=False, relevance_check=False)
+    assert cv2.evidence == [] and len(cv2.counterevidence) == 1
+    assert cv2.counterevidence[0].relation_to_claim == "direct_contradiction"

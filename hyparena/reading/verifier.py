@@ -702,11 +702,16 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         effect = r.get("effect") if r.get("effect") in ("increase", "decrease", "no_effect") else "unknown"
         rec.effect = effect
         if need == "lifespan" and rec.endpoint == "lifespan" and rec.quote_role == "finding" and effect != "unknown":
-            # the stance of a lifespan finding follows from its direction, as for DrugAge (code, not the extractor)
-            coded = "supports" if effect == lifespan_wanted(claim) else "refutes"
-            if coded != stance:
-                rec.notes += f"; stance set from the effect direction ({effect}); the extractor said {stance}"
-            stance = coded
+            # the stance of a lifespan finding follows from its direction, as for DrugAge (code, not the extractor).
+            # In v23, do not promote a record already downgraded to related/irrelevant/insufficient (e.g. species or
+            # sex mismatch) back into direct evidence/counterevidence, and keep `relation_to_claim` synchronized.
+            if not v23 or rec.relation_to_claim in ("direct_support", "direct_contradiction", None):
+                coded = "supports" if effect == lifespan_wanted(claim) else "refutes"
+                if coded != stance:
+                    rec.notes += f"; stance set from the effect direction ({effect}); the extractor said {stance}"
+                stance = coded
+                if v23:
+                    rec.relation_to_claim = "direct_support" if coded == "supports" else "direct_contradiction"
         mismatched = [k for k, v in qm.items() if v == "no" and k != "intervention_match"]
         if stance in ("supports", "refutes") and mismatched and set(mismatched) <= set(claim.inherited_from_pico):
             # a mismatch only on a value inherited from PICO: a soft refusal, not a status (spec 7)
