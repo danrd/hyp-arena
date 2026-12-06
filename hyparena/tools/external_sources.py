@@ -63,10 +63,21 @@ class ArticleContext:
     provenance: list[dict] = field(default_factory=list)
 
 
+def _parse_cutoff(as_of: str | None) -> date | None:
+    s = (as_of or "").strip()
+    if not s:
+        return None
+    if len(s) == 4 and s.isdigit():
+        return date(int(s), 1, 1)
+    if len(s) == 7 and s[4] == "-":
+        return date.fromisoformat(f"{s}-01")
+    return date.fromisoformat(s[:10])
+
+
 class ExternalSources:
     def __init__(self, cache: SourceCache, as_of: str | None):
         self.cache = cache
-        self.cutoff = date.fromisoformat(as_of) if as_of else None
+        self.cutoff = _parse_cutoff(as_of)
 
     def search_leads(self, claim, card, mechanism_query: str, trace: list[dict]) -> SearchLeads:
         leads = SearchLeads()

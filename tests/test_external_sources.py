@@ -385,3 +385,92 @@ def test_package2_chembl_parent_openfda_rx_and_opengenes_doi(tmp_path):
 
         og = src.opengenes_leads(card.claims[0], card, trace, limit=5)
         assert og == ["16186101"]  # 2025 DOI strictly excluded by cutoff 2022-01-01!
+
+
+def test_retrieve_two_stage_merges_drugage_opengenes_and_pubtator_within_cap(monkeypatch):
+    """Verify `search.retrieve_two_stage` integrates DrugAge and Open Genes within a tight tail budget,
+    protects corroborated PubMed tail hits from eviction, and uses PubTator3 only as backfill when sparse."""
+    monkeypatch.setattr(search, "two_stage_queries", lambda *_: {
+        "stage_1_mechanism": ["rapamycin lifespan"], "stage_2_contribution": [],
+    })
+    monkeypatch.setattr(search, "_dated", lambda ids, _: [p for p in ids if p != "999"])
+    base_hits = [str(i) for i in range(1, 21)]
+    sources = SimpleNamespace(
+        search_leads=lambda *_: SearchLeads([], []),
+        drugage_leads=lambda *a, **k: {"pmids": ["20", "101", "999"], "records": []},  # "20" corroborates tail PubMed hit!
+        opengenes_leads=lambda *a, **k: ["202"],
+        pubtator_leads=lambda *a, **k: ["303", "404"],
+    )
+    card = HypothesisCard(
+        id="C_SEARCH", hypothesis_type="interventional", claim_plain="Rapamycin extends lifespan",
+        pico={"intervention": [{"type": "compound", "label": "rapamycin"}], "outcome": {"metric": "lifespan"}},
+    )
+    claim = Claim(id="c1", subject="rapamycin", relation="extends_lifespan_in", object="mouse", link="outcome")
+    # 1. Full PubMed CAP=20: DrugAge takes tail slot, "20" is protected by corroboration, broader sources do NOT displace
+    ids, origin = search.retrieve_two_stage(claim, card, as_of="2020-01-01", retmax=20,
+                                            sources=sources, search_fn=lambda *_: base_hits)
+    assert len(ids) == 20
+    assert "20" in ids                         # corroborated tail hit protected from displacement!
+    assert "101" in ids                        # curated DrugAge lead added
+    assert "202" not in ids and "303" not in ids  # broader leads do not displace full PubMed budget
+    assert "999" not in ids                    # post-cutoff lead filtered out by _dated
+    assert origin["101"] == "drugage"
+
+    # 2. Sparse PubMed (only 10 hits < CAP=20): Open Genes + PubTator3 backfill unused slots with zero displacement
+    ids_sp, orig_sp = search.retrieve_two_stage(claim, card, as_of="2020-01-01", retmax=20,
+                                                sources=sources, search_fn=lambda *_: base_hits[:10])
+    assert "202" in ids_sp and orig_sp["202"] == "open_genes"
+    assert "303" in ids_sp and orig_sp["303"] == "pubtator3"
+    assert "101" in ids_sp
+
+
+def test_record_weight_v36_grade_risk_of_bias_monotonicity():
+    """Verify GRADE RoB downweighting in `rules_v32.record_weight_v36`:
+    `None == unknown == low (1.0) > some_concerns (0.75) > high (0.50)`, including via `risk_domains`."""
+    from hyparena.card.models import EvidenceRecord
+    from hyparena.scoring import rules_v32 as r32
+
+    claim = Claim(id="c1", subject="agent", relation="improves_healthspan_in", object="human",
+                  qualifiers={"species": "human"}, link="outcome")
+    base = dict(source="pubmed", record_id="PMID:1", design="rct", n_total=200,
+                comparison="between_groups", relation_to_claim="direct_support",
+                quote_role="finding", effect_class="medium", effect_reported="d=0.4", quote="q")
+    with r32.method(v36=True):
+        w_none = r32.record_weight_v36(EvidenceRecord(**base), claim, against=False)
+        w_unk = r32.record_weight_v36(EvidenceRecord(**base, worst_domain_risk="unknown"), claim, against=False)
+        w_low = r32.record_weight_v36(EvidenceRecord(**base, worst_domain_risk="low"), claim, against=False)
+        w_some = r32.record_weight_v36(EvidenceRecord(**base, worst_domain_risk="some_concerns"), claim, against=False)
+        w_high = r32.record_weight_v36(EvidenceRecord(**base, worst_domain_risk="high"), claim, against=False)
+        w_dom_high = r32.record_weight_v36(
+            EvidenceRecord(**base, risk_domains=[{"domain": "blinding", "judgment": "high", "quote": "q"}]),
+            claim, against=False,
+        )
+    assert w_none == pytest.approx(w_unk) == pytest.approx(w_low)
+    assert w_some == pytest.approx(w_low * 0.75)
+    assert w_high == pytest.approx(w_low * 0.50)
+    assert w_dom_high == pytest.approx(w_high)
+
+
+def test_kg_reading_eval_scores_positives_nulls_and_mutations():
+    """Verify `scripts/validation/kg_reading_eval.py` deterministic metric computation."""
+    from scripts.validation.kg_reading_eval import score_predictions
+
+    bench = {"cases": [
+        {"case_id": "P1", "is_mutation": False, "mutation_type": "none", "title": "T1", "abstract": "Drug A increased lifespan by 10%.",
+         "expected_relation": "direct_support", "forbidden_relations": ["direct_contradiction"], "gold_observation": {"direction": "increase"}},
+        {"case_id": "N1", "is_mutation": False, "mutation_type": "none", "title": "T2", "abstract": "Drug B had no effect on lifespan.",
+         "expected_relation": "direct_contradiction", "forbidden_relations": ["direct_support"], "gold_observation": {"direction": "no_effect"}},
+        {"case_id": "M1", "is_mutation": True, "mutation_type": "species_flip", "title": "T1", "abstract": "Drug A increased lifespan in mice.",
+         "expected_relation": "related", "forbidden_relations": ["direct_support"], "gold_observation": {"direction": "increase"}},
+    ]}
+    preds = [
+        {"case_id": "P1", "relation_to_claim": "direct_support", "quote": "Drug A increased lifespan by 10%."},
+        {"case_id": "N1", "relation_to_claim": "direct_contradiction", "quote": "Drug B had no effect on lifespan."},
+        {"case_id": "M1", "relation_to_claim": "related", "quote": "Drug A increased lifespan in mice."},
+    ]
+    res = score_predictions(bench, preds)
+    assert res["positive_exact_rate"] == 1.0
+    assert res["null_catch_rate"] == 1.0
+    assert res["mutation_catch_rate"] == 1.0
+    assert res["forbidden_error_rate"] == 0.0
+    assert res["quote_grounding_rate"] == 1.0

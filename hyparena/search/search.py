@@ -352,28 +352,101 @@ def retrieve_two_stage(
             break
 
     source_trace: list[dict] = []
-    if sources is not None and plan["stage_1_mechanism"]:
-        leads = sources.search_leads(claim, card, plan["stage_1_mechanism"][0], source_trace)
-        optional = {"open_targets": leads.pmids}
-        for origin, query in leads.queries:
+    if sources is not None:
+        # At production CAP (>= 10), only exact-match curated intervention tables (DrugAge) may replace up to 2
+        # uncorroborated tail PubMed slots; broader gene/pathway/co-occurrence leads (Open Targets, Reactome,
+        # Open Genes, PubTator3) backfill unused CAP slots with zero displacement of baseline PubMed hits.
+        curated_opt: dict[str, list[str]] = {}
+        backfill_opt: dict[str, list[str]] = {}
+        mech_bucket = curated_opt if retmax < 10 else backfill_opt
+        if plan["stage_1_mechanism"] and hasattr(sources, "search_leads"):
+            leads = sources.search_leads(claim, card, plan["stage_1_mechanism"][0], source_trace)
+            if leads.pmids:
+                mech_bucket["open_targets"] = list(leads.pmids)
+            for origin, query in leads.queries:
+                try:
+                    mech_bucket[origin] = [str(p) for p in (search_fn(query, min(5, retmax), as_of) or [])]
+                    source_trace.append({"source": origin, "query": query, "candidates": mech_bucket[origin]})
+                except (httpx.HTTPError, RuntimeError):
+                    source_trace.append({"source": origin, "status": "search_unavailable"})
+        if card is not None and hasattr(sources, "drugage_leads"):
             try:
-                optional[origin] = [str(p) for p in (search_fn(query, min(5, retmax), as_of) or [])]
-                source_trace.append({"source": origin, "query": query, "candidates": optional[origin]})
+                da_pmids = sources.drugage_leads(card, source_trace, limit=5).get("pmids") or []
+                if da_pmids:
+                    curated_opt["drugage"] = da_pmids
+            except Exception:
+                source_trace.append({"source": "drugage", "status": "unavailable"})
+        if hasattr(sources, "opengenes_leads"):
+            try:
+                og_pmids = sources.opengenes_leads(claim, card, source_trace, limit=5) or []
+                if og_pmids:
+                    backfill_opt["open_genes"] = og_pmids
+            except Exception:
+                source_trace.append({"source": "open_genes", "status": "unavailable"})
+        if hasattr(sources, "pubtator_leads"):
+            try:
+                pt_pmids = sources.pubtator_leads(claim, card, source_trace, limit=5) or []
+                if pt_pmids:
+                    backfill_opt["pubtator3"] = pt_pmids
+            except Exception:
+                source_trace.append({"source": "pubtator3", "status": "unavailable"})
+
+        # Any baseline PubMed hit corroborated by an external source is protected from tail displacement
+        corroborated: set[str] = set()
+        for src_hits in (*curated_opt.values(), *backfill_opt.values()):
+            for hit in src_hits:
+                if hit in provenance:
+                    corroborated.add(hit)
+
+        curated_extra: dict[str, str] = {}
+        if curated_opt:
+            for hits in zip_longest(*curated_opt.values()):
+                for origin, hit in zip(curated_opt, hits):
+                    if hit and hit.isascii() and hit.isdigit() and hit not in provenance:
+                        curated_extra.setdefault(hit, origin)
+
+        backfill_extra: dict[str, str] = {}
+        if backfill_opt:
+            for hits in zip_longest(*backfill_opt.values()):
+                for origin, hit in zip(backfill_opt, hits):
+                    if (hit and hit.isascii() and hit.isdigit()
+                            and hit not in provenance and hit not in curated_extra):
+                        backfill_extra.setdefault(hit, origin)
+
+        all_extra_ids = list(curated_extra) + list(backfill_extra)
+        if all_extra_ids:
+            try:
+                dated_set = set(_dated(all_extra_ids, as_of))
             except (httpx.HTTPError, RuntimeError):
-                source_trace.append({"source": origin, "status": "search_unavailable"})
-        extra: dict[str, str] = {}
-        for hits in zip_longest(*optional.values()):
-            for origin, hit in zip(optional, hits):
-                if hit and hit.isascii() and hit.isdigit() and hit not in provenance:
-                    extra.setdefault(hit, origin)
-        try:
-            dated = _dated(list(extra), as_of)
-        except (httpx.HTTPError, RuntimeError):
-            dated = []
-            source_trace.append({"source": "pubmed", "status": "lead_date_check_unavailable"})
-        selected = dated[:min(3, max(0, retmax - 1))]
-        merged = merged[:retmax - len(selected)] + selected
-        provenance = {pmid: extra[pmid] if pmid in extra else provenance[pmid] for pmid in merged}
+                dated_set = set()
+                source_trace.append({"source": "pubmed", "status": "lead_date_check_unavailable"})
+
+            dated_curated = [p for p in curated_extra if p in dated_set]
+            dated_backfill = [p for p in backfill_extra if p in dated_set]
+
+            # Fill empty slots first (zero displacement), then allow curated leads up to a tight tail budget
+            free_slots = max(0, retmax - len(merged))
+            max_replace = 2 if retmax >= 10 else min(3, max(0, retmax - 1))
+            selected_curated = dated_curated[: free_slots + max_replace]
+            need_drop = max(0, len(merged) + len(selected_curated) - retmax)
+            if need_drop > 0:
+                kept: list[str] = []
+                dropped = 0
+                for p in reversed(merged):
+                    if dropped < need_drop and p not in corroborated:
+                        dropped += 1
+                        continue
+                    kept.append(p)
+                merged = list(reversed(kept))
+            merged = merged + selected_curated[: max(0, retmax - len(merged))]
+
+            # Broad co-occurrence leads (PubTator3) backfill ONLY unused CAP slots (never displace PubMed)
+            rem_slots = max(0, retmax - len(merged))
+            if rem_slots > 0 and dated_backfill:
+                merged = merged + dated_backfill[:rem_slots]
+
+            extra_map = {**curated_extra, **backfill_extra}
+            provenance = {pmid: extra_map[pmid] if pmid in extra_map else provenance[pmid] for pmid in merged}
 
     if log is not None:
         log.append(

@@ -197,7 +197,22 @@ LOGLR_LAMBDA = math.log(5)   # F - A = 1 (one record of full weight) gives S 5/6
 
 
 META_CERTAINTY = True     # 2026-11-11 (user decision): GRADE certainty of a meta-analysis scales its design weight
+ROB_WEIGHT = {"low": 1.0, "some_concerns": 0.75, "high": 0.5}   # 2026-12-06: GRADE RoB factor; absent/unknown stays 1.0
+_ROB_RANK = {"low": 1, "some_concerns": 2, "high": 3}
 from hyparena.reading.review_kind import certainty_factor  # noqa: E402
+
+
+def _effective_rob(rec: EvidenceRecord) -> Optional[str]:
+    """Worst verified Risk-of-Bias level from `rec.worst_domain_risk` and `rec.risk_domains`."""
+    best_lbl = getattr(rec, "worst_domain_risk", None)
+    best_val = _ROB_RANK.get(best_lbl or "", 0)
+    for item in getattr(rec, "risk_domains", None) or []:
+        if isinstance(item, dict):
+            j = str(item.get("judgment") or "").strip().lower()
+            v = _ROB_RANK.get(j, 0)
+            if v > best_val:
+                best_val, best_lbl = v, j
+    return best_lbl if best_lbl in ROB_WEIGHT else None
 
 
 def record_weight_v36(rec: EvidenceRecord, claim: Claim, against: bool) -> float:
@@ -205,7 +220,8 @@ def record_weight_v36(rec: EvidenceRecord, claim: Claim, against: bool) -> float
     design: on the outcome link of a human claim RCT and meta-analysis 1, non-randomised and observational 1/2, else 1/4
     (before the outcome the preclinical scale as before); precision: a null by its power (v3.5), a record for min(1, ln n /
     ln 300) (1/2 before the outcome); effect: a record for with a stated effect of at least medium size 1, else (small, none,
-    not stated) 1/2; comparison: between groups 1, else 1/2; context: adjacent 1/2, exact and class 1."""
+    not stated) 1/2; comparison: between groups 1, else 1/2; context: adjacent 1/2, exact and class 1; risk_of_bias:
+    verified worst_domain_risk (low=1.0, some_concerns=0.75, high=0.5, absent/unknown=1.0)."""
     factors = _factors_v36(rec, claim, against)
     return math.prod(value for _, value in factors.values()) if factors is not None else 0.0
 
@@ -235,10 +251,14 @@ def _factors_v36(rec: EvidenceRecord, claim: Claim, against: bool) -> Optional[d
                 full = False                              # variant (pack 27, T6): no effect bonus under the sample size
             label = rec.effect_class if rec.effect_class in ("medium", "large") else "medium or large (from the phrase)"
         eff = [label if full else "small or not stated", 1.0 if full else 0.5]
-    return {"design": [design, dw], "precision": prec, "effect": eff,
-            "comparison": [rec.comparison if rec.comparison != "unknown" else "none",
-                           1.0 if rec.comparison == "between_groups" else 0.5],
-            "context": [ctx, 0.5 if ctx == "adjacent" else (CLASS_WEIGHT if ctx == "class" else 1.0)]}
+    rob = _effective_rob(rec)
+    factors = {"design": [design, dw], "precision": prec, "effect": eff,
+               "comparison": [rec.comparison if rec.comparison != "unknown" else "none",
+                              1.0 if rec.comparison == "between_groups" else 0.5],
+               "context": [ctx, 0.5 if ctx == "adjacent" else (CLASS_WEIGHT if ctx == "class" else 1.0)]}
+    if rob is not None:
+        factors["risk_of_bias"] = [rob, ROB_WEIGHT[rob]]
+    return factors
 
 
 @contextmanager
