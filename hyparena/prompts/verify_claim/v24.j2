@@ -30,8 +30,8 @@ STEP 1 — LITERAL FACTS FIRST (before deciding relation_to_claim):
 - actual_contrast: exact groups, doses, or conditions compared in the quoted result (e.g., "rapamycin 14 ppm vs control diet").
 - actual_system: exact species, sex, strain/disease/age state, and setting (in_vivo / ex_vivo / in_vitro).
 - actual_outcome: exact endpoint/measure reported in the quote.
-- effect (direction ON THE CLAIM'S NAMED OUTCOME): "increase" | "decrease" | "no_effect" | "unknown".
-  POLARITY RULE: express direction on the claim's named outcome metric, watching sign inversions! Example: if the claim says "increases cognitive decline" and the paper reports "improved cognitive performance", that is a DECREASE in decline (opposite direction to the claim, NOT support). If the abstract reports "did not affect", "no significant difference", or "failed to extend", set effect = "no_effect" (NEVER ignore null wording).
+- effect (literal biological direction of the measured variable itself, NOT relative to the claim's verb): "increase" (lifespan extended / variable went up) | "decrease" (lifespan shortened / variable went down) | "no_effect" ("did not affect", "no significant difference", "failed to extend") | "unknown".
+  POLARITY RULE (for Step 3): when comparing observed effect against the claim, watch sign inversions on negatively-framed outcomes! Example: if the claim says "increases cognitive decline" and the paper reports "improved cognitive performance", that is a DECREASE in decline (opposite direction -> direct_contradiction, NOT support). If the claim says "decreases lifespan" and the paper reports "shortened lifespan", both directions match -> direct_support.
 - Multi-arm / multi-outcome abstracts: if an abstract reports a positive effect in one arm (e.g., one dose, sex, or genotype) and no effect in another arm, or a null primary outcome with a positive secondary/subgroup outcome, return one record per distinct arm/outcome (flag subgroup-only positive results with "subgroup_only").
 
 STEP 2 — MATCH AGAINST CLAIM-STATED QUALIFIERS ONLY:

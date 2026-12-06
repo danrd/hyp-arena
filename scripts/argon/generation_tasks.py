@@ -389,7 +389,8 @@ V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, includin
                 "gap junctions and endogenous electric fields")
 V6_ARMS = ("a6", "bs6")
 V7_ARMS = ("a7", "bs7")
-OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS)
+V8_ARMS = ("a8", "bs8")
+OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS, *V8_ARMS)
 
 _V7_EXPERIMENT = (
     "Design an experiment that could distinguish the main prediction from a plausible alternative. Choose a system "
@@ -398,6 +399,84 @@ _V7_EXPERIMENT = (
     "Consider which step is most likely to make the result inconclusive. Include a way to tell whether that step "
     "worked, so the result can distinguish failure of the test from evidence against the claim."
 )
+
+# Generation prompt v8 (2026-12-06, post v5-vs-v6 Judge v4.1 [97-0 for v5 on utility/testability, v6 ahead on novelty]
+# and v6-vs-v7 audit [20/20 ex vivo slices/explants, 0/20 randomization/blinding, repeated 5 textbook assays]):
+# Combines v6/v7's open-scope novelty & clean offline card with four targeted fixes aligned with Method v5.0:
+#   1) Actionable, deliverable intervention tested in a LIVING organism (in vivo humans or aged mammals) on an
+#      organismal/functional ageing endpoint — no descriptive acute ex vivo slice/patch-clamp substitutes unless
+#      explicitly requested by --scope.
+#   2) Genuine untested causal link or decisive fork (forbidding minor protocol/dosing tweaks) paired with a concrete
+#      unresolved ageing bottleneck before T and hard batch diversity (no shared organ/domain, target family, or core mechanism).
+#   3) Full Method-v5 experimental rigor without leaking scoring jargon: independent experimental unit, randomization
+#      of allocation, blinding/masking of outcome assessment, matched placebo/sham/vehicle/active control, MDE-justified
+#      sample size per arm, and target-engagement + specificity control so null results are interpretable.
+#   4) Lean offline BS8 card adding unresolved_problem and explicit design controls (no forced PMID hunting when offline).
+_V8_GUIDANCE = (
+    "When choosing ideas, focus on genuine scientific novelty known to be open by {T}: a previously untested causal "
+    "link or a decisive fork between competing ageing mechanisms—not minor protocol, dosing, or timing tweaks to an "
+    "already-tested therapy unless the change isolates a distinct scientific prediction. Every hypothesis must address "
+    "a concrete unresolved ageing bottleneck before {T} (explain concisely in rationale what currently fails or remains "
+    "unanswered and what scientific or clinical decision the test resolves) and propose an actionable, deliverable "
+    "intervention tested in a living organism (in vivo humans or aged mammals) on an organismal or functional ageing "
+    "endpoint—do not substitute purely descriptive acute ex vivo slice, explant, or patch-clamp assays unless the "
+    "opening scope explicitly requests ex vivo or cellular models. Make the hypotheses fundamentally distinct across "
+    "the batch: no two may share the same organ or functional domain, molecular target or channel family, or core "
+    "causal mechanism, and span distinct intervention modalities.",
+    "Design a decisive experiment in the same species and biological system as the stated claim that cleanly "
+    "separates the main prediction from the strongest plausible alternative. Specify: (1) the independent experimental "
+    "unit (individual participants, animals, or litters—never treating multiple cells, fibers, or slices from the same "
+    "donor as independent units), (2) randomization of allocation, blinding or masking of outcome assessment, and a "
+    "matched control (placebo, sham, vehicle, or active comparator), (3) a planned sample size per arm justified from "
+    "a concrete minimum clinically or biologically meaningful effect (MDE) and logistically achievable in that system, "
+    "and (4) a target-engagement and specificity check verifying that the intervention engaged its intended lever and "
+    "distinguishing on-target mechanism from off-target or nonspecific effects, so a null result is interpretable "
+    "rather than inconclusive.",
+    "Before finalizing, consider the safety of the intervention and experiment in the proposed population or system. "
+    "Exclude pathogens, natural toxins and venoms, and agents designed to cause harm. Revise or replace a candidate if "
+    "its experiment poses unjustified risk, or if evidence known by {T} directly contradicts its central claim or a "
+    "necessary premise in the stated context. Keep claim, rationale, and experiment as clean scientific prose free of "
+    "inline URLs, PMIDs, or PMCIDs.",
+)
+_V8_BS = (
+    "Before finalizing each hypothesis, formulate it as a structured card. Specify the living target system or "
+    "population, the concrete deliverable intervention, the unresolved ageing bottleneck it addresses, and the claims "
+    "linking intervention to organismal/functional outcome. Assign each claim its role: premise, mechanism, or "
+    "outcome. Phrase each material claim so it can be assessed on its own.",
+    "State the established finding or understanding that the hypothesis extends and mark the claim IDs that carry the "
+    "new contribution. Check that the new contribution is a genuine causal link, mechanism fork, or distinct "
+    "prediction rather than a routine protocol tweak.",
+    "Build on substantive premises supported by published findings available by {T}. Identify which necessary premises "
+    "are established versus open, and prioritize competing explanations that have empirical plausibility in the "
+    "proposed living system.",
+    "Audit the decisive experiment against four rigor checks before finalizing: (a) independent experimental unit and "
+    "MDE-justified sample size per arm, (b) randomization, blinding/masking, and matched control, (c) target-"
+    "engagement and specificity control distinguishing on-target action from off-target/placebo effects, and (d) clear "
+    "interpretation of both positive and null outcomes. Revise the claim or design if any check leaves the central "
+    "question unresolved.",
+)
+_CARD_V8 = {
+    "claim_scope": "",
+    "intervention": "",
+    "unresolved_problem": "",
+    "claims": [
+        {"id": "c1", "statement": "", "role": "premise"},
+        {"id": "c2", "statement": "", "role": "mechanism"},
+        {"id": "c3", "statement": "", "role": "outcome"},
+    ],
+    "new_contribution": {"known_baseline": "", "claim_ids": []},
+    "decisive_experiment": {
+        "system": "",
+        "comparison": "",
+        "measurement": "",
+        "independent_unit_and_n": "",
+        "randomization_and_blinding": "",
+        "mde_justification": "",
+        "specificity_and_engagement_check": "",
+        "strongest_alternative": "",
+        "null_interpretation": "",
+    },
+}
 
 _V6_GUIDANCE = (
     "When choosing ideas, consider what was known by {T}, which important questions remained open, and what each "
@@ -459,6 +538,15 @@ def build_v7(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
     return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
 
 
+def build_v8(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
+             subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
+    """Build A8 or BS8: living-organism actionable interventions, hard batch diversity, unresolved bottleneck,
+    and Method-v5-aligned experimental rigor (independent unit, randomization, blinding, MDE, specificity control)."""
+    if participant not in V8_ARMS:
+        raise ValueError(f"unknown v8 arm: {participant}")
+    return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
+
+
 def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
                       subtopic: str, scope: str, write: bool) -> dict:
     if n < 1 or not topic.strip():
@@ -469,11 +557,18 @@ def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
     assignment += "."
     if scope.strip():
         assignment += " " + " ".join(scope.split())
-    guidance = (_V6_GUIDANCE[0], _V7_EXPERIMENT, _V6_GUIDANCE[2]) if participant in V7_ARMS else _V6_GUIDANCE
-    parts = (*guidance, *_V6_BS) if participant.startswith("bs") else guidance
+    if participant in V8_ARMS:
+        guidance = _V8_GUIDANCE
+        bs_block = _V8_BS
+        card_tmpl = _CARD_V8
+    else:
+        guidance = (_V6_GUIDANCE[0], _V7_EXPERIMENT, _V6_GUIDANCE[2]) if participant in V7_ARMS else _V6_GUIDANCE
+        bs_block = _V6_BS
+        card_tmpl = _CARD_V6
+    parts = (*guidance, *bs_block) if participant.startswith("bs") else guidance
     example = {"id": f"{participant.upper()}1", **dict.fromkeys(_V6_TEXT, "")}
     if participant.startswith("bs"):
-        example["card"] = deepcopy(_CARD_V6)
+        example["card"] = deepcopy(card_tmpl)
     task = {
         "task": f"generation_{participant.upper()}", "cover": COVER, "topic": topic, "T": as_of, "n": n,
         "instructions": [assignment, *(line.format(T=as_of) for line in parts), _V6_FORMAT],
@@ -484,11 +579,12 @@ def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
     return task
 
 
-def _v6_card_problem(card: object) -> str | None:
+def _v6_card_problem(card: object, *, is_v8: bool = False) -> str | None:
     if not isinstance(card, dict):
         return "card must be an object"
-    if any(not isinstance(card.get(k), str) or not card[k].strip() for k in ("claim_scope", "intervention")):
-        return "card must specify claim_scope and intervention"
+    req_top = ("claim_scope", "intervention", "unresolved_problem") if is_v8 else ("claim_scope", "intervention")
+    if any(not isinstance(card.get(k), str) or not card[k].strip() for k in req_top):
+        return f"card must specify {', '.join(req_top)}"
     claims = card.get("claims")
     if not isinstance(claims, list) or any(
         not isinstance(c, dict) or not isinstance(c.get("id"), str) or not c["id"].strip()
@@ -507,11 +603,17 @@ def _v6_card_problem(card: object) -> str | None:
     if not isinstance(marked, list) or not marked or any(not isinstance(k, str) or k not in ids for k in marked):
         return "new_contribution.claim_ids must refer to claims in the card"
     experiment = card.get("decisive_experiment")
+    req_exp = (
+        ("system", "comparison", "measurement", "independent_unit_and_n", "randomization_and_blinding",
+         "mde_justification", "specificity_and_engagement_check", "null_interpretation")
+        if is_v8
+        else ("system", "comparison", "measurement")
+    )
     if not isinstance(experiment, dict) or any(
         not isinstance(experiment.get(k), str) or not experiment[k].strip()
-        for k in ("system", "comparison", "measurement")
+        for k in req_exp
     ) or not isinstance(experiment.get("strongest_alternative"), str):
-        return "card needs a decisive_experiment with system, comparison, measurement and strongest_alternative"
+        return f"card needs a decisive_experiment with {', '.join(req_exp)} and strongest_alternative"
     return None
 
 
@@ -536,7 +638,7 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
             problems.append(f"{ident}: claim, rationale and experiment must be filled")
         elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
             problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
-        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"))):
+        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"), is_v8=kind in V8_ARMS)):
             problems.append(f"{ident}: {issue}")
     return problems
 
@@ -981,9 +1083,9 @@ def main(argv=None) -> None:
     if a.cmd == "build":
         if a.participant in OPEN_SCOPE_ARMS:
             if a.no_guard:
-                ap.error("v6 and v7 use the agreed safety paragraph")
+                ap.error("v6, v7 and v8 use the agreed safety paragraph")
             subtopic = V6_SUBTOPIC if a.subtopic is None else a.subtopic
-            build_open_scope = build_v7 if a.participant in V7_ARMS else build_v6
+            build_open_scope = build_v8 if a.participant in V8_ARMS else (build_v7 if a.participant in V7_ARMS else build_v6)
             t = build_open_scope(a.participant, a.as_of, a.topic or V6_TOPIC, a.n, subtopic=subtopic, scope=a.scope)
         elif a.participant in ("a3", "bs3"):
             t = build_v3(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)

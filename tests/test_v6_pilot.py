@@ -85,3 +85,40 @@ def test_v7_only_changes_experiment_guidance():
             k: v for k, v in new_fields.items() if k != "id"
         }
         assert "tools" not in request_body(v7)
+
+
+def test_v8_adds_in_vivo_rigor_diversity_and_v5_card_checks():
+    scope = "Target age-related loss of function."
+    a8 = generation.build_v8("a8", T, scope=scope, write=False)
+    bs8 = generation.build_v8("bs8", T, scope=scope, write=False)
+    assert bs8["instructions"][:4] == a8["instructions"][:4]
+    assert bs8["instructions"][-1] == a8["instructions"][-1]
+    assert "living organism" in a8["instructions"][1]
+    assert "no two may share the same organ" in a8["instructions"][1]
+    assert "randomization" in a8["instructions"][2] and "blinding" in a8["instructions"][2]
+    assert "MDE" in a8["instructions"][2] and "specificity check" in a8["instructions"][2]
+    assert "tools" not in request_body(a8) and "tools" not in request_body(bs8)
+
+    card = {
+        "claim_scope": "older adults in vivo", "intervention": "oral small-molecule channel modulator",
+        "unresolved_problem": "Age-related gait decline lacks a targeted neuromuscular conduction therapy.",
+        "claims": [
+            {"id": "c1", "statement": "Channel hyperactivity limits motoneuron firing", "role": "premise"},
+            {"id": "c2", "statement": "Modulator restores conduction velocity", "role": "mechanism"},
+            {"id": "c3", "statement": "Modulator improves gait speed in older adults", "role": "outcome"},
+        ],
+        "new_contribution": {"known_baseline": "Channel expression rises with age", "claim_ids": ["c2", "c3"]},
+        "decisive_experiment": {
+            "system": "human in vivo", "comparison": "drug vs matched placebo", "measurement": "4-m gait speed",
+            "independent_unit_and_n": "individual participants, n=60 per arm",
+            "randomization_and_blinding": "central 1:1 randomization, double-blind",
+            "mde_justification": "80% power for 0.10 m/s MCID",
+            "specificity_and_engagement_check": "compound muscle action potential + inactive enantiomer check",
+            "strongest_alternative": "nonspecific arousal/practice effect",
+            "null_interpretation": "if engagement holds but gait unchanged, refutes causal link",
+        },
+    }
+    row = {"id": "BS81", "claim": "example", "rationale": "example", "experiment": "example", "card": card}
+    assert not generation._v6_format_problems("bs8", {"hypotheses": [row]}, 1)
+    card["decisive_experiment"]["randomization_and_blinding"] = ""
+    assert "randomization_and_blinding" in generation._v6_format_problems("bs8", {"hypotheses": [row]}, 1)[0]

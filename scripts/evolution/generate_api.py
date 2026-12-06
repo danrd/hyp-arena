@@ -25,7 +25,11 @@ API_LINE = ("You may use web search to find and check papers. Cite only papers p
 
 
 def allows_literature_search(task: dict) -> bool:
-    return task.get("task") not in {"generation_A6", "generation_BS6", "generation_A7", "generation_BS7"}
+    return task.get("task") not in {
+        "generation_A6", "generation_BS6",
+        "generation_A7", "generation_BS7",
+        "generation_A8", "generation_BS8",
+    }
 
 
 def prompt(task: dict) -> str:

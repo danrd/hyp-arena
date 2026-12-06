@@ -577,6 +577,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
     keep_no_stance = int(version.lstrip("v") or 0) >= 6     # v3 templates
     v18 = int(version.lstrip("v") or 0) >= 18               # the record fields: outcome match, measure, effect numbers
     v23 = int(version.lstrip("v") or 0) >= 23               # Method v4: two-step factual comparison + relation_to_claim
+    v24 = int(version.lstrip("v") or 0) >= 24               # standalone unified relation_to_claim with explicit polarity rule
     own_part = claim.role == "alternative" or claim.note == ALTERNATIVE_NOTE
     # only v18 asks the three answers per abstract and sends a reply back when they disagree with the finding (it lost
     # precision on pack 16); v19 is v17 with the record fields
@@ -710,7 +711,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         need = claim_endpoint(claim)
         effect = r.get("effect") if r.get("effect") in ("increase", "decrease", "no_effect") else "unknown"
         rec.effect = effect
-        if need == "lifespan" and rec.endpoint == "lifespan" and rec.quote_role == "finding" and effect != "unknown":
+        if not v24 and need == "lifespan" and rec.endpoint == "lifespan" and rec.quote_role == "finding" and effect != "unknown":
             # the stance of a lifespan finding follows from its direction, as for DrugAge (code, not the extractor).
             # In v23, do not promote a record already downgraded to related/irrelevant/insufficient (e.g. species or
             # sex mismatch) back into direct evidence/counterevidence, and keep `relation_to_claim` synchronized.
