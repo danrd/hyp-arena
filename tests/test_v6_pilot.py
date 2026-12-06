@@ -69,37 +69,33 @@ def test_raw_judge_v4_joins_and_reconciles_190_pairs():
     assert (first["score_a"], first["score_b"], first["sum_winner"]) == (3.0, 1.0, "H01")
 
 
-def test_v7_only_changes_experiment_guidance():
-    for old_arm, new_arm in (("a6", "a7"), ("bs6", "bs7")):
-        v6 = generation.build_v6(old_arm, T, scope="Use human skeletal muscle.", write=False)
-        v7 = generation.build_v7(new_arm, T, scope="Use human skeletal muscle.", write=False)
-        assert v6["instructions"][:2] == v7["instructions"][:2]
-        assert v6["instructions"][3:] == v7["instructions"][3:]
-        experiment = v7["instructions"][2]
-        assert "independent experimental unit" in experiment
-        assert "planned sample size" in experiment
-        assert "failure of the test from evidence against the claim" in experiment
-        old_fields = v6["answer_format"]["hypotheses"][0]
-        new_fields = v7["answer_format"]["hypotheses"][0]
-        assert {k: v for k, v in old_fields.items() if k != "id"} == {
-            k: v for k, v in new_fields.items() if k != "id"
-        }
-        assert "tools" not in request_body(v7)
+def test_v7_is_universal_and_combines_n_rigor_diversity_and_card_checks():
+    scope = "Use human skeletal muscle."
+    a7 = generation.build_v7("a7", T, scope=scope, write=False)
+    bs7 = generation.build_v7("bs7", T, scope=scope, write=False)
+    assert bs7["instructions"][:4] == a7["instructions"][:4]
+    assert bs7["instructions"][-1] == a7["instructions"][-1]
+    assert "Use human skeletal muscle." in a7["instructions"][0]
 
-
-def test_v8_is_universal_and_adds_rigor_diversity_and_v5_card_checks():
-    a8 = generation.build_v8("a8", T, write=False)
-    bs8 = generation.build_v8("bs8", T, write=False)
-    assert bs8["instructions"][:4] == a8["instructions"][:4]
-    assert bs8["instructions"][-1] == a8["instructions"][-1]
     # Universal open-scope guarantee: no hardcoded species or ban on ex vivo/cellular systems in base prompt
-    joined = " ".join(a8["instructions"]).lower()
+    open_a7 = generation.build_v7("a7", T, write=False)
+    joined = " ".join(open_a7["instructions"]).lower()
     assert "living organism" not in joined and "aged mammals" not in joined and "in vivo humans" not in joined
-    assert "experimental template" in a8["instructions"][1]
-    assert "no two may share the same organ or system" in a8["instructions"][1]
-    assert "randomization" in a8["instructions"][2] and "blinding" in a8["instructions"][2]
-    assert "MDE" in a8["instructions"][2] and "specificity check" in a8["instructions"][2]
-    assert "tools" not in request_body(a8) and "tools" not in request_body(bs8)
+
+    # Diversity & decision-value requirements
+    assert "experimental template" in open_a7["instructions"][1]
+    assert "no two may share the same organ or system" in open_a7["instructions"][1]
+
+    # Combined experiment rigor (original v7 N/exploratory/step-check + MDE/randomization/blinding/specificity)
+    experiment = open_a7["instructions"][2]
+    assert "independent experimental unit" in experiment
+    assert "planned sample size" in experiment
+    assert "whether exploratory or confirmatory" in experiment
+    assert "most likely to make the result inconclusive" in experiment
+    assert "failure of the test from evidence against the claim" in experiment
+    assert "randomization" in experiment and "blinding" in experiment
+    assert "MDE" in experiment and "specificity check" in experiment
+    assert "tools" not in request_body(open_a7) and "tools" not in request_body(bs7)
 
     card = {
         "claim_scope": "aged mouse cortical tissue", "intervention": "selective channel modulator",
@@ -120,7 +116,7 @@ def test_v8_is_universal_and_adds_rigor_diversity_and_v5_card_checks():
             "null_interpretation": "if conductance is restored without velocity recovery, refutes causal link",
         },
     }
-    row = {"id": "BS81", "claim": "example", "rationale": "example", "experiment": "example", "card": card}
-    assert not generation._v6_format_problems("bs8", {"hypotheses": [row]}, 1)
+    row = {"id": "BS71", "claim": "example", "rationale": "example", "experiment": "example", "card": card}
+    assert not generation._v6_format_problems("bs7", {"hypotheses": [row]}, 1)
     card["decisive_experiment"]["randomization_and_blinding"] = ""
-    assert "randomization_and_blinding" in generation._v6_format_problems("bs8", {"hypotheses": [row]}, 1)[0]
+    assert "randomization_and_blinding" in generation._v6_format_problems("bs7", {"hypotheses": [row]}, 1)[0]

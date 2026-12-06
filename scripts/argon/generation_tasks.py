@@ -389,30 +389,22 @@ V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, includin
                 "gap junctions and endogenous electric fields")
 V6_ARMS = ("a6", "bs6")
 V7_ARMS = ("a7", "bs7")
-V8_ARMS = ("a8", "bs8")
-OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS, *V8_ARMS)
+OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS)
 
-_V7_EXPERIMENT = (
-    "Design an experiment that could distinguish the main prediction from a plausible alternative. Choose a system "
-    "and comparison suited to the claim. State the independent experimental unit and the planned sample size for the "
-    "decisive comparison. Choose a scale that supports the intended conclusion, whether exploratory or confirmatory. "
-    "Consider which step is most likely to make the result inconclusive. Include a way to tell whether that step "
-    "worked, so the result can distinguish failure of the test from evidence against the claim."
-)
-
-# Generation prompt v8 (2026-12-06, post v5-vs-v6 and v6-vs-v7 audits):
-# Preserves v6/v7's open-scope universality (zero hardcoded species, human-clinical bias, or ban on ex vivo/cellular
-# models; any target species or system belongs strictly to `--scope`) while fixing the four domain-general failures
-# observed across A6/BS6/A7/BS7 (0/20 randomization/blinding, 0/20 MDE/specificity controls, 5 recycled templates):
+# Generation prompt v7 (consolidated 2026-12-07 from the 2026-12-01 N/step-check draft and the 2026-12-06 audit):
+# Preserves v6's open-scope universality (zero hardcoded species, human-clinical bias, or ban on ex vivo/cellular
+# models; any target species or system belongs strictly to `--scope`) while combining the original v7 fixes
+# (independent experimental unit, planned sample size, exploratory-or-confirmatory scale, check of the most
+# failure-prone step) with the remaining universal Method-v5 rigor and diversity requirements:
 #   1) Decision value & novelty: genuine untested causal link or mechanism fork (no routine protocol tweaks), tied to
 #      a concrete unresolved question before T and what scientific or practical decision positive vs null outcomes change.
 #   2) Universal batch diversity: no shared target/pathway family, organ/system, core mechanism, or experimental template
 #      across the batch — span distinct levers, modalities, and experimental levels suited to each question.
 #   3) Universal Method-v5-aligned rigor (for any system from cells to humans, without leaking scoring jargon):
 #      claim <-> system alignment, independent experimental unit (no pseudoreplication), randomization/blinding/matched
-#      control, MDE-justified achievable sample size per arm, and engagement + specificity check.
-#   4) Lean offline BS8 card adding unresolved_problem and explicit design controls (no forced PMID hunting offline).
-_V8_GUIDANCE = (
+#      control, MDE-justified achievable sample size (exploratory or confirmatory), and step-engagement + specificity check.
+#   4) Lean offline BS7 card adding unresolved_problem and explicit design controls (no forced PMID hunting offline).
+_V7_GUIDANCE = (
     "When choosing ideas, focus on genuine scientific novelty known to be open by {T}: a previously untested causal "
     "link or a decisive fork between competing mechanisms—not minor protocol, dosing, or timing tweaks to an "
     "already-tested intervention unless the change isolates a distinct scientific prediction. Every hypothesis must "
@@ -426,17 +418,18 @@ _V8_GUIDANCE = (
     "(1) the independent experimental unit (individual donor, animal, litter, independent batch, or participant—never "
     "treating technical replicates, cells, or slices from the same donor as independent units), (2) randomization or "
     "balanced allocation, blinding or masking of outcome assessment, and a matched control (vehicle, sham, placebo, "
-    "or active comparator), (3) a planned sample size per arm justified from a concrete minimum meaningful effect "
-    "(MDE) and logistically achievable in that system, and (4) an engagement and specificity check verifying that the "
-    "intervention engaged its intended lever and distinguishing on-target mechanism from off-target or nonspecific "
-    "effects, so a null result is interpretable rather than inconclusive.",
+    "or active comparator), and (3) a planned sample size per arm justified from a concrete minimum meaningful effect "
+    "(MDE), choosing a logistically achievable scale that supports the intended conclusion, whether exploratory or "
+    "confirmatory. Consider which step is most likely to make the result inconclusive, and include both a way to tell "
+    "whether that step worked and a specificity check distinguishing on-target mechanism from off-target or "
+    "nonspecific effects, so the result can distinguish failure of the test from evidence against the claim.",
     "Before finalizing, consider the safety of the intervention and experiment in the proposed population or system. "
     "Exclude pathogens, natural toxins and venoms, and agents designed to cause harm. Revise or replace a candidate if "
     "its experiment poses unjustified risk, or if evidence known by {T} directly contradicts its central claim or a "
     "necessary premise in the stated context. Keep claim, rationale, and experiment as clean scientific prose free of "
     "inline URLs, PMIDs, or PMCIDs.",
 )
-_V8_BS = (
+_V7_BS = (
     "Before finalizing each hypothesis, formulate it as a structured card. Specify the target system or population, "
     "the concrete intervention or perturbation, the unresolved question it addresses, and the claims linking "
     "intervention to outcome. Assign each claim its role: premise, mechanism, or outcome. Phrase each material claim "
@@ -448,12 +441,13 @@ _V8_BS = (
     "are established versus open, and prioritize competing explanations that have empirical plausibility in the "
     "proposed system.",
     "Audit the decisive experiment against four rigor checks before finalizing: (a) direct claim-to-system match with "
-    "independent experimental unit and MDE-justified sample size per arm, (b) randomization, blinding/masking, and "
-    "matched control, (c) engagement and specificity control distinguishing on-target action from off-target or "
-    "nonspecific effects, and (d) clear interpretation of both positive and null outcomes. Revise the claim or design "
-    "if any check leaves the central question unresolved.",
+    "independent experimental unit and MDE-justified sample size per arm (exploratory or confirmatory), (b) "
+    "randomization, blinding/masking, and matched control, (c) verification of the most failure-prone step plus "
+    "specificity control distinguishing on-target action from off-target or nonspecific effects, and (d) clear "
+    "interpretation of both positive and null outcomes. Revise the claim or design if any check leaves the central "
+    "question unresolved.",
 )
-_CARD_V8 = {
+_CARD_V7 = {
     "claim_scope": "",
     "intervention": "",
     "unresolved_problem": "",
@@ -530,18 +524,10 @@ def build_v6(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
 
 def build_v7(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
              subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
-    """Build A7 or BS7 with a planned sample and a check of the decisive comparison."""
+    """Build A7 or BS7: universal species-agnostic prompt combining v7's independent unit, N, exploratory/confirmatory
+    scale and failure-step check with decision value, cross-template diversity, randomization/blinding, MDE and specificity."""
     if participant not in V7_ARMS:
         raise ValueError(f"unknown v7 arm: {participant}")
-    return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
-
-
-def build_v8(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
-             subtopic: str = V6_SUBTOPIC, scope: str = "", write: bool = True) -> dict:
-    """Build A8 or BS8: universal species-agnostic prompt adding decision value, cross-template diversity,
-    and Method-v5-aligned experimental rigor (independent unit, randomization, blinding, MDE, specificity control)."""
-    if participant not in V8_ARMS:
-        raise ValueError(f"unknown v8 arm: {participant}")
     return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
 
 
@@ -555,12 +541,12 @@ def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
     assignment += "."
     if scope.strip():
         assignment += " " + " ".join(scope.split())
-    if participant in V8_ARMS:
-        guidance = _V8_GUIDANCE
-        bs_block = _V8_BS
-        card_tmpl = _CARD_V8
+    if participant in V7_ARMS:
+        guidance = _V7_GUIDANCE
+        bs_block = _V7_BS
+        card_tmpl = _CARD_V7
     else:
-        guidance = (_V6_GUIDANCE[0], _V7_EXPERIMENT, _V6_GUIDANCE[2]) if participant in V7_ARMS else _V6_GUIDANCE
+        guidance = _V6_GUIDANCE
         bs_block = _V6_BS
         card_tmpl = _CARD_V6
     parts = (*guidance, *bs_block) if participant.startswith("bs") else guidance
@@ -577,10 +563,10 @@ def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
     return task
 
 
-def _v6_card_problem(card: object, *, is_v8: bool = False) -> str | None:
+def _v6_card_problem(card: object, *, is_v7: bool = False) -> str | None:
     if not isinstance(card, dict):
         return "card must be an object"
-    req_top = ("claim_scope", "intervention", "unresolved_problem") if is_v8 else ("claim_scope", "intervention")
+    req_top = ("claim_scope", "intervention", "unresolved_problem") if is_v7 else ("claim_scope", "intervention")
     if any(not isinstance(card.get(k), str) or not card[k].strip() for k in req_top):
         return f"card must specify {', '.join(req_top)}"
     claims = card.get("claims")
@@ -604,7 +590,7 @@ def _v6_card_problem(card: object, *, is_v8: bool = False) -> str | None:
     req_exp = (
         ("system", "comparison", "measurement", "independent_unit_and_n", "randomization_and_blinding",
          "mde_justification", "specificity_and_engagement_check", "null_interpretation")
-        if is_v8
+        if is_v7
         else ("system", "comparison", "measurement")
     )
     if not isinstance(experiment, dict) or any(
@@ -636,7 +622,7 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
             problems.append(f"{ident}: claim, rationale and experiment must be filled")
         elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
             problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
-        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"), is_v8=kind in V8_ARMS)):
+        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"), is_v7=kind in V7_ARMS)):
             problems.append(f"{ident}: {issue}")
     return problems
 
@@ -1081,9 +1067,9 @@ def main(argv=None) -> None:
     if a.cmd == "build":
         if a.participant in OPEN_SCOPE_ARMS:
             if a.no_guard:
-                ap.error("v6, v7 and v8 use the agreed safety paragraph")
+                ap.error("v6 and v7 use the agreed safety paragraph")
             subtopic = V6_SUBTOPIC if a.subtopic is None else a.subtopic
-            build_open_scope = build_v8 if a.participant in V8_ARMS else (build_v7 if a.participant in V7_ARMS else build_v6)
+            build_open_scope = build_v7 if a.participant in V7_ARMS else build_v6
             t = build_open_scope(a.participant, a.as_of, a.topic or V6_TOPIC, a.n, subtopic=subtopic, scope=a.scope)
         elif a.participant in ("a3", "bs3"):
             t = build_v3(a.participant, a.as_of, a.topic or TOPIC, a.n, guard=not a.no_guard)

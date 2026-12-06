@@ -18,8 +18,7 @@ ARMS = ("a5", "bs5", "a6", "bs6")
 PILOTS = {
     "v5-v6": ARMS,
     "v6-v7": ("a6", "bs6", "a7", "bs7"),
-    "v7-v8": ("a7", "bs7", "a8", "bs8"),
-    "v5-v8": ("a5", "bs5", "a8", "bs8"),
+    "v5-v7": ("a5", "bs5", "a7", "bs7"),
 }
 
 
@@ -77,8 +76,8 @@ def main():
         parser.error("task IDs must match their arm")
     if len({(task["T"], task["n"]) for task in tasks.values()}) != 1:
         parser.error("all tasks must use the same cutoff and pool size")
-    if args.pilot in ("v6-v7", "v7-v8") and len({task["instructions"][0] for task in tasks.values()}) != 1:
-        parser.error(f"the {args.pilot} comparison requires the same opening task paragraph")
+    if args.pilot == "v6-v7" and len({task["instructions"][0] for task in tasks.values()}) != 1:
+        parser.error("the v6/v7 comparison requires the same opening task paragraph")
     if args.dry_run:
         print(json.dumps({arm: {"model": MODEL, "search": allows_literature_search(task), "n": task["n"],
                                 "cutoff": task["T"]} for arm, task in tasks.items()}, indent=2))
