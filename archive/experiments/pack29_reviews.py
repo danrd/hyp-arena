@@ -3,9 +3,9 @@ Code draws 60 Cochrane reviews on older adults (2021-2025) from a fixed PubMed q
 (intervention -> main outcome -> population), the pooled result as a label, its GRADE certainty and the years of the studies
 that the pooled estimate contains; code checks it and sets T from the study years.
 
-    python -m scripts.argon.pack29_reviews build    # free: longevity-kg/reviews/argon-2026-11-17/pack_29_{1,2,3}_task.json
-    python -m scripts.argon.pack29_reviews build-rest   # free: pack 30, the rest of the pool, parts of 20
-    python -m scripts.argon.pack29_reviews check [--pack 30]   # free, after the answers: PMIDs, quotes, study years, T
+    python -m archive.experiments.pack29_reviews build    # free: longevity-kg/reviews/argon-2026-11-17/pack_29_{1,2,3}_task.json
+    python -m archive.experiments.pack29_reviews build-rest   # free: pack 30, the rest of the pool, parts of 20
+    python -m archive.experiments.pack29_reviews check [--pack 30]   # free, after the answers: PMIDs, quotes, study years, T
 """
 from __future__ import annotations
 

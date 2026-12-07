@@ -1,6 +1,6 @@
 import pytest
 
-from scripts.scoring.pilot_novelty_rescore import cap_novelty
+from archive.experiments.pilot_novelty_rescore import cap_novelty
 
 
 @pytest.mark.parametrize(("level", "relation", "species", "distinct", "strict", "broad"), [

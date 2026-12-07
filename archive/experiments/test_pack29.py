@@ -1,4 +1,4 @@
-from scripts.argon.pack29_reviews import t_of
+from archive.experiments.pack29_reviews import t_of
 
 
 def test_t_is_the_year_by_which_half_of_the_studies_were_published():

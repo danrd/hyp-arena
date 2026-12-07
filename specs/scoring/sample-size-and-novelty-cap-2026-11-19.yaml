@@ -14,7 +14,7 @@ ranking:
   hold_fixed: "Use saved baseline evaluation and other report axes. Compare archive, readiness-only, readiness plus n, then both novelty variants with the same readiness and n. K=10000, seed=0. Check that the archived funding and frontier orders can be reproduced."
   readiness: "Use the archived local compound cache plus recorded successful lookup statuses from the diagnostic pilot. A result absent or timed out is unknown, and a current confirmed phase would require an as-of-date check before use. The three identified pilot positions have no phase."
   output: "Private per-card classification and all scenario scores; public aggregate report with deltas and next decision."
-  replay: "python -m scripts.scoring.pilot_novelty_rescore --bundle <evaluation-dir> --comparisons <classification-json> --cache <frozen-cache> --lookup-diagnostics <lookup-results> --out <private-output>"
+  replay: "python -m archive.experiments.pilot_novelty_rescore --bundle <evaluation-dir> --comparisons <classification-json> --cache <frozen-cache> --lookup-diagnostics <lookup-results> --out <private-output>"
 result:
   version: "Historical replay before unknown readiness was reserved in the feasibility denominator. See readiness-recognition-2026-11-18.yaml for the subsequent change."
   sample_size: "7/10 cards change feasibility relative to the readiness-only scenario. Previously archived orders reproduced in all three ASPID profiles. Combined production fixes leave Evidence order unchanged; maximum shifts from archive are 7 in Funding and 2 in Frontier."

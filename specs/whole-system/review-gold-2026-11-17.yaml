@@ -10,7 +10,7 @@ why: >-
   method from what was published before T, predict the pooled result of a systematic review that also pools trials
   published after T?
 candidates:
-  source: "PubMed (NCBI E-utilities), code: scripts/argon/pack29_reviews.py build; free"
+  source: "PubMed (NCBI E-utilities), code: archive/experiments/pack29_reviews.py build; free"
   query: >-
     "Cochrane Database Syst Rev"[ta] AND 2021/01/01:2025/12/31[dp] AND hasabstract AND ("older adults"[tiab] OR
     "older people"[tiab] OR "older persons"[tiab] OR elderly[tiab] OR frail*[tiab] OR "aged 65"[tiab] OR "aged 60"[tiab] OR
@@ -45,7 +45,7 @@ T_rule: >-
   published before or in Y and at least one after Y, so that the method sees part of the pooled evidence and the review
   adds later trials. Every study year given with a PMID is checked against PubMed (the year of the PubMed record, plus or
   minus 1); a study year that fails is reported, and T is computed with the PubMed year
-checks_by_code: "review PMID exists, title matches; the three quotes verbatim in the abstract; study PMIDs exist, before the review, years agree; T and usability per link (scripts/argon/pack29_reviews.py check)"
+checks_by_code: "review PMID exists, title matches; the three quotes verbatim in the abstract; study PMIDs exist, before the review, years agree; T and usability per link (archive/experiments/pack29_reviews.py check)"
 later_run:   # recorded now; the pass rule and the price are confirmed before the paid run
   what: >-
     for each usable link: a card built by code from the link (no parse by a model), the working search before T and the
@@ -67,7 +67,7 @@ labels_result_2026_11_17:
   next: "the paid run of the method on the 30 links (later_run above): pass rule and price confirmed before it"
 sample_size_2026_11_17:
   why: "30 links give a 95% interval of about +-0.20 on an AUC of 0.65 (Hanley-McNeil), so the rule's lower bound above 0.5 could not be met even by a real signal; about 60 links are needed for that, 100-150 for a firm conclusion"
-  pack_30: "the rest of the pool: 156 reviews (216 by the same query on 2026-11-17, minus the 60 of pack 29), random order, 8 parts of 20, the same instructions (scripts/argon/pack29_reviews.py build-rest); about 105 usable links expected with pack 29"
+  pack_30: "the rest of the pool: 156 reviews (216 by the same query on 2026-11-17, minus the 60 of pack 29), random order, 8 parts of 20, the same instructions (archive/experiments/pack29_reviews.py build-rest); about 105 usable links expected with pack 29"
   plan: "a mechanics run of the method on the 30 links of pack 29 first (no conclusion drawn from it), then the main run on every usable link of packs 29 and 30 with the rule written before it"
 
 mechanics_run_2026_11_17:   # written before the run
