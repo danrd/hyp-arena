@@ -17,15 +17,18 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
 import sys
+import threading
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from hyparena.card.llm import ask
 from hyparena.llm.prompts import render
 from hyparena.novelty.novelty_v51 import (
     LEVELS_5_FORK,
@@ -36,6 +39,8 @@ from hyparena.novelty.novelty_v51 import (
     project_signals,
     verify_and_reduce_novelty_v51,
 )
+from hyparena.pipeline import _client
+from hyparena.reports.usage import summarize as summarize_usage
 from scripts.calibration import judge_components as jc
 
 SCHEME_LADDERS = {
@@ -906,6 +911,88 @@ def print_grid_table() -> None:
         print(f"  {sc:20s}: {info['distribution']} (max_share={info['max_share']})")
 
 
+def _validate_signal_reply(val: Any) -> list[str]:
+    if not isinstance(val, dict):
+        return ["reply must be a JSON object"]
+    probs = []
+    if not isinstance(val.get("closest_precedent"), dict):
+        probs.append("closest_precedent must be an object")
+    if not isinstance(val.get("active_contrast"), dict):
+        probs.append("active_contrast must be an object")
+    return probs
+
+
+def run_split(
+    bench_dir: Path,
+    split: str,
+    out_path: Path,
+    *,
+    config: str = "configs/v5-flash.yaml",
+    family: str = "deepseek",
+    version: str = "v1",
+    workers: int = 4,
+) -> dict[str, Any]:
+    items = json.loads((bench_dir / f"{split}.json").read_text(encoding="utf-8"))
+    preds: dict[str, dict[str, Any]] = {}
+    saved_log: list[dict[str, Any]] = []
+    if out_path.exists():
+        prev = json.loads(out_path.read_text(encoding="utf-8"))
+        preds = dict(prev.get("predictions") or {})
+        saved_log = list(prev.get("calls") or [])
+
+    todo = [it for it in items if it["case_id"] not in preds]
+    if todo:
+        client, families = _client(config, fake=False, max_calls=max(len(todo) * 3 + 10, 50))
+        fam = family if family in families else families[0]
+        log_lock = threading.Lock()
+        call_log: list[dict[str, Any]] = list(saved_log)
+
+        def _one(it: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+            local_log: list[dict[str, Any]] = []
+            val, _ = ask(
+                client,
+                role="novelty_signals",
+                family=fam,
+                template="novelty_signals",
+                version=version,
+                variables={
+                    "as_of": it["as_of"],
+                    "target_system": it["target_system"],
+                    "claim": it["claim"],
+                    "rationale": it.get("rationale") or "",
+                    "experiment": it["experiment"],
+                    "papers": it.get("papers") or [],
+                },
+                validate=_validate_signal_reply,
+                rounds=2,
+                log=local_log,
+            )
+            with log_lock:
+                call_log.extend(local_log)
+            return it["case_id"], (val if isinstance(val, dict) else {"closest_precedent": {}, "active_contrast": {}, "error": "unparsed"})
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        done = 0
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+            futs = [ex.submit(_one, it) for it in todo]
+            for fut in as_completed(futs):
+                cid, val = fut.result()
+                preds[cid] = val
+                done += 1
+                if done % 8 == 0 or done == len(todo):
+                    payload = {
+                        "meta": {"split": split, "config": config, "family": fam, "version": version},
+                        "usage": summarize_usage(call_log),
+                        "predictions": preds,
+                        "calls": call_log,
+                    }
+                    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    print(f"[{split}] {done}/{len(todo)} done", flush=True)
+
+    report = score_predictions(items, preds, scheme="4level")
+    return {"out_path": str(out_path), "report": report}
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -918,6 +1005,15 @@ def main() -> None:
     p_d.add_argument("--bench-dir", type=Path, required=True)
 
     sub.add_parser("grid-table")
+
+    p_r = sub.add_parser("run")
+    p_r.add_argument("--bench-dir", type=Path, required=True)
+    p_r.add_argument("--split", choices=["virtual_grid_28", "adversarial_12", "tricky_real_26", "dev_40", "holdout_20"], required=True)
+    p_r.add_argument("--out", type=Path, required=True)
+    p_r.add_argument("--config", default="configs/v5-flash.yaml")
+    p_r.add_argument("--family", default="deepseek")
+    p_r.add_argument("--version", default="v1")
+    p_r.add_argument("--workers", type=int, default=4)
 
     p_s = sub.add_parser("score")
     p_s.add_argument("--bench-dir", type=Path, required=True)
@@ -933,9 +1029,12 @@ def main() -> None:
         print(json.dumps(dry_run_benchmark(args.bench_dir), indent=2))
     elif args.cmd == "grid-table":
         print_grid_table()
+    elif args.cmd == "run":
+        print(json.dumps(run_split(args.bench_dir, args.split, args.out, config=args.config, family=args.family, version=args.version, workers=args.workers), ensure_ascii=False, indent=2))
     elif args.cmd == "score":
         items = json.loads((args.bench_dir / f"{args.split}.json").read_text(encoding="utf-8"))
-        preds = json.loads(args.preds.read_text(encoding="utf-8"))
+        raw = json.loads(args.preds.read_text(encoding="utf-8"))
+        preds = raw["predictions"] if isinstance(raw, dict) and "predictions" in raw else raw
         print(json.dumps(score_predictions(items, preds, scheme=args.scheme), ensure_ascii=False, indent=2))
 
 
