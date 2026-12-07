@@ -635,10 +635,12 @@ def summarize_benchmark(bench_dir: Path) -> dict[str, Any]:
     }
 
 
-def run_biblio_dev(bench_dir: Path, out_path: Path) -> dict[str, Any]:
-    """Run $0-LLM pre-cutoff PubMed bibliometric novelty on dev Layer C (20 temporal pairs) and Layer B (50 registry trials)."""
-    lc_dev = json.loads((bench_dir / "layer_c_dev_20_pairs.json").read_text(encoding="utf-8"))
-    lb_dev = json.loads((bench_dir / "layer_b_dev_80.json").read_text(encoding="utf-8"))
+def run_biblio_dev(bench_dir: Path, out_path: Path, *, mode: str = "dev") -> dict[str, Any]:
+    """Run $0-LLM pre-cutoff PubMed bibliometric novelty on dev or holdout Layer C pairs and Layer B registry trials."""
+    lc_name = "layer_c_dev_20_pairs.json" if mode == "dev" else "layer_c_holdout_10_pairs.json"
+    lb_name = "layer_b_dev_80.json" if mode == "dev" else "layer_b_holdout_40.json"
+    lc_dev = json.loads((bench_dir / lc_name).read_text(encoding="utf-8"))
+    lb_dev = json.loads((bench_dir / lb_name).read_text(encoding="utf-8"))
     reg_dev = [x for x in lb_dev if x.get("source") != "bioarena"]
 
     # 1. Layer C: temporal monotonicity pairs (resolve fixed queries at t_late so t_early and t_late use identical terms)
@@ -841,6 +843,7 @@ def main() -> None:
     pr = sub.add_parser("biblio-dev")
     pr.add_argument("--bench-dir", type=Path, required=True)
     pr.add_argument("--out", type=Path, required=True)
+    pr.add_argument("--mode", choices=["dev", "holdout"], default="dev")
 
     pm = sub.add_parser("run-pm")
     pm.add_argument("--bench-dir", type=Path, required=True)
@@ -858,7 +861,7 @@ def main() -> None:
     elif args.cmd == "summary":
         print(json.dumps(summarize_benchmark(args.bench_dir), indent=2, ensure_ascii=False))
     elif args.cmd == "biblio-dev":
-        print(json.dumps(run_biblio_dev(args.bench_dir, args.out), indent=2, ensure_ascii=False))
+        print(json.dumps(run_biblio_dev(args.bench_dir, args.out, mode=args.mode), indent=2, ensure_ascii=False))
     elif args.cmd == "run-pm":
         print(json.dumps(run_pm_and_biblio(args.bench_dir, args.split, args.out, config=args.config, family=args.family, version=args.version, workers=args.workers), indent=2, ensure_ascii=False))
 
