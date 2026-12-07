@@ -1,16 +1,16 @@
-"""Component-level judge aggregation and method-vs-judge alignment (`Judge v4` / `Method v4.2`).
+"""Component-level judge aggregation, integrity audit, and method-vs-judge alignment (`Judge v4/v5` / `Method v4.2–v5.0`).
 
-Under `docs/method/judge-instructions-v4.md`:
+Under `docs/method/judge-instructions-v4.md` / `v5`:
   - Each pair is evaluated independently on four criteria (`grounding`, `novelty`, `benefit`, `testability`).
   - The pair score is computed deterministically by code as the simple equal sum over resolved criteria
     (`+1.0` for `preferred == h`, `+0.5` for `"tie"`, `0.0` for loss).
   - `tiebreak` is inspected strictly as a diagnostic note on pairs whose 4-criterion sum is tied.
   - Primary method validation compares individual method axes against the corresponding judge criteria:
-      * `chain_state`               <-> `grounding`
-      * `N` (novelty ladder)        <-> `novelty`
-      * `(I + feasibility) / 2`     <-> `testability` (plus `I` and `feasibility` separately)
-      * `(endpoint + W) / 2`        <-> `benefit`
-      * ASPID profile scores        <-> `sum4` (mean of the 4 normalized criterion win rates; diagnostic)
+      * `chain_state`                       <-> `grounding`
+      * `N` (novelty ladder)                <-> `novelty`
+      * `(I + feasibility) / 2`             <-> `testability` (plus `I`, `feasibility`, `adequacy`, and Method v5 `(I + feasibility + adequacy) / 3`)
+      * `(endpoint + W) / 2`                <-> `benefit`
+      * ASPID profile scores                <-> `sum4` (mean of the 4 normalized criterion win rates; diagnostic)
 
 Usage:
     python scripts/calibration/judge_components.py --judge path/to/judge_reconciled.json --results path/to/results.json
@@ -22,12 +22,19 @@ from collections import defaultdict
 import json
 import math
 from pathlib import Path
+import re
 from typing import Optional
 
 CRITERIA = ("grounding", "novelty", "benefit", "testability")
 NOV_ORDER = ("unknown", "new_context", "translation", "analog", "new_mechanism", "new_combination", "new_link")
 EP_ORDER = (None, "biomarker", "patient_reported", "function", "clinical_event")
 W_ORDER = ("local", "organ", "hallmark")
+ADEQUACY_ORDER = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
+
+_TEMPLATE_REASON_RE = re.compile(
+    r"^(?:Преимущество\s+H\d+:|Сопоставимый уровень:|Advantage\s+H\d+:|Comparable level:)",
+    re.IGNORECASE,
+)
 
 
 def _rank_ties(vals: list[float]) -> list[float]:
@@ -228,6 +235,8 @@ def reconcile_judgements(forward: dict, reversed_pass: dict) -> dict:
 
 def aggregate_judge(judge_data: dict | list, blind_key: Optional[dict] = None) -> dict:
     """Aggregate component win rates, equal-sum standings (`sum4` and `pair_sum_winrate`), and tiebreak diagnostics."""
+    if isinstance(judge_data, dict) and isinstance(judge_data.get("judge_summary"), dict) and "pairs" in judge_data["judge_summary"]:
+        judge_data = judge_data["judge_summary"]
     pairs_raw = judge_data if isinstance(judge_data, list) else (
         judge_data.get("pairs") or judge_data.get("judgements") or []
     )
@@ -379,6 +388,18 @@ def compare_with_results(judge_agg: dict, results_data: dict) -> dict:
         ),
     }
 
+    if any(_ind(h, "adequacy") in ADEQUACY_ORDER for h in shared):
+        ad_vec = [_ord_frac(_ind(h, "adequacy"), ADEQUACY_ORDER) for h in shared]
+        t_vec = [st[h]["testability"] for h in shared]
+        pairs_to_check["adequacy_vs_testability"] = (ad_vec, t_vec)
+        pairs_to_check["testability_v5_composite_vs_testability"] = (
+            [
+                (float(_ind(h, "I") or 0.0) + float(_ind(h, "feasibility") or 0.0) + ad) / 3.0
+                for h, ad in zip(shared, ad_vec)
+            ],
+            t_vec,
+        )
+
     comp_align = {
         name: {
             "spearman_rho": spearman(xs, ys),
@@ -404,10 +425,141 @@ def compare_with_results(judge_agg: dict, results_data: dict) -> dict:
     }
 
 
+def audit_judge_integrity(
+    forward_data: dict,
+    reversed_data: Optional[dict] = None,
+    judge_agg: Optional[dict] = None,
+) -> dict:
+    """Audit pairwise judge outputs for mechanical scalar-tier shortcuts and missing tiebreaks.
+
+    Accepts either bound judge passes (`{"pairs": [...]}` with per-criterion `preferred`/`reason`)
+    or an aggregated `judge_summary` dict.
+    """
+    if isinstance(forward_data, dict) and isinstance(forward_data.get("judge_summary"), dict):
+        if reversed_data is None and isinstance(forward_data.get("passes"), dict):
+            passes = forward_data["passes"]
+            if isinstance(passes.get("forward"), dict) and isinstance(passes.get("reversed"), dict):
+                forward_data = passes["forward"]
+                reversed_data = passes["reversed"]
+        else:
+            forward_data = forward_data["judge_summary"]
+
+    agg = judge_agg if judge_agg is not None else aggregate_judge(forward_data)
+    scored_pairs = agg.get("pairs") or []
+    standings = agg.get("standings") or {}
+    hids = sorted(standings.keys())
+    n_pairs = len(scored_pairs)
+
+    # 1. Order-flip audit between forward and reversed passes
+    flips_by_crit: Optional[dict[str, int]] = None
+    overall_flip_rate: Optional[float] = None
+    total_checked = 0
+    if isinstance(reversed_data, dict) and (reversed_data.get("pairs") or reversed_data.get("judgements")):
+        f_agg = aggregate_judge(forward_data)
+        r_agg = aggregate_judge(reversed_data)
+        f_by_key = {tuple(sorted((p["a"], p["b"]))): p for p in f_agg["pairs"]}
+        r_by_key = {tuple(sorted((p["a"], p["b"]))): p for p in r_agg["pairs"]}
+        shared_keys = sorted(f_by_key.keys() & r_by_key.keys())
+        flips_by_crit = {c: 0 for c in CRITERIA}
+        for key in shared_keys:
+            for c in CRITERIA:
+                total_checked += 1
+                if f_by_key[key]["criteria"][c] != r_by_key[key]["criteria"][c]:
+                    flips_by_crit[c] += 1
+        overall_flip_rate = round(sum(flips_by_crit.values()) / total_checked, 4) if total_checked > 0 else None
+
+    # 2. Per-criterion graph transitivity & discrete tier count
+    per_criterion: dict[str, dict] = {}
+    all_weak_order = n_pairs > 0
+    for c in CRITERIA:
+        wins: dict[str, set[str]] = defaultdict(set)
+        ties: dict[str, set[str]] = defaultdict(set)
+        n_ties = 0
+        for p in scored_pairs:
+            a, b, w = p["a"], p["b"], p["criteria"][c]
+            if w == a:
+                wins[a].add(b)
+            elif w == b:
+                wins[b].add(a)
+            elif w == "tie":
+                ties[a].add(b)
+                ties[b].add(a)
+                n_ties += 1
+        cycles = 0
+        weak_violations = 0
+        for i, a in enumerate(hids):
+            for j in range(i + 1, len(hids)):
+                b = hids[j]
+                for k in range(j + 1, len(hids)):
+                    d = hids[k]
+                    for p1, p2, p3 in ((a, b, d), (a, d, b)):
+                        if p2 in wins[p1] and p3 in wins[p2] and p1 in wins[p3]:
+                            cycles += 1
+                    for p1, p2, p3 in ((a, b, d), (a, d, b), (b, a, d), (b, d, a), (d, a, b), (d, b, a)):
+                        if p2 in ties[p1] and p3 in ties[p2] and p3 not in ties[p1]:
+                            weak_violations += 1
+                        if p2 in ties[p1] and p3 in wins[p1] and p3 not in wins[p2]:
+                            weak_violations += 1
+        n_tiers = len({round(standings[h][c], 4) for h in hids}) if hids else 0
+        if cycles > 0 or weak_violations > 0:
+            all_weak_order = False
+        per_criterion[c] = {
+            "n_distinct_tiers": n_tiers,
+            "n_3cycles": cycles,
+            "n_weak_order_violations": weak_violations,
+            "n_ties": n_ties,
+            "tie_rate": round(n_ties / n_pairs, 4) if n_pairs else 0.0,
+        }
+
+    # 3. Mechanical template reason check (when raw rationale texts are available)
+    raw_pairs = forward_data.get("pairs") or forward_data.get("judgements") or []
+    n_reasons = 0
+    n_template = 0
+    for row in raw_pairs:
+        crits = row.get("criteria") if isinstance(row, dict) else None
+        if not isinstance(crits, dict):
+            continue
+        for c in CRITERIA:
+            cv = crits.get(c)
+            if isinstance(cv, dict) and isinstance(cv.get("reason"), str) and cv["reason"].strip():
+                n_reasons += 1
+                if _TEMPLATE_REASON_RE.match(cv["reason"].strip()):
+                    n_template += 1
+    template_rate = round(n_template / n_reasons, 4) if n_reasons > 0 else None
+
+    # 4. Unresolved sum-ties check
+    tiebreaks = agg.get("tiebreaks") or []
+    unresolved_sum_ties = sum(1 for tb in tiebreaks if not tb.get("tiebreak_preferred"))
+
+    flags: list[str] = []
+    if n_pairs >= 20 and overall_flip_rate is not None and overall_flip_rate == 0.0:
+        flags.append("zero_order_flips_across_all_criteria")
+    if n_pairs >= 20 and all_weak_order:
+        flags.append("exact_weak_order_all_criteria")
+    if template_rate is not None and n_reasons >= 40 and template_rate >= 0.8:
+        flags.append("mechanical_template_reasons")
+    if unresolved_sum_ties > 0:
+        flags.append("unresolved_sum_ties")
+
+    return {
+        "n_pairs": n_pairs,
+        "n_hypotheses": len(hids),
+        "flips_by_criterion": flips_by_crit,
+        "overall_flip_rate": overall_flip_rate,
+        "per_criterion": per_criterion,
+        "n_reasons_checked": n_reasons,
+        "template_reason_rate": template_rate,
+        "n_sum_ties": agg.get("n_sum_ties", 0),
+        "sum_tie_rate": agg.get("sum_tie_rate", 0.0),
+        "unresolved_sum_ties": unresolved_sum_ties,
+        "flags": flags,
+    }
+
+
 def main() -> None:
-    ap = argparse.ArgumentParser(description="Aggregate Judge v4 component standings and compare with Method results.json.")
-    ap.add_argument("--judge", type=Path, required=True, help="Path to judge_reconciled.json or judgements JSON")
-    ap.add_argument("--pairs", type=Path, help="Pair list used for raw Judge v4 judgements")
+    ap = argparse.ArgumentParser(description="Aggregate Judge v4/v5 component standings, audit integrity, and compare with Method results.json.")
+    ap.add_argument("--judge", type=Path, required=True, help="Path to judge_reconciled.json, judge_summary.json, or raw judgements JSON")
+    ap.add_argument("--pairs", type=Path, help="Pair list used for raw Judge v4/v5 judgements")
     ap.add_argument("--judge-reversed", type=Path, help="Raw reply from the second pass")
     ap.add_argument("--pairs-reversed", type=Path, help="Pair list used for the second pass")
     ap.add_argument("--blind-key", type=Path, default=None, help="Optional blind key mapping Bxx -> Hxx")
@@ -426,15 +578,19 @@ def main() -> None:
     if args.pairs:
         judge_raw = bind_judgements(judge_raw, json.loads(args.pairs.read_text(encoding="utf-8")))
     passes = {}
+    forward_for_audit = judge_raw
+    reversed_for_audit = None
     if args.judge_reversed:
         reversed_raw = bind_judgements(
             json.loads(args.judge_reversed.read_text(encoding="utf-8")),
             json.loads(args.pairs_reversed.read_text(encoding="utf-8")),
         )
+        reversed_for_audit = reversed_raw
         passes = {"forward": aggregate_judge(judge_raw, bkey), "reversed": aggregate_judge(reversed_raw, bkey)}
         judge_raw = reconcile_judgements(judge_raw, reversed_raw)
     agg = aggregate_judge(judge_raw, bkey)
-    out = {"judge_summary": agg}
+    integrity = audit_judge_integrity(forward_for_audit, reversed_for_audit, judge_agg=agg)
+    out = {"judge_summary": agg, "integrity": integrity}
     if passes:
         out["passes"] = passes
     if args.results and args.results.exists():
@@ -444,10 +600,11 @@ def main() -> None:
     if args.out:
         args.out.parent.mkdir(parents=True, exist_ok=True)
         args.out.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps({k: v for k, v in out.items() if k not in ("judge_summary", "passes")} | {
+    print(json.dumps({k: v for k, v in out.items() if k not in ("judge_summary", "passes", "integrity")} | {
         "n_pairs": agg["n_pairs"],
         "n_sum_ties": agg["n_sum_ties"],
         "sum_tie_rate": agg["sum_tie_rate"],
+        "integrity_flags": integrity["flags"],
         "top5_by_sum4": sorted(agg["standings"].items(), key=lambda kv: -kv[1]["sum4"])[:5],
     }, ensure_ascii=False, indent=2))
 

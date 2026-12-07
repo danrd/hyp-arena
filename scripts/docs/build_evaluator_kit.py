@@ -40,6 +40,7 @@ jinja2
 CALCULATE_PY = '''"""Structured evidence -> Method calculations + ASPID profile rankings and cluster deduplication."""
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from hyparena import METHOD_V4_VERSION
@@ -49,6 +50,7 @@ from hyparena.reading import ai_leverage as ai_lev_mod
 from hyparena.reading.implementation import is_non_drug, pre_cutoff_sources_batch, revalidate_saved
 from hyparena.reports import diversity as div_mod
 from hyparena.scoring import aspid_v3, rules_v3, rules_v32, rules_v4, trend_genetics
+from hyparena.scoring.case_validation import validate_cases, validate_results_diagnostics
 from hyparena.scoring.v3_extra import (
     endpoint_for_experiment,
     extras,
@@ -59,9 +61,14 @@ p.add_argument("cases", help="JSON array of structured cases (see example_cases.
 p.add_argument("--as-of", default="", help="Literature cutoff YYYY-MM-DD for PubMed / ClinicalTrials.gov readiness & attention checks")
 p.add_argument("--recompute-attention", action="store_true", help="Recompute composite attention_momentum from pre-cutoff PubMed/EuropePMC/CT.gov")
 p.add_argument("--infer-ai-leverage", action="store_true", help="Evaluate bottleneck-bound ai_leverage from protocol spans when ai_leverage is absent")
+p.add_argument("--strict-cases", action="store_true", help="Fail fast on cases.json indicator/schema validation errors")
 args = p.parse_args()
 
 cases = json.loads(Path(args.cases).read_text(encoding="utf-8"))
+input_validation = validate_cases(cases, strict=args.strict_cases)
+if not input_validation["ok"]:
+    for err in input_validation["errors"]:
+        print(f"[cases validation error] {err['message']}", file=sys.stderr)
 all_impl_pmids = [
     cc.get("evidence_pmid")
     for c in cases
@@ -232,6 +239,8 @@ results["_pool_summary"] = {
     "ranks": ranks_by_profile,
     "clusters": cinfo["clusters"],
     "top_distinct": cinfo["top_distinct"],
+    "input_validation": input_validation,
+    "diagnostics": validate_results_diagnostics(results, cases),
 }
 print(json.dumps(results, ensure_ascii=False, indent=2, allow_nan=False))
 '''
