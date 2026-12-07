@@ -7,49 +7,46 @@ problem: >-
   Across all 3 archived 20-hypothesis Sol pilots (n=60: v3-vs-v5, v5-vs-v6, v5-vs-v7),
   current `novelty_v34` collapsed 40/60 (67%) hypotheses into a single bucket (`new_combination`)
   and achieved pooled Spearman rho = +0.123 against blind Judge novelty (+0.193, +0.050, +0.076).
-  Root causes verified in code:
-    (1) `novelty_v34` reads only narrow `c2` records passing `_is_organismal_outcome_prior`,
-        ignoring clinical RCTs already retrieved on `c1`/`alternatives` (while `paper_outcomes` was 0/60)
-        and dropping `intervention_match == "partial"`;
-    (2) only `species` is checked — `condition_match` is absent, collapsing Phase I healthy-volunteer
-        studies (e.g. NMD670) onto the same bottom level as same-disease RCTs (e.g. icenticaftor COPD);
-    (3) the proposed experiment's isolating active contrast is never inspected, demoting 2x2 interactions
-        and active polarity/phase forks below surrogate-renamed clinical tweaks.
 
 architecture:
   prompt: hyparena/prompts/novelty_signals/v1.j2
   reducer: hyparena/novelty/novelty_v51.py
-  ladder:
-    - incremental          # 0: same system + same condition + exact/partial factor, no verified isolating contrast
-    - analog_or_adjacent   # 1: same class in same condition, or exact/class in adjacent condition of same organ
-    - substantive_new      # 2: cross-domain/preclinical/healthy-volunteer transfer OR verified active causal fork / 2x2 interaction
-    - novel_link           # 3: no prior precedent in target system, or preclinical-only precedent + verified isolating fork
+  candidate_ladders:
+    4level_default: [new_context, analog, new_combination, new_link]
+    5level_translation: [new_context, analog, translation, new_combination, new_link]
+    5level_fork: [new_context, analog, transfer, causal_fork, new_link]
   deterministic_guards:
     - precedent_pmid must be in the supplied paper packet; precedent_quote must appear verbatim in that paper
     - target_system == human_in_vivo forces design in {cells, animal} or system in {in_vitro, ex_vivo} to other_species_or_in_vitro
     - contrast_type in {factorial_interaction, sign_or_information_reversal, mechanistic_dissociation} requires
       verbatim contrast_span in experiment_text (ellipsis segments >= 15 chars allowed); otherwise downgraded to none
-    - schedule_dose_window active comparators (e.g. paired vs >=4h apart) never upgrade incremental
+    - schedule_dose_window active comparators (e.g. paired vs >=4h apart) never upgrade new_context
 
 datasets:
   private_dir: longevity-kg/reviews/novelty-v51-benchmark-2026-12-07/
-  dev_40:
-    source: v3-vs-v5 (20) + v5-vs-v6 (20)
-    use: prompt and rule tuning only
-  holdout_20:
-    source: v5-vs-v7 (20)
-    use: single out-of-sample confirmation run after dev is frozen
+  virtual_grid_28:
+    source: 24-cell Cartesian grid (6 precedent profiles x 4 contrast profiles) + 4 guard traps (100% synthetic)
+    use: inspect exact cell-by-cell occupancy across candidate ladders before locking class boundaries
   adversarial_12:
     source: 12 strictly synthetic adversarial traps (6 failure-mode pairs)
-    use: anti-gaming / shell-stripping gate (zero leakage into real pools)
+    use: anti-gaming / shell-stripping gate
+  tricky_real_24:
+    source: curated 24 tricky historical cases from v3-vs-v5, v5-vs-v6, and v5-vs-v7 (split-tagged dev vs holdout)
+    use: diagnostic inspection of real hard cases (surrogate rename, timing active control, Phase I healthy, 2x2, polarity/phase forks)
+  dev_40:
+    source: v3-vs-v5 (20) + v5-vs-v6 (20)
+    use: prompt tuning and ladder selection (`4level` vs `5level_translation` vs `5level_fork`)
+  holdout_20:
+    source: v5-vs-v7 (20)
+    use: single out-of-sample confirmation run after dev and ladder choice are frozen
 
 metrics:
   primary_real: Spearman rho and Kendall tau_b vs blind Judge novelty on holdout_20 (and dev_40 separately)
-  secondary_real: bucket spread (max single-level share <= 55%, vs 67-75% in v34) and non-degradation of Evidence/Funding vs Judge sum4
-  primary_adversarial: exact-level accuracy on adversarial_12 (>= 10/12, 100% on verbatim/shell-gaming traps)
+  secondary_real: bucket spread (max single-level share <= 55%, every class meaningfully populated without dead buckets)
+  primary_virtual_and_adversarial: exact-level accuracy on adversarial_12 (>= 10/12) and virtual_grid_28 (>= 24/28), 0 passes on guard traps
 
 decision_rule:
   promote_to_v51_candidate_if:
-    - adversarial_12 exact accuracy >= 10/12 AND 0 passes on fabricated-span / buzzword-only / schedule-only gaming traps
+    - virtual_grid_28 exact accuracy >= 24/28 AND adversarial_12 >= 10/12 with 0 gaming-guard bypasses
     - dev_40 Spearman rho >= +0.35 (vs +0.12 baseline) AND max single-level share <= 55%
     - unseen holdout_20 confirmation Spearman rho >= +0.40 (vs +0.076 baseline) with monotone tier means

@@ -1,15 +1,16 @@
-"""Method v5.1 candidate novelty (`N`): 3-signal structured decomposition with deterministic verbatim guards.
+"""Method v5.1 candidate novelty (`N`): 3-signal structured decomposition with deterministic verbatim guards
+and pluggable ladder projections (`4-level`, `5-level with translation`, `5-level with causal_fork`).
 
 See `specs/novelty/novelty-v51-3signals-2026-12-07.yaml`.
 
-Derives a compact 4-level ordinal novelty ladder directly from verifiable observables:
-  0. `incremental`         - same system + same condition + exact/partial factor, no verified isolating contrast
-  1. `analog_or_adjacent`  - same class in same condition, or exact/class in adjacent condition of same organ/domain
-  2. `substantive_new`     - transfer from healthy/unrelated condition or preclinical model, OR verified active
-                             isolating contrast (`factorial_interaction`, `sign_or_information_reversal`,
-                             `mechanistic_dissociation`) on a known factor/system
-  3. `novel_link`          - no prior interventional precedent in the target system, or preclinical-only precedent
-                             combined with a verified active isolating contrast
+Primary 4-level self-evident ladder (reusing established HypArena names):
+  0. `new_context`      - same system + same condition + exact/partial factor, no verified isolating contrast
+  1. `analog`           - same class in same condition, or exact/class in adjacent condition of same organ/domain
+  2. `new_combination`  - transfer from healthy/unrelated condition or preclinical model, OR verified active
+                          isolating contrast (`factorial_interaction`, `sign_or_information_reversal`,
+                          `mechanistic_dissociation`) on a known factor/system
+  3. `new_link`         - no prior interventional precedent in the target system, or preclinical-only precedent
+                          combined with a verified active isolating contrast
 
 Note: Does not modify frozen Method v5.0 defaults (`novelty_v34.py` / `profiles_v5.yaml`).
 """
@@ -21,10 +22,26 @@ from hyparena.alternatives.alternatives_v3 import _span_grounded
 from hyparena.alternatives.informativeness import _norm
 
 LEVELS_V51: tuple[str, ...] = (
-    "incremental",
-    "analog_or_adjacent",
-    "substantive_new",
-    "novel_link",
+    "new_context",
+    "analog",
+    "new_combination",
+    "new_link",
+)
+
+LEVELS_5_TRANSLATION: tuple[str, ...] = (
+    "new_context",
+    "analog",
+    "translation",
+    "new_combination",
+    "new_link",
+)
+
+LEVELS_5_FORK: tuple[str, ...] = (
+    "new_context",
+    "analog",
+    "transfer",
+    "causal_fork",
+    "new_link",
 )
 
 PRIOR_SYSTEM_VALUES: tuple[str, ...] = ("same_system", "other_species_or_in_vitro", "none")
@@ -60,11 +77,7 @@ def infer_target_system(case: dict[str, Any]) -> str:
 
 
 def build_papers_packet(case: dict[str, Any], *, include_background: bool = False) -> list[dict[str, Any]]:
-    """Collect deduplicated pre-T evidence papers across all links (`c1+`, `c2+`, `alternatives`) for novelty checks.
-
-    Keeps full quotes and metadata so the novelty prompt sees clinical RCTs already retrieved on earlier links
-    or alternatives (not only narrow `c2` records).
-    """
+    """Collect deduplicated pre-T evidence papers across all links (`c1+`, `c2+`, `alternatives`) for novelty checks."""
     by_pmid: dict[str, dict[str, Any]] = {}
 
     def _add(slot: str, rec: dict[str, Any]) -> None:
@@ -125,25 +138,89 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
     return out
 
 
+def project_signals(
+    p_sys: str,
+    p_cond: str,
+    p_fac: str,
+    c_type: str,
+    *,
+    scheme: str = "4level",
+) -> tuple[str, int, str]:
+    """Project verified 3-signal tuples onto one of the candidate novelty ladders.
+
+    Schemes:
+      - `4level`: `new_context < analog < new_combination < new_link` (default)
+      - `5level_translation`: `new_context < analog < translation < new_combination < new_link`
+      - `5level_fork`: `new_context < analog < transfer < causal_fork < new_link`
+    """
+    isolating_fork = c_type in ISOLATING_CONTRASTS
+
+    # Determine atomic semantic bucket first
+    if p_sys == "same_system":
+        if p_cond == "same_condition" and p_fac == "exact_or_partial":
+            bucket = "fork_on_known" if isolating_fork else "same_context"
+        elif (p_cond == "same_condition" and p_fac == "same_class") or (
+            p_cond == "same_organ_adjacent" and p_fac in ("exact_or_partial", "same_class")
+        ):
+            bucket = "fork_on_known" if isolating_fork else "analog_or_adj"
+        elif p_cond == "none" and p_fac == "none":
+            bucket = "no_precedent"
+        else:
+            bucket = "cross_condition_transfer"
+    elif p_sys == "other_species_or_in_vitro":
+        bucket = "preclinical_plus_fork" if isolating_fork else "preclinical_transfer"
+    else:
+        bucket = "no_precedent"
+
+    if scheme == "4level":
+        ladder = LEVELS_V51
+        mapping = {
+            "same_context": "new_context",
+            "analog_or_adj": "analog",
+            "preclinical_transfer": "new_combination",
+            "cross_condition_transfer": "new_combination",
+            "fork_on_known": "new_combination",
+            "preclinical_plus_fork": "new_link",
+            "no_precedent": "new_link",
+        }
+    elif scheme == "5level_translation":
+        ladder = LEVELS_5_TRANSLATION
+        mapping = {
+            "same_context": "new_context",
+            "analog_or_adj": "analog",
+            "preclinical_transfer": "translation",
+            "cross_condition_transfer": "new_combination",
+            "fork_on_known": "new_combination",
+            "preclinical_plus_fork": "new_link",
+            "no_precedent": "new_link",
+        }
+    elif scheme == "5level_fork":
+        ladder = LEVELS_5_FORK
+        mapping = {
+            "same_context": "new_context",
+            "analog_or_adj": "analog",
+            "preclinical_transfer": "transfer",
+            "cross_condition_transfer": "transfer",
+            "fork_on_known": "causal_fork",
+            "preclinical_plus_fork": "new_link",
+            "no_precedent": "new_link",
+        }
+    else:
+        raise ValueError(f"unknown projection scheme: {scheme!r}")
+
+    level = mapping[bucket]
+    return level, ladder.index(level), bucket
+
+
 def verify_and_reduce_novelty_v51(
     raw_signals: dict[str, Any],
     *,
     experiment_text: str,
     papers: list[dict[str, Any]],
     target_system: str = "human_in_vivo",
+    scheme: str = "4level",
 ) -> dict[str, Any]:
-    """Deterministically verify verbatim grounding of LLM-extracted novelty signals and reduce to `LEVELS_V51`.
-
-    Guards enforced in code:
-      1. `closest_precedent.pmid` must exist in `papers`; if `precedent_quote` is provided it must match
-         verbatim (or verbatim ellipsis segments >= 15 chars) in that paper's `text`.
-      2. If `target_system == "human_in_vivo"` and the cited paper is preclinical (`design in {"cells", "animal"}`
-         or `system in {"in_vitro", "ex_vivo"}`), `prior_system_match` is deterministically capped to
-         `"other_species_or_in_vitro"` (eliminating human-cell-culture misclassification).
-      3. `active_contrast.contrast_type` in `ISOLATING_CONTRASTS` requires a verbatim `contrast_span` in
-         `experiment_text`; otherwise it is downgraded to `"none"`.
-      4. `schedule_dose_window` never upgrades an `incremental` or `analog_or_adjacent` case.
-    """
+    """Deterministically verify verbatim grounding of LLM-extracted novelty signals and reduce to the chosen ladder."""
     guards: list[str] = []
     paper_by_pmid = {str(p.get("pmid") or "").removeprefix("PMID:").strip(): p for p in (papers or [])}
 
@@ -181,12 +258,10 @@ def verify_and_reduce_novelty_v51(
                 p_sys = "other_species_or_in_vitro"
                 guards.append("human_in_vivo_capped_preclinical_paper")
     else:
-        # No cited PMID -> cannot claim a grounded prior precedent
         if p_sys != "none" or p_cond != "none" or p_fac != "none":
             guards.append("precedent_without_pmid_reset")
         p_sys, p_cond, p_fac, p_quote = "none", "none", "none", ""
 
-    # Verify active contrast
     cont_in = raw_signals.get("active_contrast") if isinstance(raw_signals.get("active_contrast"), dict) else {}
     c_type = str(cont_in.get("contrast_type") or "none").strip().lower()
     c_span = str(cont_in.get("contrast_span") or "").strip()
@@ -205,38 +280,17 @@ def verify_and_reduce_novelty_v51(
     else:
         c_span = ""
 
-    isolating_fork = c_type in ISOLATING_CONTRASTS
-
-    # Deterministic 4-level reduction
-    if p_sys == "same_system":
-        if p_cond == "same_condition" and p_fac == "exact_or_partial":
-            if isolating_fork:
-                level, subtag = "substantive_new", c_type
-            else:
-                level, subtag = "incremental", "schedule_dose_window" if c_type == "schedule_dose_window" else "same_condition_refinement"
-        elif (p_cond == "same_condition" and p_fac == "same_class") or (
-            p_cond == "same_organ_adjacent" and p_fac in ("exact_or_partial", "same_class")
-        ):
-            if isolating_fork:
-                level, subtag = "substantive_new", c_type
-            else:
-                level, subtag = "analog_or_adjacent", "same_class" if p_cond == "same_condition" else "adjacent_condition"
-        elif p_cond == "none" and p_fac == "none":
-            level, subtag = "novel_link", "no_prior_precedent"
-        else:
-            level, subtag = "substantive_new", "cross_condition_transfer"
-    elif p_sys == "other_species_or_in_vitro":
-        if isolating_fork:
-            level, subtag = "novel_link", f"preclinical+{c_type}"
-        else:
-            level, subtag = "substantive_new", "preclinical_transfer"
-    else:
-        level, subtag = "novel_link", "no_prior_precedent"
+    level, level_idx, bucket = project_signals(p_sys, p_cond, p_fac, c_type, scheme=scheme)
+    projections = {
+        sc: project_signals(p_sys, p_cond, p_fac, c_type, scheme=sc)[0]
+        for sc in ("4level", "5level_translation", "5level_fork")
+    }
 
     return {
         "novelty_v51": level,
-        "level_index": LEVELS_V51.index(level),
-        "subtag": subtag,
+        "level_index": level_idx,
+        "atomic_bucket": bucket,
+        "projections": projections,
         "closest_precedent": {
             "pmid": raw_pmid or None,
             "prior_system_match": p_sys,

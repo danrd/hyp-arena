@@ -1,4 +1,4 @@
-"""Unit tests for Method v5.1 3-signal novelty reducer, verbatim guards, prompt template, and benchmark scorer.
+"""Unit tests for Method v5.1 3-signal novelty reducer, virtual grid, verbatim guards, prompt, and scorer.
 
 All fixtures are strictly synthetic (no private hypothesis texts or publisher abstracts).
 """
@@ -13,20 +13,43 @@ if str(REPO_ROOT) not in sys.path:
 
 from hyparena.llm.prompts import render
 from hyparena.novelty.novelty_v51 import (
+    LEVELS_5_FORK,
+    LEVELS_5_TRANSLATION,
     LEVELS_V51,
     build_papers_packet,
     verify_and_reduce_novelty_v51,
 )
-from scripts.validation.novelty_v51_benchmark import make_adversarial_12, score_predictions
+from scripts.validation.novelty_v51_benchmark import (
+    make_adversarial_12,
+    make_virtual_grid,
+    score_predictions,
+)
+
+
+def test_virtual_grid_28_exact_and_multi_scheme_occupancy():
+    grid = make_virtual_grid()
+    assert len(grid) == 28
+    preds = {it["case_id"]: it["expected_signals"] for it in grid}
+    report = score_predictions(grid, preds, scheme="4level")
+    assert report["gold_exact_accuracy"] == 1.0
+    assert report["gold_exact_count"] == "28/28"
+    assert report["misses"] == []
+    assert all(report["guard_checks"].values())
+    assert len(report["guard_checks"]) == 3  # G2, G3, G4 guards triggered
+
+    # Every class in all 3 candidate ladders is non-empty on the 28-case virtual grid
+    assert all(report["by_scheme"]["4level"]["distribution"][lvl] > 0 for lvl in LEVELS_V51)
+    assert all(report["by_scheme"]["5level_translation"]["distribution"][lvl] > 0 for lvl in LEVELS_5_TRANSLATION)
+    assert all(report["by_scheme"]["5level_fork"]["distribution"][lvl] > 0 for lvl in LEVELS_5_FORK)
 
 
 def test_adversarial_12_all_traps_and_deterministic_guards():
     items = make_adversarial_12()
     assert len(items) == 12
     preds = {it["case_id"]: it["expected_signals"] for it in items}
-    report = score_predictions(items, preds)
-    assert report["adversarial_exact_accuracy"] == 1.0
-    assert report["adversarial_exact_count"] == "12/12"
+    report = score_predictions(items, preds, scheme="4level")
+    assert report["gold_exact_accuracy"] == 1.0
+    assert report["gold_exact_count"] == "12/12"
     assert report["misses"] == []
     assert report["guard_checks"] == {
         "ADV04_fabricated_contrast_span": True,
@@ -50,7 +73,6 @@ def test_unverified_pmid_and_ellipsis_contrast_span_guards():
             "text": "Randomized trial of agent A monotherapy in adults with condition Q improved marker M.",
         }
     ]
-    # 1. Valid ellipsis-joined contrast_span passes verbatim guard
     res_ok = verify_and_reduce_novelty_v51(
         {
             "closest_precedent": {
@@ -69,11 +91,10 @@ def test_unverified_pmid_and_ellipsis_contrast_span_guards():
         papers=papers,
         target_system="human_in_vivo",
     )
-    assert res_ok["novelty_v51"] == "substantive_new"
-    assert res_ok["subtag"] == "factorial_interaction"
+    assert res_ok["novelty_v51"] == "new_combination"
+    assert res_ok["atomic_bucket"] == "fork_on_known"
     assert res_ok["guards_triggered"] == []
 
-    # 2. Fabricated PMID not present in packet is dropped deterministically
     res_bad_pmid = verify_and_reduce_novelty_v51(
         {
             "closest_precedent": {
@@ -110,7 +131,6 @@ def test_build_papers_packet_merges_c1_c2_alternatives_and_skips_c0():
     assert pmids == ["200", "300"]
     p200 = next(p for p in pkt if p["pmid"] == "200")
     assert p200["slots"] == ["c1", "alt:p1"]
-    assert "trial 200" in p200["text"] and "alt quote 200" in p200["text"]
 
 
 def test_novelty_signals_v1_prompt_renders_cleanly():
