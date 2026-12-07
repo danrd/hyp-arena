@@ -14,6 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from hyparena.alternatives.alternatives_v3 import ground_discrimination_v4
 from hyparena.scoring.case_validation import validate_cases, validate_results_diagnostics
 from scripts.calibration import judge_components as jc
 
@@ -184,3 +185,42 @@ def test_compare_with_results_includes_v5_adequacy_and_unwraps_judge_summary():
     assert "adequacy_vs_testability" in align["component_alignment"]
     assert "testability_v5_composite_vs_testability" in align["component_alignment"]
     assert align["component_alignment"]["adequacy_vs_testability"]["spearman_rho"] is not None
+
+
+def test_ground_discrimination_v4_accepts_verbatim_ellipsis_segments_and_rejects_ungrounded():
+    exp = (
+        "Randomize 60 participants to active treatment or matched sham control across 12 weeks. "
+        "Include a reversed-polarity specificity arm to separate directional effects from nonspecific heating. "
+        "Verify target engagement by measuring evoked conductance shift at week 2."
+    )
+    base_alt = {
+        "control_span": (
+            "Randomize 60 participants to active treatment or matched sham control... "
+            "Include a reversed-polarity specificity arm to separate directional effects"
+        ),
+        "target_engagement_span": "Verify target engagement by measuring evoked conductance shift at week 2",
+        "loophole": "",
+        "loophole_ruled_out_why": "Reversed-polarity arm controls nonspecific heating under matched exposure.",
+        "prediction_hypothesis": "Active directional arm beats both reversed-polarity and sham arms.",
+        "prediction_alternative": "Active and reversed-polarity arms produce identical shifts.",
+        "on_positive": "eliminated",
+        "on_negative": "weakened",
+        "discrimination_version": "v4",
+    }
+    ok = ground_discrimination_v4(base_alt, exp, null_inference_supported=True)
+    assert ok["on_positive"] == "eliminated"
+    assert ok["on_negative"] == "weakened"
+    assert ok["control_span"] != ""
+
+    # If either segment is fabricated (not verbatim in experiment_text), grounding must still fail
+    bad_alt = {
+        **base_alt,
+        "control_span": (
+            "Randomize 60 participants to active treatment or matched sham control... "
+            "Include an unstated pharmacological blocker arm"
+        ),
+    }
+    bad = ground_discrimination_v4(bad_alt, exp, null_inference_supported=True)
+    assert bad["on_positive"] == "unchanged"
+    assert bad["control_span"] == ""
+    assert bad["discrimination_downgrade_reason"] == "ungrounded_control_span"

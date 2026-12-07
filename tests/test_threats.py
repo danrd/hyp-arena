@@ -65,3 +65,24 @@ def test_threat_checklist_off_gives_the_earlier_I(monkeypatch):
     monkeypatch.setattr(r32, "THREAT_CHECKLIST", False)
     e = r32.evaluate(_card(registry=BLIND_RCT), [], {}, v36=True)
     assert e.I == 0.0 and e.checklist is None
+
+
+def test_compound_biological_plus_methodological_alternative_is_kept():
+    mixed = ProposedAlternative.model_validate({
+        "id": "p1",
+        "subject": {"label": "microperimetry learning effect or lack of retinal efficacy of the drug"},
+        "relation": "inhibits",
+        "object": {"label": "visual sensitivity gain"},
+        "on_positive": "eliminated",
+        "on_negative": "unchanged",
+    })
+    pure_meth = ProposedAlternative.model_validate({
+        "id": "p2",
+        "subject": {"label": "practice effect on repeated testing or expectation bias"},
+        "relation": "promotes",
+        "object": {"label": "apparent score gain"},
+        "on_positive": "eliminated",
+        "on_negative": "unchanged",
+    })
+    assert not threats.is_methodological(mixed)
+    assert threats.is_methodological(pure_meth)

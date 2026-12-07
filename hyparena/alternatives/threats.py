@@ -70,7 +70,18 @@ def kind_of(text: str) -> Optional[str]:
 
 
 def is_methodological(alt) -> bool:
-    """A proposed alternative whose statement or rationale names a methodological kind."""
+    """A proposed alternative whose statement or rationale names a methodological kind.
+
+    Compound subjects joining a methodological threat with a substantive non-methodological
+    biological/efficacy branch (e.g. ``"learning effect or lack of retinal efficacy"``) are
+    kept as substantive competitors rather than discarded into the methodological checklist.
+    """
+    subj = (getattr(getattr(alt, "subject", None), "label", None) or "").strip()
+    if re.search(r"\bor\b|;", subj, re.I):
+        clauses = [c.strip() for c in re.split(r"\s+\bor\b\s+|;", subj, flags=re.I) if c.strip()]
+        substantive = [c for c in clauses if len(c) >= 12 or len(c.split()) >= 2]
+        if len(substantive) >= 2 and any(kind_of(c) is None for c in substantive):
+            return False
     text = f"{alt.subject.label} {alt.relation} {alt.object.label}. {getattr(alt, 'rationale', '') or ''}"
     return kind_of(text) is not None
 

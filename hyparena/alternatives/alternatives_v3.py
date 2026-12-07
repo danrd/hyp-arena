@@ -38,6 +38,22 @@ def _experiment(card: HypothesisCard) -> str:
     return ", ".join(p for p in parts if p and not p.endswith("unknown") and not p.endswith("None"))
 
 
+def _span_grounded(span: str, norm_exp: str, *, min_part_len: int = 15) -> bool:
+    """Return True if `span` appears verbatim in `norm_exp`, or if an ellipsis-joined span
+    (`...` / `…`) has >= 2 substantive segments that each appear verbatim in `norm_exp`.
+    """
+    s = (span or "").strip()
+    if not s or not norm_exp:
+        return False
+    if _norm(s) in norm_exp:
+        return True
+    if "..." in s or "…" in s:
+        parts = [_norm(p) for p in re.split(r"\.\.\.|…", s) if p.strip()]
+        if len(parts) >= 2 and all(len(p) >= min_part_len and p in norm_exp for p in parts):
+            return True
+    return False
+
+
 def ground_discrimination(
     raw: dict,
     experiment_text: str,
@@ -50,9 +66,10 @@ def ground_discrimination(
     When `require_engagement_for_negative=True` (diagnostic calibration mode), credit on `on_negative`
     also requires a verbatim `target_engagement_span` grounded in `experiment_text`.
     """
+    norm_exp = _norm(experiment_text or "")
     span = raw.get("control_span")
     span = span.strip() if isinstance(span, str) else ""
-    grounded = bool(span) and _norm(span) in _norm(experiment_text)
+    grounded = _span_grounded(span, norm_exp)
     loophole = raw.get("loophole")
     if not isinstance(loophole, str):
         loophole = "The effect of the stated comparison on this explanation was not assessed."
@@ -73,7 +90,7 @@ def ground_discrimination(
         negative = "unchanged"
     if require_engagement_for_negative and negative in ("eliminated", "weakened"):
         eng = (target_engagement_span or "").strip()
-        if not (eng and _norm(eng) in _norm(experiment_text)):
+        if not _span_grounded(eng, norm_exp):
             negative = "unchanged"
     if positive == negative == "eliminated":
         negative = "unchanged"
@@ -143,10 +160,10 @@ def ground_discrimination_v4(
     """
     norm_exp = _norm(experiment_text or "")
     cspan = (raw.get("control_span") or "").strip() if isinstance(raw.get("control_span"), str) else ""
-    ctrl_grounded = bool(cspan) and _norm(cspan) in norm_exp
+    ctrl_grounded = _span_grounded(cspan, norm_exp)
 
     espan = (raw.get("target_engagement_span") or "").strip() if isinstance(raw.get("target_engagement_span"), str) else ""
-    eng_grounded = bool(espan) and _norm(espan) in norm_exp
+    eng_grounded = _span_grounded(espan, norm_exp)
 
     loophole = (raw.get("loophole") or "").strip() if isinstance(raw.get("loophole"), str) else ""
     ruled_out_why = (raw.get("loophole_ruled_out_why") or "").strip() if isinstance(raw.get("loophole_ruled_out_why"), str) else ""
