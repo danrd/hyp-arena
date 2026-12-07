@@ -20,19 +20,25 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 from pathlib import Path
 import random
 import re
 import sys
+import threading
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from hyparena.card.llm import ask
+from hyparena.llm.prompts import render
 from hyparena.novelty.bibliometric import compute_bibliometric_novelty, resolve_pubmed_term
 from hyparena.novelty.novelty_v51 import build_papers_packet, infer_target_system
+from hyparena.pipeline import _client
+from hyparena.reports.usage import summarize as summarize_usage
 from hyparena.tools import pubmed
 from scripts.calibration import judge_components as jc
 from scripts.validation.novelty_v51_benchmark import make_adversarial_12, make_virtual_grid
@@ -727,6 +733,100 @@ def run_biblio_dev(bench_dir: Path, out_path: Path) -> dict[str, Any]:
     return summary
 
 
+def run_pm_and_biblio(
+    bench_dir: Path,
+    split: str,
+    out_path: Path,
+    *,
+    config: str = "configs/v5-flash.yaml",
+    family: str = "deepseek",
+    version: str = "v4_pm",
+    workers: int = 6,
+) -> dict[str, Any]:
+    """Run resumable pure-claim P+M extraction (no Experiment) + pre-cutoff PubMed bibliometrics on a Layer A split."""
+    items = json.loads((bench_dir / f"{split}.json").read_text(encoding="utf-8"))
+    preds: dict[str, dict[str, Any]] = {}
+    biblio: dict[str, dict[str, Any]] = {}
+    call_log: list[dict[str, Any]] = []
+    if out_path.exists():
+        prev = json.loads(out_path.read_text(encoding="utf-8"))
+        preds = dict(prev.get("predictions") or {})
+        biblio = dict(prev.get("biblio") or {})
+        call_log = list(prev.get("calls") or [])
+
+    todo = [it for it in items if it["case_id"] not in preds]
+    if todo:
+        client, families = _client(config, fake=False, max_calls=max(len(todo) * 3 + 10, 50))
+        fam = family if family in families else families[0]
+        log_lock = threading.Lock()
+
+        def _one(it: dict[str, Any]) -> tuple[str, dict[str, Any]]:
+            local_log: list[dict[str, Any]] = []
+            val, _ = ask(
+                client,
+                role="novelty_signals",
+                family=fam,
+                template="novelty_signals",
+                version=version,
+                variables={
+                    "as_of": it["as_of"],
+                    "target_system": it["target_system"],
+                    "claim": it["claim"],
+                    "rationale": it.get("rationale") or "",
+                    "papers": it.get("papers") or [],
+                },
+                log=local_log,
+            )
+            with log_lock:
+                call_log.extend(local_log)
+            return it["case_id"], (val if isinstance(val, dict) else {"closest_precedent": {}, "canonical_query": {}, "error": "unparsed"})
+
+        out_path.parent.mkdir(parents=True, exist_ok=True)
+        done = 0
+        with ThreadPoolExecutor(max_workers=max(1, workers)) as ex:
+            futs = [ex.submit(_one, it) for it in todo]
+            for fut in as_completed(futs):
+                cid, val = fut.result()
+                preds[cid] = val
+                done += 1
+                if done % 10 == 0 or done == len(todo):
+                    payload = {
+                        "meta": {"split": split, "config": config, "family": fam, "version": version},
+                        "usage": summarize_usage(call_log),
+                        "predictions": preds,
+                        "biblio": biblio,
+                        "calls": call_log,
+                    }
+                    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+                    print(f"[{split} LLM] {done}/{len(todo)} done", flush=True)
+
+    # Phase 2: $0-LLM pre-cutoff PubMed counts for every case's canonical_query
+    todo_b = [it for it in items if it["case_id"] not in biblio and it["case_id"] in preds]
+    for idx, it in enumerate(todo_b, 1):
+        cid = it["case_id"]
+        cq = preds[cid].get("canonical_query") or {}
+        inv = str(cq.get("intervention_term") or "").strip()
+        cond = str(cq.get("condition_term") or "").strip()
+        biblio[cid] = compute_bibliometric_novelty(inv, cond, as_of=it["as_of"])
+        if idx % 10 == 0 or idx == len(todo_b):
+            payload = {
+                "meta": {"split": split, "config": config, "family": family, "version": version},
+                "usage": summarize_usage(call_log),
+                "predictions": preds,
+                "biblio": biblio,
+                "calls": call_log,
+            }
+            out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            print(f"[{split} PubMed] {idx}/{len(todo_b)} done", flush=True)
+
+    return {
+        "out_path": str(out_path),
+        "n_predictions": len(preds),
+        "n_biblio": len(biblio),
+        "usage": summarize_usage(call_log).get("total"),
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -742,6 +842,15 @@ def main() -> None:
     pr.add_argument("--bench-dir", type=Path, required=True)
     pr.add_argument("--out", type=Path, required=True)
 
+    pm = sub.add_parser("run-pm")
+    pm.add_argument("--bench-dir", type=Path, required=True)
+    pm.add_argument("--split", choices=["layer_a_dev_100", "layer_a_holdout_40"], required=True)
+    pm.add_argument("--out", type=Path, required=True)
+    pm.add_argument("--config", default="configs/v5-flash.yaml")
+    pm.add_argument("--family", default="deepseek")
+    pm.add_argument("--version", default="v4_pm")
+    pm.add_argument("--workers", type=int, default=6)
+
     args = ap.parse_args()
     if args.cmd == "build":
         out_dir = args.out_dir or (args.kg_dir / "reviews" / "novelty-v52-expanded-benchmark-2026-12-07")
@@ -750,6 +859,8 @@ def main() -> None:
         print(json.dumps(summarize_benchmark(args.bench_dir), indent=2, ensure_ascii=False))
     elif args.cmd == "biblio-dev":
         print(json.dumps(run_biblio_dev(args.bench_dir, args.out), indent=2, ensure_ascii=False))
+    elif args.cmd == "run-pm":
+        print(json.dumps(run_pm_and_biblio(args.bench_dir, args.split, args.out, config=args.config, family=args.family, version=args.version, workers=args.workers), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":
