@@ -1,0 +1,57 @@
+id: novelty-v52-continuous-benchmark-2026-12-07
+written_on: "2026-12-07"
+status: frozen_before_run
+scope: >-
+  Expanded 3-layer novelty validation benchmark for developing and testing a pure-claim,
+  high-resolution continuous novelty vector (`N` strictly orthogonal to Experiment / Adequacy /
+  Informativeness), replacing coarse 4-bucket novelty scoring.
+
+motivation: >-
+  The initial Method v5.1 benchmark (`dev_40` + `holdout_20`) covered only 60 hypotheses from one
+  narrow topic (bioelectricity + aging) and one generator, leaving 0/60 zero-precedent (`P6`) cases,
+  insufficient statistical power to compare continuous novelty components, and total reliance on
+  blind LLM-Judge preferences. Expanding across 3 complementary layers (existing pilots, cross-domain
+  registry trials & BioArena, and Judge-free temporal pairs) resolves all three limitations.
+
+layers:
+  layer_a_pilots:
+    description: All 7 archived 20-hypothesis generation pilots with full paper packets and 19-game round-robin Judge novelty
+    total: 140
+    dev_split: layer_a_dev_100.json   # ab-10x10 (20), v312-sol (20), v313-sol (20), v3-vs-v5 (20), v5-vs-v6 (20)
+    holdout_split: layer_a_holdout_40.json  # v40-sol (20) + v5-vs-v7 (20, strictly locked)
+  layer_b_cross_domain:
+    description: Stratified real clinical registry trials (ctgov/isrctn, 2012-2026) + BioArena aging hypotheses across modalities, eras, and Elo quartiles
+    total: 120
+    composition:
+      registry_trials: {total: 80, dev: 50, holdout: 30}
+      bioarena: {total: 40, dev: 30, holdout: 10}
+    dev_split: layer_b_dev_80.json
+    holdout_split: layer_b_holdout_40.json
+  layer_c_temporal_pairs:
+    description: Judge-free temporal monotonicity test — same real clinical hypothesis evaluated at T_early vs T_late
+    total_pairs: 30
+    dev_split: layer_c_dev_20_pairs.json
+    holdout_split: layer_c_holdout_10_pairs.json
+  layer_d_synthetic_controls:
+    description: Carried forward from v5.1 — 28-cell virtual grid + 12 adversarial anti-gaming traps
+    total: 40
+    files: [virtual_grid_28.json, adversarial_12.json]
+
+metrics:
+  orthogonality_constraint:
+    - Novelty scorer MUST NOT inspect `experiment_text` or control arms (zero leakage from Adequacy/Informativeness)
+  layer_a_pilots:
+    - Spearman rho and Kendall tau_b vs blind Judge novelty (pooled and per-pilot)
+    - Resolution: number of distinct novelty scores across n=100 dev / n=40 holdout (target >= 25 distinct on dev_100)
+  layer_b_cross_domain:
+    - Distributional spread across modalities, eras, and PubMed crowdedness quartiles (no collapse; max single-value share <= 25%)
+    - Qualitative audit of top-10 highest and bottom-10 lowest novelty trials on dev_80
+  layer_c_temporal_pairs:
+    - Objective temporal monotonicity rate: fraction of active-growth pairs where N(H, T_early) > N(H, T_late) (target >= 85% on holdout)
+    - Non-inflation on stagnant pairs (zero false drop when no intervening publications appeared)
+
+decision_rule:
+  freeze_before_holdout: >-
+    All feature definitions, bibliometric transformations, and component weights are tuned ONLY on
+    layer_a_dev_100, layer_b_dev_80, and layer_c_dev_20_pairs. Holdout splits (layer_a_holdout_40,
+    layer_b_holdout_40, layer_c_holdout_10_pairs) are evaluated ONCE after locking the formula.

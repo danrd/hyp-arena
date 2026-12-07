@@ -1,0 +1,64 @@
+You evaluate the scientific novelty of a research hypothesis CLAIM as of cutoff date {{ as_of }}.
+IMPORTANT: Judge ONLY the novelty of the scientific claim itself relative to the supplied pre-{{ as_of }} papers.
+You are intentionally NOT shown the experimental control arms — do NOT guess or reward experimental design quality.
+
+HYPOTHESIS CLAIM (cutoff {{ as_of }}, target_system={{ target_system }}):
+Claim: {{ claim }}
+Rationale: {{ rationale }}
+
+SUPPLIED PRE-{{ as_of }} PAPERS (across all links and alternatives):
+{% for p in papers %}
+- PMID:{{ p.pmid }} [slots={{ p.slots | join(",") }}, design={{ p.design }}, species={{ p.species }}{% if p.system %}, system={{ p.system }}{% endif %}]: {{ p.text }}
+{% else %}
+(none)
+{% endfor %}
+
+INSTRUCTIONS:
+1. `closest_precedent`: Strip the claim to its core factor/class and core condition/organ (ignoring narrow surrogate endpoints, dosing windows, timing tweaks, or sub-strata). Pick the SINGLE closest interventional study (RCT, non-randomised trial, meta-analysis, or animal/cell interventional study; ignore pure observational epidemiology or narrative reviews unless no interventional paper exists) from the supplied papers:
+   - `pmid`: bare PMID string from the list above, or null if no relevant prior interventional study exists in the packet.
+   - `prior_system_match`:
+     * `"same_system"` ONLY when the cited paper tested living organisms of the target clinical/organismal system (e.g., living human participants for `human_in_vivo`; never `"same_system"` for cell cultures, excised tissue, or animals when `target_system == human_in_vivo`).
+     * `"animal_in_vivo"` when the closest precedent is an in vivo animal study (not living humans).
+     * `"cells_or_ex_vivo"` when the closest precedent is only cell culture, isolated fibers, or ex vivo tissue.
+     * `"none"` when `pmid` is null.
+   - `prior_condition_match`:
+     * `"same_condition"` when the cited paper tested the same clinical condition/disease/organ process (even with a different or broader endpoint).
+     * `"same_organ_adjacent"` when it tested a closely adjacent disease in the same organ/tissue (e.g., diabetic macular edema vs geographic atrophy).
+     * `"healthy_or_unrelated"` when it tested only healthy volunteers (e.g., Phase I PK/PD safety) or a genuinely different disease/pathophysiology.
+     * `"none"` when `pmid` is null.
+   - `prior_factor_match`:
+     * `"exact_or_partial"` when the cited paper tested the same core agent/device/stimulus (including monotherapy vs adding standard practice).
+     * `"same_class"` when it tested a different compound/device in the same pharmacological or physical class.
+     * `"none"` when `pmid` is null or unrelated.
+   - `precedent_maturity`:
+     * `"established_clinical"` if the precedent is a Phase 2/3 RCT, multiple clinical trials, or meta-analysis in the target system.
+     * `"early_clinical_or_obs"` if only a small/early human pilot, non-randomised trial, or observational clinical study exists.
+     * `"preclinical_only"` if only animal/cell/ex vivo studies exist.
+     * `"none"` if `pmid` is null.
+   - `precedent_quote`: copy a verbatim contiguous substring (>=15 chars) from the cited paper's text above showing what was tested, or `""` if `pmid` is null.
+
+2. `claim_delta`: Relative to the closest precedent above, what is genuinely NEW in the CLAIM ITSELF? (Ignore surrogate renaming, dose/timing tweaks, or subgroup restrictions):
+   - `"parametric_or_surrogate"`: same core factor→condition claim; only swaps surrogate readout, dosing window, schedule, exercise/rest condition, or patient subgroup.
+   - `"new_combination_or_repurpose"`: claims a genuinely new multi-factor combination/synergy (`A + B`) not previously tested together, OR transfers a known factor to a distinct disease/pathophysiology (e.g., from healthy volunteers or another disease).
+   - `"new_causal_parameter_or_mechanism"`: claims a qualitatively new causal feature or mechanism not asserted by the precedent — e.g., that the effect specifically depends on physical polarity, phase-locking, directional/temporal coding, spatial gradient, or a distinct newly proposed causal pathway/bottleneck.
+   - `"untested_link"`: no prior interventional precedent links this factor/class to this condition/organ process.
+
+3. `conceptual_distance`: How far apart are the linked concepts (intervention/mechanism vs target condition) in pre-{{ as_of }} literature?
+   - `"within_specialty"`: standard intervention/mechanism and condition within the same established clinical/biological literature stream.
+   - `"adjacent_subfields"`: connects two neighboring subfields or mechanisms within the same organ/domain not routinely linked clinically.
+   - `"cross_domain_bridge"`: imports a mechanism or physical principle from a genuinely distant scientific domain into this aging/clinical condition.
+
+Return ONLY one JSON object matching this exact schema:
+{
+  "closest_precedent": {
+    "pmid": null,
+    "prior_system_match": "same_system | animal_in_vivo | cells_or_ex_vivo | none",
+    "prior_condition_match": "same_condition | same_organ_adjacent | healthy_or_unrelated | none",
+    "prior_factor_match": "exact_or_partial | same_class | none",
+    "precedent_maturity": "established_clinical | early_clinical_or_obs | preclinical_only | none",
+    "precedent_quote": ""
+  },
+  "claim_delta": "parametric_or_surrogate | new_combination_or_repurpose | new_causal_parameter_or_mechanism | untested_link",
+  "conceptual_distance": "within_specialty | adjacent_subfields | cross_domain_bridge",
+  "rationale_brief": ""
+}
