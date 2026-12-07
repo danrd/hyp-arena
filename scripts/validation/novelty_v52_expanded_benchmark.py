@@ -31,12 +31,14 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from hyparena.novelty.bibliometric import compute_bibliometric_novelty, resolve_pubmed_term
 from hyparena.novelty.novelty_v51 import build_papers_packet, infer_target_system
+from hyparena.tools import pubmed
 from scripts.calibration import judge_components as jc
 from scripts.validation.novelty_v51_benchmark import make_adversarial_12, make_virtual_grid
 
 CONTROL_ARM_RE = re.compile(
-    r"\b(placebo|sham|control|usual care|standard care|standard of care|no intervention|waitlist|vehicle|saline|matched)\b",
+    r"\b(placebos?|shams?|controls?|usual care|standard care|standard of care|no intervention|waitlist|vehicle|saline|matched)\b",
     re.I,
 )
 GENERIC_CONDITIONS = {
@@ -627,6 +629,104 @@ def summarize_benchmark(bench_dir: Path) -> dict[str, Any]:
     }
 
 
+def run_biblio_dev(bench_dir: Path, out_path: Path) -> dict[str, Any]:
+    """Run $0-LLM pre-cutoff PubMed bibliometric novelty on dev Layer C (20 temporal pairs) and Layer B (50 registry trials)."""
+    lc_dev = json.loads((bench_dir / "layer_c_dev_20_pairs.json").read_text(encoding="utf-8"))
+    lb_dev = json.loads((bench_dir / "layer_b_dev_80.json").read_text(encoding="utf-8"))
+    reg_dev = [x for x in lb_dev if x.get("source") != "bioarena"]
+
+    # 1. Layer C: temporal monotonicity pairs (resolve fixed queries at t_late so t_early and t_late use identical terms)
+    c_results = []
+    for idx, pair in enumerate(lc_dev, 1):
+        q_x, _ = resolve_pubmed_term(pair["core_intervention"], as_of=pair["t_late"], count_fn=pubmed.count)
+        q_y, _ = resolve_pubmed_term(pair["core_condition"], as_of=pair["t_late"], count_fn=pubmed.count)
+        r_early = compute_bibliometric_novelty(
+            pair["core_intervention"], pair["core_condition"], as_of=pair["t_early"], fixed_queries=(q_x, q_y)
+        )
+        r_late = compute_bibliometric_novelty(
+            pair["core_intervention"], pair["core_condition"], as_of=pair["t_late"], fixed_queries=(q_x, q_y)
+        )
+        delta_xy = r_late["n_xy"] - r_early["n_xy"]
+        delta_rct = r_late["n_xy_rct"] - r_early["n_xy_rct"]
+        delta_n = round(r_early["biblio_novelty"] - r_late["biblio_novelty"], 4)
+        c_results.append({
+            "pair_id": pair["pair_id"],
+            "modality_bucket": pair["modality_bucket"],
+            "core_intervention": pair["core_intervention"],
+            "core_condition": pair["core_condition"],
+            "t_early": pair["t_early"],
+            "t_late": pair["t_late"],
+            "early": r_early,
+            "late": r_late,
+            "delta_n_xy": delta_xy,
+            "delta_n_xy_rct": delta_rct,
+            "delta_biblio_novelty": delta_n,
+            "active_growth": delta_xy > 0 or delta_rct > 0,
+            "monotone_non_increasing": r_early["biblio_novelty"] >= r_late["biblio_novelty"],
+            "strictly_decreased": r_early["biblio_novelty"] > r_late["biblio_novelty"],
+        })
+        if idx % 5 == 0 or idx == len(lc_dev):
+            print(f"[layer_c_dev] {idx}/{len(lc_dev)} done", flush=True)
+
+    # 2. Layer B: cross-domain registry trials at exact registration cutoff as_of
+    b_results = []
+    for idx, tr in enumerate(reg_dev, 1):
+        res = compute_bibliometric_novelty(tr["core_intervention"], tr["core_condition"], as_of=tr["as_of"])
+        b_results.append({
+            "case_id": tr["case_id"],
+            "source": tr["source"],
+            "as_of": tr["as_of"],
+            "era_bucket": tr["era_bucket"],
+            "modality_bucket": tr["modality_bucket"],
+            "core_intervention": tr["core_intervention"],
+            "core_condition": tr["core_condition"],
+            "claim": tr["claim"],
+            "biblio": res,
+        })
+        if idx % 10 == 0 or idx == len(reg_dev):
+            print(f"[layer_b_dev_reg] {idx}/{len(reg_dev)} done", flush=True)
+
+    # Summarize Layer C & Layer B metrics
+    active_c = [x for x in c_results if x["active_growth"]]
+    stagnant_c = [x for x in c_results if not x["active_growth"]]
+    b_scores = [x["biblio"]["biblio_novelty"] for x in b_results]
+    b_non1 = [s for s in b_scores if s < 1.0]
+    b_hist = Counter(
+        "0.90-1.00 (unexplored)" if s >= 0.90 else
+        "0.70-0.89 (early)" if s >= 0.70 else
+        "0.50-0.69 (moderate)" if s >= 0.50 else
+        "0.35-0.49 (crowded)" if s >= 0.35 else
+        "<0.35 (saturated)"
+        for s in b_scores
+    )
+    b_counts = Counter(b_scores)
+    summary = {
+        "layer_c_dev_20": {
+            "total_pairs": len(c_results),
+            "active_growth_pairs": len(active_c),
+            "stagnant_pairs": len(stagnant_c),
+            "monotone_all_rate": round(sum(x["monotone_non_increasing"] for x in c_results) / max(len(c_results), 1), 4),
+            "strict_decrease_on_active_rate": round(sum(x["strictly_decreased"] for x in active_c) / max(len(active_c), 1), 4),
+            "zero_false_drop_on_stagnant": all(x["delta_biblio_novelty"] == 0.0 for x in stagnant_c),
+            "mean_drop_on_active": round(sum(x["delta_biblio_novelty"] for x in active_c) / max(len(active_c), 1), 4),
+        },
+        "layer_b_dev_reg_50": {
+            "total_trials": len(b_results),
+            "unique_scores": len(set(b_scores)),
+            "nonzero_joint_hits": sum(1 for x in b_results if x["biblio"]["n_xy"] > 0),
+            "nonzero_rct_hits": sum(1 for x in b_results if x["biblio"]["n_xy_rct"] > 0),
+            "max_single_value_share": round(max(b_counts.values()) / max(len(b_scores), 1), 4),
+            "score_min_med_max": [min(b_scores), sorted(b_scores)[len(b_scores) // 2], max(b_scores)],
+            "non1_unique_scores": len(set(b_non1)),
+            "buckets": dict(b_hist),
+        },
+    }
+    payload = {"summary": summary, "layer_c_dev": c_results, "layer_b_dev_reg": b_results}
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return summary
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -638,12 +738,18 @@ def main() -> None:
     ps = sub.add_parser("summary")
     ps.add_argument("--bench-dir", type=Path, required=True)
 
+    pr = sub.add_parser("biblio-dev")
+    pr.add_argument("--bench-dir", type=Path, required=True)
+    pr.add_argument("--out", type=Path, required=True)
+
     args = ap.parse_args()
     if args.cmd == "build":
         out_dir = args.out_dir or (args.kg_dir / "reviews" / "novelty-v52-expanded-benchmark-2026-12-07")
         print(json.dumps(build_expanded_benchmark(args.kg_dir, out_dir), indent=2, ensure_ascii=False))
     elif args.cmd == "summary":
         print(json.dumps(summarize_benchmark(args.bench_dir), indent=2, ensure_ascii=False))
+    elif args.cmd == "biblio-dev":
+        print(json.dumps(run_biblio_dev(args.bench_dir, args.out), indent=2, ensure_ascii=False))
 
 
 if __name__ == "__main__":

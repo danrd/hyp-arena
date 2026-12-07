@@ -56,6 +56,30 @@ def search(query: str, retmax: int = 8, as_of: Optional[str] = None) -> list[str
     raise RuntimeError(f"PubMed search failed: {str(res.get('ERROR'))[:200]}")
 
 
+def count(query: str, as_of: Optional[str] = None) -> int:
+    """Total PubMed hit count for `query` published on or before `as_of` (cached under data/cache/pubmed/counts)."""
+    import hashlib
+
+    key = hashlib.sha256(f"{as_of or ''}\n{query}".encode("utf-8")).hexdigest()[:24]
+    cdir = CACHE / "counts"
+    cfile = cdir / f"{key}.json"
+    if cfile.exists():
+        return int(json.loads(cfile.read_text(encoding="utf-8"))["count"])
+    params = {"db": "pubmed", "term": query, "retmax": 0, "retmode": "json"}
+    if as_of:
+        params.update({"datetype": "pdat", "mindate": "1800/01/01", "maxdate": as_of.replace("-", "/")})
+    for attempt in range(5):
+        res = _get("esearch.fcgi", params).json().get("esearchresult", {})
+        if "ERROR" not in res and "count" in res:
+            n = int(res["count"])
+            cdir.mkdir(parents=True, exist_ok=True)
+            cfile.write_text(json.dumps({"query": query, "as_of": as_of, "count": n}, ensure_ascii=False), encoding="utf-8")
+            return n
+        if attempt < 4:
+            time.sleep(2 ** attempt)
+    raise RuntimeError(f"PubMed count failed: {str(res.get('ERROR'))[:200]}")
+
+
 def fetch(pmids: list[str]) -> dict[str, dict]:
     """PMID → {pmid, title, abstract, year, date, pubtypes, first_author, journal}; cached."""
     out, todo = {}, []
