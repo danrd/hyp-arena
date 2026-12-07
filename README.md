@@ -3,40 +3,70 @@
 A research prototype that evaluates and ranks hypotheses about ageing and healthy lifespan, and suggests how to make them
 stronger.
 
-**What it does.** A hypothesis (a registered trial, a written idea or a generated one) is turned into a structured card:
-the population, the intervention, the outcome it promises and the steps of the mechanism in between. For each part the
-system searches the scientific literature published before the date of scoring, reads the papers it finds and records
-every finding with a verbatim quote and a weight (study design, size, effect, how close the study is to the claim). From
-these records it estimates how well supported the hypothesis is, how new it is, how informative its proposed experiment
-is (which competing explanations the experiment would rule out) and how feasible it is. The hypotheses are then ranked
-under several preference profiles (evidence, funding, frontier research) with a method for aggregating indicators when
-their weights are only partly known: ASPID (Hovanov's analysis and synthesis of indicators under information deficiency),
-equivalent here to SMAA (Stochastic Multicriteria Acceptability Analysis). Each hypothesis gets an expected score, the
-probability of being among the top ones, and a list of what would raise it.
+## How it works
 
-**Direction of the work.** Every stage of the system (card, search, reading, evidence summary, novelty, competing
-explanations, ranking, improvement of hypotheses) gets its own benchmark: a fixed set of inputs, a gold standard from an
-outside reader, a measure and a threshold written before the run, and a comparison with a plain LLM asked directly. Stages
-are improved one at a time against their benchmarks, starting from the ones every later stage depends on. The final test
-is prospective: scores of ongoing trials are frozen before their results are known.
+1. **Build a hypothesis card.** Turn a registered trial, a written idea, or a generated hypothesis into a card with
+   the population, intervention, expected outcome, and steps of the proposed mechanism.
+2. **Collect and weigh evidence.** Search the literature available at the scoring cutoff for each part of the card.
+   Record relevant findings with verbatim quotes. Weights reflect study design, sample size, effect, and how closely
+   the study matches the claim.
+3. **Assess the claim and its experiment.** Assess evidence support and novelty. For the proposed experiment, assess
+   which competing explanations it can distinguish, how adequately it tests the claim, and how feasible it is.
+4. **Rank and report.** Compare hypotheses under Evidence, Funding, and Frontier Research profiles. ASPID (Analysis
+   and Synthesis of Indicators under Information Deficiency) aggregates indicators with partially specified weights.
+   Here it is equivalent to SMAA (Stochastic Multicriteria Acceptability Analysis). Reports show the expected score,
+   probability of placing among the top hypotheses, and opportunities for improvement.
+
+## How it is validated
+
+- **Stage benchmarks.** Card extraction, search, reading, evidence aggregation, novelty, competing explanations,
+  ranking, and hypothesis improvement each have their own benchmark. Inputs, an independent reference, a metric,
+  and a threshold are fixed before the run. A direct prompt to a general-purpose LLM serves as a baseline.
+- **Order of work.** Improve one stage at a time, starting with the stages that downstream evaluation depends on.
+- **Prospective test.** Freeze scores for ongoing trials before results become public, then compare them with the
+  observed outcomes.
 
 The rankings are research output, not medical advice.
 
-Data sources: PubMed and PMC (NCBI E-utilities), DrugAge (HAGR, CC BY 3.0; de Magalhães et al. 2024), ChEMBL, ChEBI (OLS4),
-ClinicalTrials.gov and other trial registries. Code under the MIT licence ([`LICENSE`](LICENSE)).
+Code is distributed under the [MIT licence](LICENSE).
 
 ## Documentation
 
-- **Presentation (current overview, v5 · 27 Nov 2026, in Russian):** [`docs/presentation/hyp-arena-v5-2026-11-27.pdf`](docs/presentation/hyp-arena-v5-2026-11-27.pdf) ([PPTX source & details](docs/presentation/README.md))
-- **The method, all in one folder** ([`docs/method/`](docs/method/README.md): the summary manual, the stage manuals, their foundations, the schemes, the changelog). Method v4.3 manual (the current rules, why each one, how to read a report, validation status): [`docs/method/manual.md`](docs/method/manual.md), release notes: [`v4.3`](docs/method/changelog-v4.3.md) (previous notes: [`v4.2`](docs/method/changelog-v4.2.md), [`v4.1`](docs/method/changelog-v4.1.md), [`v4.0`](docs/method/changelog-v4.0.md))
-- **How the system works, step by step, and how each step is checked** (in Russian): [`docs/method/steps.md`](docs/method/steps.md), diagrams [`docs/method/schemes/`](docs/method/schemes/) (sources and build scripts in [`scripts/docs/`](scripts/docs/)); stage manuals: the card — [`docs/method/card.md`](docs/method/card.md), the search — [`docs/method/search.md`](docs/method/search.md), the reading — [`docs/method/reading.md`](docs/method/reading.md)
-- **How the method is checked** ([`docs/validation/`](docs/validation/)), four levels (the system itself, against other approaches, overall quality against outcomes, generation; in Russian): [`docs/validation/testing.md`](docs/validation/testing.md); level 4, generation compared with an LLM in a chat: [`docs/validation/generation-arena.md`](docs/validation/generation-arena.md)
-- **Benchmarks by stage**: [`docs/validation/benchmarks/README.md`](docs/validation/benchmarks/README.md); checks and decisions, one file each, by stage: [`specs/`](specs/README.md); plans of work in progress: [`docs/plans/`](docs/plans/)
-- Benchmark of registry hypotheses: [`docs/validation/benchmark.md`](docs/validation/benchmark.md)
-- Card format and relation vocabulary (shared with the knowledge graph): [`docs/spec/hypothesis-card-spec.md`](docs/spec/hypothesis-card-spec.md); the ranking method (ASPID / SMAA): [`docs/spec/aggregation-spec.md`](docs/spec/aggregation-spec.md); data sources: [`docs/spec/data-sources.md`](docs/spec/data-sources.md)
-- Commands (tests, runs, reports, tools): [`docs/commands.md`](docs/commands.md)
-- Deferred work: [`docs/backlog.md`](docs/backlog.md); changes by stage: [`docs/method/changelog.md`](docs/method/changelog.md)
-- Code of the method, by stage: [`hyparena/`](hyparena/README.md); calculations of the checks, by stage: [`scripts/`](scripts/README.md)
-- Archive (method v2, earlier v3 rules, hand-offs, drafts, old code and agent tasks): [`archive/`](archive/README.md)
+### Method and workflow
+
+- **Method v5.0.** The working configuration uses separate measures for informativeness, adequacy, and feasibility.
+  [Configuration](configs/v5-flash.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
+- **v5.1 novelty candidate.** The proposed novelty module has a separate frozen benchmark and a holdout gate.
+  [Candidate specification](specs/novelty/novelty-v51-3signals-2026-12-07.yaml)
+- **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
+  [Method index](docs/method/README.md) · [Workflow](docs/method/steps.md) · [Diagrams](docs/method/schemes/) · [Changelog](docs/method/changelog.md)
+- **Method v4.4 reference.** The consolidated manual covers the v4.4 rules and how to read their reports.
+  [Manual](docs/method/manual.md) · [v4.4 release notes](docs/method/changelog-v4.4.md)
+- **Project presentation.** Overview in Russian, dated 27 November 2026.
+  [PDF](docs/presentation/hyp-arena-v5-2026-11-27.pdf) · [Slides and details](docs/presentation/README.md)
+
+### Validation and benchmarks
+
+- **Validation protocol.** Component checks, comparisons with other approaches, outcome-based validation, and
+  comparison of hypothesis generation with a standalone LLM.
+  [Testing overview](docs/validation/testing.md) · [Generation arena](docs/validation/generation-arena.md)
+- **Benchmarks and decision rules.** Stage datasets, frozen test specifications, and the benchmark of registry hypotheses.
+  [Stage benchmarks](docs/validation/benchmarks/README.md) · [Test specifications](specs/README.md) · [Registry benchmark](docs/validation/benchmark.md)
+
+### Technical reference
+
+| Topic | What it covers | Reference |
+| --- | --- | --- |
+| Hypothesis card | Card fields and shared relation vocabulary for the knowledge graph. | [Card specification](docs/spec/hypothesis-card-spec.md) |
+| Ranking | ASPID/SMAA aggregation and preference constraints. | [Aggregation specification](docs/spec/aggregation-spec.md) |
+| Data | Literature and registries, including PubMed, PMC, and ClinicalTrials.gov, plus DrugAge, ChEMBL, and ChEBI. | [Data sources](docs/spec/data-sources.md) |
+
+DrugAge is maintained by HAGR and distributed under CC BY 3.0 (de Magalhães et al., 2024).
+
+### Running and contributing
+
+- **Run the system.** [Commands for tests, runs, and reports](docs/commands.md)
+- **Find the implementation.** [Method code by stage](hyparena/README.md) · [Validation scripts](scripts/README.md) · [Diagram sources](scripts/docs/)
+- **Track project work.** [Current plans](docs/plans/) · [Backlog](docs/backlog.md) · [Archive](archive/README.md)
 
 Quick start: `pip install -e . pytest && python -m pytest tests/`.
