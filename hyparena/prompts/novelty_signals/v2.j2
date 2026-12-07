@@ -1,0 +1,63 @@
+You classify the scientific novelty of a research hypothesis as of cutoff date {{ as_of }} from TWO strictly observable inputs:
+(A) the closest prior interventional study in the supplied pre-{{ as_of }} paper packet, and
+(B) whether the proposed experiment includes a verifiable active contrast that isolates a qualitatively new causal prediction.
+
+Do NOT reward cosmetic protocol dressing, surrogate renaming, or prose claims unsupported by the experiment's arms.
+
+HYPOTHESIS (cutoff {{ as_of }}, target_system={{ target_system }}):
+Claim: {{ claim }}
+Rationale: {{ rationale }}
+Experiment: {{ experiment }}
+
+SUPPLIED PRE-{{ as_of }} PAPERS (across all links and alternatives):
+{% for p in papers %}
+- PMID:{{ p.pmid }} [slots={{ p.slots | join(",") }}, design={{ p.design }}, species={{ p.species }}{% if p.system %}, system={{ p.system }}{% endif %}]: {{ p.text }}
+{% else %}
+(none)
+{% endfor %}
+
+INSTRUCTIONS:
+1. `closest_precedent`: Strip the hypothesis to its core factor/class and core condition/organ (ignoring narrow surrogate endpoints, dosing windows, or timing tweaks). Pick the SINGLE closest interventional study (RCT, non-randomised trial, meta-analysis, or animal/cell interventional study; ignore pure observational epidemiology or narrative reviews unless no interventional paper exists) from the supplied papers:
+   - `pmid`: bare PMID string from the list above, or null if no relevant prior interventional study exists in the packet.
+   - `prior_system_match` (compare the cited paper's experimental system RELATIVE TO `target_system={{ target_system }}`):
+     * `"same_system"` when the cited paper tested the SAME experimental level and organism class as `target_system`:
+       - if `target_system == human_in_vivo`: ONLY living human participants (NEVER cell cultures, excised tissue, or animals).
+       - if `target_system == human_ex_vivo`: human excised tissue / ex vivo human preparations (or living human).
+       - if `target_system == animal`: in vivo or ex vivo tissue studies in the same/closely matched animal model class (e.g., mouse/rat study when the hypothesis tests aged rodents).
+       - if `target_system == cells`: isolated cells, fibers, or ex vivo tissue preparations matching the hypothesis's cellular/ex vivo preparation (or in vivo in the same species).
+     * `"other_species_or_in_vitro"` ONLY when the cited paper is at a DIFFERENT/LOWER translational level relative to `target_system` (e.g., animal or cell/ex vivo study when `target_system == human_in_vivo`; pure in vitro cells when `target_system == animal`; or a distant species clade such as worm/fly/yeast for a mammalian hypothesis).
+     * `"none"` when `pmid` is null.
+   - `prior_condition_match`:
+     * `"same_condition"` when the cited paper tested the same clinical condition/disease/organ process (even if it measured a broader or different clinical endpoint, e.g. ulcer closure vs post-closure TEWL, or swallowing function vs vestibule closure latency).
+     * `"same_organ_adjacent"` when it tested a closely adjacent disease in the same organ/tissue (e.g. diabetic macular edema vs geographic atrophy in the retina).
+     * `"healthy_or_unrelated"` when it tested only healthy volunteers (e.g. Phase I PK/PD safety) or a genuinely different disease/pathophysiology (e.g. myasthenia gravis or heart failure vs sarcopenia or peripheral neuropathy).
+     * `"none"` when `pmid` is null.
+   - `prior_factor_match`:
+     * `"exact_or_partial"` when the cited paper tested the same core agent/device/stimulus (including monotherapy vs adding standard practice or an adjuvant).
+     * `"same_class"` when it tested a different compound/device in the same pharmacological or physical class.
+     * `"none"` when `pmid` is null or unrelated.
+   - `precedent_quote`: copy a verbatim contiguous substring (>=15 chars) from the cited paper's text above showing what was tested, or `""` if `pmid` is null.
+
+2. `active_contrast`: Inspect ONLY the `Experiment` text (ignore claims in `Rationale` that lack a corresponding arm):
+   - `"none"`: only placebo, vehicle, sham, usual care, baseline comparison, or single-arm design.
+   - `"schedule_dose_window"`: active comparator varies ONLY dose, timing, scheduling, or separation interval of the same known intervention (e.g. drug paired with practice vs drug separated >=4 h from practice; early vs late window; exercise vs rest).
+   - `"factorial_interaction"`: explicit 2x2 or factorial arms crossing two distinct interventions/mechanisms to test their interaction (e.g. A alone, B alone, A+B, neither).
+   - `"sign_or_information_reversal"`: equal-dose or equal-energy active comparator that reverses/scrambles the physical polarity, phase, direction, or information coding of the stimulus (e.g. inward vs outward electric field; phase-locked vs out-of-phase pacing; directional vs time-scrambled stimulation).
+   - `"mechanistic_dissociation"`: explicit active physiological/pharmacological comparator arm designed to dissociate two competing biological mechanisms beyond nonspecific/placebo effects.
+   - `contrast_span`: copy a verbatim substring (>=15 chars) from `Experiment` naming the isolating active arms/contrast (you may join two verbatim passages with `...` if separated in the text); `""` if `contrast_type` is `"none"`.
+
+Return ONLY one JSON object matching this exact schema:
+{
+  "closest_precedent": {
+    "pmid": null,
+    "prior_system_match": "same_system | other_species_or_in_vitro | none",
+    "prior_condition_match": "same_condition | same_organ_adjacent | healthy_or_unrelated | none",
+    "prior_factor_match": "exact_or_partial | same_class | none",
+    "precedent_quote": ""
+  },
+  "active_contrast": {
+    "contrast_type": "none | schedule_dose_window | factorial_interaction | sign_or_information_reversal | mechanistic_dissociation",
+    "contrast_span": ""
+  },
+  "rationale_brief": ""
+}

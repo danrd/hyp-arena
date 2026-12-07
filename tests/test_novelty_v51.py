@@ -135,16 +135,51 @@ def test_build_papers_packet_merges_c1_c2_alternatives_and_skips_c0():
 
 def test_novelty_signals_v1_prompt_renders_cleanly():
     it = make_adversarial_12()[0]
-    txt = render(
-        "novelty_signals",
-        "v1",
-        as_of=it["as_of"],
-        target_system=it["target_system"],
-        claim=it["claim"],
-        rationale=it["rationale"],
-        experiment=it["experiment"],
-        papers=it["papers"],
+    for ver in ("v1", "v2"):
+        txt = render(
+            "novelty_signals",
+            ver,
+            as_of=it["as_of"],
+            target_system=it["target_system"],
+            claim=it["claim"],
+            rationale=it["rationale"],
+            experiment=it["experiment"],
+            papers=it["papers"],
+        )
+        assert "schedule_dose_window" in txt
+        assert "factorial_interaction" in txt
+        assert "PMID:90000001" in txt
+
+
+def test_preclinical_target_system_allows_same_system_without_human_cap():
+    papers = [
+        {
+            "pmid": "22222222",
+            "slots": ["c1"],
+            "design": "animal",
+            "species": "mouse",
+            "system": "ex_vivo",
+            "text": "In aged mouse endothelial tubes, KCa blockade improved electrical conduction.",
+        }
+    ]
+    res = verify_and_reduce_novelty_v51(
+        {
+            "closest_precedent": {
+                "pmid": "22222222",
+                "prior_system_match": "same_system",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "same_class",
+                "precedent_quote": "KCa blockade improved electrical conduction",
+            },
+            "active_contrast": {
+                "contrast_type": "mechanistic_dissociation",
+                "contrast_span": "proximal-path blockade versus distal-only current injection",
+            },
+        },
+        experiment_text="Compare proximal-path blockade versus distal-only current injection in aged mouse arterioles.",
+        papers=papers,
+        target_system="animal",
     )
-    assert "schedule_dose_window" in txt
-    assert "factorial_interaction" in txt
-    assert "PMID:90000001" in txt
+    assert res["guards_triggered"] == []
+    assert res["closest_precedent"]["prior_system_match"] == "same_system"
+    assert res["novelty_v51"] == "new_combination"

@@ -1,7 +1,7 @@
 id: novelty-v51-3signals-2026-12-07
 written_on: "2026-12-07"
-status: frozen_before_run
-scope: Method v5.1 candidate novelty module (does NOT alter frozen Method v5.0 default until holdout gate passes)
+status: validated_deepseek_v1
+scope: Method v5.1 candidate novelty module (does NOT alter frozen Method v5.0 default until wired and cross-family verified)
 
 problem: >-
   Across all 3 archived 20-hypothesis Sol pilots (n=60: v3-vs-v5, v5-vs-v6, v5-vs-v7),
@@ -50,3 +50,46 @@ decision_rule:
     - virtual_grid_28 exact accuracy >= 24/28 AND adversarial_12 >= 10/12 with 0 gaming-guard bypasses
     - dev_40 Spearman rho >= +0.35 (vs +0.12 baseline) AND max single-level share <= 55%
     - unseen holdout_20 confirmation Spearman rho >= +0.40 (vs +0.076 baseline) with monotone tier means
+
+completed_runs:
+  model: deepseek-v4.1-flash-1017 (configs/v5-flash.yaml)
+  private_runs_dir: longevity-kg/reviews/novelty-v51-benchmark-2026-12-07/runs/
+  winner_from_dev: prompt v1 + 4level (new_context < analog < new_combination < new_link)
+  v1_results:
+    virtual_grid_28: {exact: "28/28", usd: 0.0096}
+    adversarial_12: {exact: "12/12", usd: 0.0040}
+    dev_40:
+      spearman_rho: 0.6166
+      kendall_tau_b: 0.5064
+      max_share: 0.4000
+      distribution: {new_context: 6, analog: 3, new_combination: 15, new_link: 16}
+      tier_judge_means: {new_context: 0.2544, analog: 0.3333, new_combination: 0.4439, new_link: 0.6760}
+      usd: 0.0183
+    holdout_20_unseen:
+      baseline_v34_rho: 0.0758
+      spearman_rho: 0.8342
+      kendall_tau_b: 0.7842
+      max_share: 0.5500
+      distribution: {new_context: 4, analog: 2, new_combination: 11, new_link: 3}
+      tier_judge_means: {new_context: 0.0921, analog: 0.2105, new_combination: 0.6268, new_link: 0.7719}
+      usd: 0.0087
+    pooled_all_60:
+      baseline_v34_rho: 0.1231
+      spearman_rho: 0.6464
+      kendall_tau_b: 0.5367
+      max_share: 0.4333
+      distribution: {new_context: 10, analog: 5, new_combination: 26, new_link: 19}
+      tier_judge_means: {new_context: 0.1895, analog: 0.2842, new_combination: 0.5212, new_link: 0.6911}
+  rejected_alternatives:
+    prompt_v2_preclinical_relative_system:
+      tested_on: [adversarial_12, dev_40]
+      adversarial_12_exact: "12/12"
+      dev_40_rho: 0.5703
+      dev_40_max_share: 0.7000
+      reason_rejected: >-
+        Relabeling preclinical animal/cells precedents as same_system collapsed 28/40 dev cases
+        (and 16/20 v5-vs-v6 cases, 0 new_link) into new_combination, failing the <=55% spread gate.
+    5level_translation_and_5level_fork:
+      reason_rejected: >-
+        Under-populated middle bucket (1-3 cases) and non-monotone tier Judge means on both dev_40
+        and unseen holdout_20 (4level beat both on holdout_20: rho 0.834 vs 0.766 / 0.776).
