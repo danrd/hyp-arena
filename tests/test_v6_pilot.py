@@ -120,3 +120,73 @@ def test_v7_is_universal_and_combines_n_rigor_diversity_and_card_checks():
     assert not generation._v6_format_problems("bs7", {"hypotheses": [row]}, 1)
     card["decisive_experiment"]["randomization_and_blinding"] = ""
     assert "randomization_and_blinding" in generation._v6_format_problems("bs7", {"hypotheses": [row]}, 1)[0]
+
+
+def test_v8_dictionary_task_spec_and_general_science_base():
+    from scripts.evolution.generate_sol_pilot import PILOTS
+
+    assert "v5-v8" in PILOTS and "v7-v8" in PILOTS
+
+    # 1. Non-biomedical single-hypothesis spec (n=1 automatically omits batch_diversity)
+    phys_spec = {
+        "n": 1,
+        "cutoff": T,
+        "domain": "condensed matter physics",
+        "topic": "interlayer exciton condensation in twisted transition-metal dichalcogenides",
+        "batch_diversity": "Should be omitted when n == 1",
+    }
+    a8_phys = generation.build_v8("a8", task_spec=phys_spec, write=False)
+    bs8_phys = generation.build_v8("bs8", task_spec=phys_spec, write=False)
+    assert a8_phys["n"] == 1 and a8_phys["T"] == T
+    assert "batch_diversity" not in a8_phys["task_spec"]
+    assert "batch" not in a8_phys["instructions"][0].lower()
+    assert bs8_phys["instructions"][:4] == a8_phys["instructions"][:4]
+    assert bs8_phys["instructions"][-1] == a8_phys["instructions"][-1]
+    assert "tools" not in request_body(a8_phys) and "tools" not in request_body(bs8_phys)
+
+    # 2. Universal base check: no biomedical/clinical lock-in, no conservative grounding bias, no batch hardcoding
+    base_only = " ".join(a8_phys["instructions"][1:]).lower()
+    for forbidden in ("organ", "molecular target", "older adults", "placebo", "ex vivo", "pmid", "n_per_contrast", "well-established", "across the batch"):
+        assert forbidden not in base_only
+    assert "clearly distinguish what is already supported" in base_only
+    assert "state clearly what must be built or qualified first" in base_only
+    assert "controls and bias safeguards appropriate to the study type" in base_only
+
+    # 3. Domain-specific ageing/bioelectricity preset renders exclusions and batch_diversity cleanly
+    bio_spec = {**generation.V8_AGEING_BIOELECTRIC_SPEC, "cutoff": T}
+    a8_bio = generation.build_v8("a8", task_spec=bio_spec, write=False)
+    assert a8_bio["n"] == 5
+    assert "ex vivo tissue preparations" in a8_bio["instructions"][0]
+    assert "genuinely distinct across the batch" in a8_bio["instructions"][0]
+
+    # 4. Unknown task_spec key is rejected
+    with pytest.raises(ValueError, match="unknown task_spec keys"):
+        generation.build_v8("a8", task_spec={"n": 1, "cutoff": T, "topic": "x", "bogus": 1}, write=False)
+
+    # 5. BS8 card validation
+    card_v8 = {
+        "claim_scope": "twisted WSe2/MoSe2 heterobilayer at 4 K",
+        "factor_or_intervention": "electric-field tuning of interlayer dipole alignment",
+        "unresolved_problem": "Whether coherence loss is driven by disorder pinning or phonon scattering.",
+        "scientific_or_practical_impact": "Establishes the dominant decoherence channel limiting room-temperature excitonic devices.",
+        "claims": [
+            {"id": "c1", "statement": "Disorder pinning dominates below 10 K", "role": "premise"},
+            {"id": "c2", "statement": "Electrostatic screening suppresses pinning", "role": "mechanism"},
+            {"id": "c3", "statement": "Interferometric coherence length doubles under screening", "role": "outcome"},
+        ],
+        "new_contribution": {"known_baseline": "Interlayer excitons form at low temperature", "claim_ids": ["c2", "c3"]},
+        "decisive_test": {
+            "system": "encapsulated heterobilayer devices across independent fabrications",
+            "comparison": "screened vs unscreened gate geometry at matched exciton density",
+            "measurement": "spatial interferometric fringe visibility",
+            "replication_unit_and_precision": "12 independently fabricated devices per geometry; powered for 30% visibility shift",
+            "controls_and_safeguards": "matched gate dielectric thickness, blind automated fringe fitting, temperature sweep baseline",
+            "prerequisite_tool_or_step_check": "independent density calibration via photoluminescence shift before interferometry",
+            "strongest_alternative": "heating-induced density mismatch between gate geometries",
+            "null_interpretation": "if density is matched and visibility is unchanged, rules out electrostatic pinning as primary bottleneck",
+        },
+    }
+    row_v8 = {"id": "BS81", "claim": "example", "rationale": "example", "experiment": "example", "card": card_v8}
+    assert not generation._v6_format_problems("bs8", {"hypotheses": [row_v8]}, 1)
+    card_v8["decisive_test"]["controls_and_safeguards"] = ""
+    assert "controls_and_safeguards" in generation._v6_format_problems("bs8", {"hypotheses": [row_v8]}, 1)[0]

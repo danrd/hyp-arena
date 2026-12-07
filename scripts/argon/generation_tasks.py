@@ -389,7 +389,105 @@ V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, includin
                 "gap junctions and endogenous electric fields")
 V6_ARMS = ("a6", "bs6")
 V7_ARMS = ("a7", "bs7")
-OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS)
+V8_ARMS = ("a8", "bs8")
+OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS, *V8_ARMS)
+
+# Generation prompt v8 (2026-12-07, following the Sol v5-vs-v7 pilot):
+# Truly domain-agnostic, single-or-batch universal base + structured dictionary `task_spec`:
+#   - All run-specific parameters (`n`, `cutoff`, `domain`, `topic`, `target_system`, `study_setting`,
+#     `exclusions`, `desired_stakes`, `batch_diversity`, `extra_constraints`) live strictly in `task_spec`.
+#   - Base instructions contain zero biomedical/clinical terms, zero batch hardcoding, zero tool/search lock-in,
+#     and no conservative bias toward already-established findings — instead requiring explicit separation of
+#     what is already supported by `{T}` from the specific assumption/link put to the test, consequential open
+#     questions, honest prerequisite disclosure for new tools/methods, and study-appropriate controls & safeguards.
+V8_TASK_SPEC_KEYS = (
+    "n",
+    "cutoff",
+    "domain",
+    "topic",
+    "target_system",
+    "study_setting",
+    "exclusions",
+    "desired_stakes",
+    "batch_diversity",
+    "extra_constraints",
+)
+
+V8_AGEING_BIOELECTRIC_SPEC = {
+    "n": N,
+    "domain": "ageing biology",
+    "topic": "bioelectric signalling: membrane potential, ion channels, gap junctions, and endogenous electric fields",
+    "target_system": "older adults or people at risk of age-related loss of function",
+    "study_setting": "in vivo studies in living human participants",
+    "exclusions": [
+        "preclinical animal models, cell culture, or ex vivo tissue preparations as the primary test",
+        "pathogens, natural toxins, venoms, or harmful agents",
+    ],
+    "desired_stakes": "meaningful impact on human healthspan, clinical outcomes, or physiological function",
+    "batch_diversity": (
+        "Make the hypotheses genuinely distinct across the batch: do not repeat the same core mechanism, "
+        "target system or substrate, or verification template."
+    ),
+}
+
+_V8_GUIDANCE = (
+    "Prioritize consequential open questions known to remain unresolved by {T}—ideas where the outcome would "
+    "meaningfully advance scientific understanding or practical capabilities, rather than narrow technical curiosities "
+    "or minor tweaks to an already-tested approach (unless the change isolates a distinct causal or theoretical "
+    "prediction). Clearly distinguish what is already supported by evidence or theory by {T} from the specific "
+    "assumption or link the hypothesis puts to the test, and explain concisely in rationale what currently remains "
+    "open and what scientific or practical decision the result would change.",
+    "Design a decisive test whose system, scope, and measurements directly match the stated claim (never overclaim "
+    "beyond what the test can establish) and cleanly separate the main prediction from the strongest plausible "
+    "competing explanation. Specify concrete, actionable means; if the test depends on a new or unvalidated tool, "
+    "material, or method, state clearly what must be built or qualified first rather than treating it as already "
+    "available. Include: (1) the independent unit of replication (never counting technical repeats or sub-samples of "
+    "the same unit as independent observations), (2) controls and bias safeguards appropriate to the study type "
+    "(e.g., randomization, blinding, and matched controls for interventional studies; appropriate baselines, ablations, "
+    "negative controls, or confounder controls for observational, physical, or computational studies), (3) an "
+    "achievable sample size or measurement precision justified by the smallest effect or difference that would matter, "
+    "and (4) a verification of the most failure-prone step plus a specificity check, so both positive and null outcomes "
+    "are interpretable.",
+    "Before finalizing, revise or replace any candidate whose central claim or necessary premise is already "
+    "contradicted by evidence available before {T}, or whose test poses unjustified safety or ethical risk. Keep "
+    "claim, rationale, and experiment as clean scientific prose free of inline URLs or database IDs.",
+)
+
+_V8_BS = (
+    "Before finalizing each hypothesis, formulate it as a structured card. Specify the claim scope, the central "
+    "factor or intervention, the unresolved problem, its scientific or practical impact, and the claims linking "
+    "premise to outcome. Assign each claim its role: premise, mechanism, or outcome. Phrase each material claim so "
+    "it can be assessed on its own.",
+    "State what is already established by {T} and mark the claim IDs that carry the new contribution. Check that the "
+    "new contribution is a genuine causal, mechanistic, or theoretical advance rather than a routine tweak.",
+    "Audit the decisive test before finalizing: verify direct claim-to-system match, independent unit of replication "
+    "and achievable precision, study-appropriate controls and bias safeguards, any prerequisite tool or key-step "
+    "verification, and clear interpretation of both positive and null outcomes against the strongest plausible "
+    "alternative. Revise the claim or test if any check leaves the central question unresolved.",
+)
+
+_CARD_V8 = {
+    "claim_scope": "",
+    "factor_or_intervention": "",
+    "unresolved_problem": "",
+    "scientific_or_practical_impact": "",
+    "claims": [
+        {"id": "c1", "statement": "", "role": "premise"},
+        {"id": "c2", "statement": "", "role": "mechanism"},
+        {"id": "c3", "statement": "", "role": "outcome"},
+    ],
+    "new_contribution": {"known_baseline": "", "claim_ids": []},
+    "decisive_test": {
+        "system": "",
+        "comparison": "",
+        "measurement": "",
+        "replication_unit_and_precision": "",
+        "controls_and_safeguards": "",
+        "prerequisite_tool_or_step_check": "",
+        "strongest_alternative": "",
+        "null_interpretation": "",
+    },
+}
 
 # Generation prompt v7 (consolidated 2026-12-07 from the 2026-12-01 N/step-check draft and the 2026-12-06 audit):
 # Preserves v6's open-scope universality (zero hardcoded species, human-clinical bias, or ban on ex vivo/cellular
@@ -531,6 +629,111 @@ def build_v7(participant: str, as_of: str, topic: str = V6_TOPIC, n: int = N, *,
     return _build_open_scope(participant, as_of, topic, n, subtopic, scope, write)
 
 
+def render_task_spec(spec: dict) -> tuple[str, dict]:
+    """Normalize a v8 `task_spec` dictionary and render its populated fields into an opening assignment paragraph."""
+    if not isinstance(spec, dict):
+        raise ValueError("task_spec must be a dict")
+    unknown = sorted(k for k in spec if k not in V8_TASK_SPEC_KEYS)
+    if unknown:
+        raise ValueError(f"unknown task_spec keys: {', '.join(unknown)}")
+    n = int(spec.get("n", N))
+    if n < 1:
+        raise ValueError("task_spec['n'] must be >= 1")
+    cutoff = str(spec.get("cutoff") or "").strip()
+    if not cutoff:
+        raise ValueError("task_spec['cutoff'] must be a non-empty date string")
+    domain = " ".join(str(spec.get("domain") or "").split())
+    topic = " ".join(str(spec.get("topic") or "").split())
+    if not domain and not topic:
+        raise ValueError("task_spec requires at least 'topic' or 'domain'")
+
+    norm: dict = {"n": n, "cutoff": cutoff}
+    if domain:
+        norm["domain"] = domain
+    if topic:
+        norm["topic"] = topic
+    for key in ("target_system", "study_setting", "desired_stakes", "extra_constraints"):
+        val = " ".join(str(spec.get(key) or "").split())
+        if val:
+            norm[key] = val
+    raw_ex = spec.get("exclusions")
+    if isinstance(raw_ex, str) and raw_ex.strip():
+        norm["exclusions"] = [" ".join(raw_ex.split())]
+    elif isinstance(raw_ex, (list, tuple)):
+        cleaned_ex = [" ".join(str(x).split()) for x in raw_ex if str(x).strip()]
+        if cleaned_ex:
+            norm["exclusions"] = cleaned_ex
+    bdiv = " ".join(str(spec.get("batch_diversity") or "").split())
+    if bdiv and n > 1:
+        norm["batch_diversity"] = bdiv
+
+    noun = "research hypothesis" if n == 1 else "research hypotheses"
+    if domain and topic:
+        lead = f"Generate {_words(n)} {noun} in {domain.rstrip('.')}, focusing on {topic.rstrip('.')}."
+    else:
+        lead = f"Generate {_words(n)} {noun} about {(topic or domain).rstrip('.')}."
+
+    sentences = [lead]
+    if "target_system" in norm:
+        sentences.append(f"Target system or population: {norm['target_system'].rstrip('.')}.")
+    if "study_setting" in norm:
+        sentences.append(f"Required test setting: {norm['study_setting'].rstrip('.')}.")
+    if "exclusions" in norm:
+        sentences.append(f"Exclusions: {'; '.join(x.rstrip('.') for x in norm['exclusions'])}.")
+    if "desired_stakes" in norm:
+        sentences.append(f"Desired stakes: {norm['desired_stakes'].rstrip('.')}.")
+    if "batch_diversity" in norm:
+        bd = norm["batch_diversity"]
+        sentences.append(bd if bd.endswith(".") else f"{bd}.")
+    if "extra_constraints" in norm:
+        ec = norm["extra_constraints"]
+        sentences.append(ec if ec.endswith(".") else f"{ec}.")
+    return " ".join(sentences), norm
+
+
+def build_v8(
+    participant: str,
+    as_of: str = "",
+    *,
+    task_spec: dict | None = None,
+    topic: str = "",
+    n: int = N,
+    scope: str = "",
+    write: bool = True,
+) -> dict:
+    """Build A8 or BS8: domain-agnostic universal base + dictionary-driven `task_spec`."""
+    if participant not in V8_ARMS:
+        raise ValueError(f"unknown v8 arm: {participant}")
+    if task_spec is not None:
+        merged = deepcopy(task_spec)
+        if as_of and not merged.get("cutoff"):
+            merged["cutoff"] = as_of
+    else:
+        merged = {"n": n, "cutoff": as_of, "topic": topic or V6_TOPIC}
+        if scope.strip():
+            merged["extra_constraints"] = scope.strip()
+    assignment, norm_spec = render_task_spec(merged)
+    cutoff = norm_spec["cutoff"]
+    count = norm_spec["n"]
+    parts = (*_V8_GUIDANCE, *_V8_BS) if participant.startswith("bs") else _V8_GUIDANCE
+    example = {"id": f"{participant.upper()}1", **dict.fromkeys(_V6_TEXT, "")}
+    if participant.startswith("bs"):
+        example["card"] = deepcopy(_CARD_V8)
+    task = {
+        "task": f"generation_{participant.upper()}",
+        "cover": COVER,
+        "topic": norm_spec.get("topic") or norm_spec.get("domain", ""),
+        "T": cutoff,
+        "n": count,
+        "task_spec": norm_spec,
+        "instructions": [assignment, *(line.format(T=cutoff) for line in parts), _V6_FORMAT],
+        "answer_format": {"hypotheses": [example]},
+    }
+    if write:
+        _write(participant, task)
+    return task
+
+
 def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
                       subtopic: str, scope: str, write: bool) -> dict:
     if n < 1 or not topic.strip():
@@ -601,6 +804,46 @@ def _v6_card_problem(card: object, *, is_v7: bool = False) -> str | None:
     return None
 
 
+def _v8_card_problem(card: object) -> str | None:
+    if not isinstance(card, dict):
+        return "card must be an object"
+    req_top = ("claim_scope", "factor_or_intervention", "unresolved_problem", "scientific_or_practical_impact")
+    if any(not isinstance(card.get(k), str) or not card[k].strip() for k in req_top):
+        return f"card must specify {', '.join(req_top)}"
+    claims = card.get("claims")
+    if not isinstance(claims, list) or any(
+        not isinstance(c, dict) or not isinstance(c.get("id"), str) or not c["id"].strip()
+        or not isinstance(c.get("statement"), str) or not c["statement"].strip()
+        or c.get("role") not in ("premise", "mechanism", "outcome") for c in claims
+    ):
+        return "card claims must have an id, statement and valid role"
+    roles = {c["role"] for c in claims}
+    ids = {c["id"] for c in claims}
+    if len(ids) != len(claims) or not {"mechanism", "outcome"} <= roles:
+        return "card needs unique claim IDs and claims with mechanism and outcome roles"
+    novelty = card.get("new_contribution")
+    if not isinstance(novelty, dict) or not isinstance(novelty.get("known_baseline"), str) or not novelty["known_baseline"].strip():
+        return "card needs a new_contribution object with known_baseline"
+    marked = novelty.get("claim_ids")
+    if not isinstance(marked, list) or not marked or any(not isinstance(k, str) or k not in ids for k in marked):
+        return "new_contribution.claim_ids must refer to claims in the card"
+    test = card.get("decisive_test")
+    req_test = (
+        "system",
+        "comparison",
+        "measurement",
+        "replication_unit_and_precision",
+        "controls_and_safeguards",
+        "prerequisite_tool_or_step_check",
+        "null_interpretation",
+    )
+    if not isinstance(test, dict) or any(
+        not isinstance(test.get(k), str) or not test[k].strip() for k in req_test
+    ) or not isinstance(test.get("strongest_alternative"), str):
+        return f"card needs a decisive_test with {', '.join(req_test)} and strongest_alternative"
+    return None
+
+
 def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
     rows = answer.get("hypotheses")
     if not isinstance(rows, list):
@@ -622,8 +865,10 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
             problems.append(f"{ident}: claim, rationale and experiment must be filled")
         elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
             problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
-        if kind.startswith("bs") and (issue := _v6_card_problem(row.get("card"), is_v7=kind in V7_ARMS)):
-            problems.append(f"{ident}: {issue}")
+        if kind.startswith("bs"):
+            issue = _v8_card_problem(row.get("card")) if kind in V8_ARMS else _v6_card_problem(row.get("card"), is_v7=kind in V7_ARMS)
+            if issue:
+                problems.append(f"{ident}: {issue}")
     return problems
 
 
@@ -1045,6 +1290,7 @@ def main(argv=None) -> None:
     ap.add_argument("--topic")
     ap.add_argument("--subtopic", help="v6/v7 subtopic")
     ap.add_argument("--scope", default="", help="v6/v7 optional constraints rendered in the opening paragraph")
+    ap.add_argument("--task-spec", type=Path, default=None, help="v8 JSON file with structured task_spec dictionary")
     ap.add_argument("--n", type=int, default=N)
     ap.add_argument("--files", nargs="*", default=[], help="analyze: participant=score file, e.g. A=score_a_v2.json")
     ap.add_argument("--out", default="report_code.html", help="report: file name in the pilot directory")
@@ -1065,7 +1311,12 @@ def main(argv=None) -> None:
             raise SystemExit("a paid run: set ALLOW_PAID=1 after the user's go")
         print(json.dumps(score(a.kind, fake=a.fake), indent=1)); return
     if a.cmd == "build":
-        if a.participant in OPEN_SCOPE_ARMS:
+        if a.participant in V8_ARMS:
+            if a.no_guard:
+                ap.error("v8 uses the agreed universal safety paragraph")
+            spec = json.loads(a.task_spec.read_text(encoding="utf-8")) if a.task_spec else None
+            t = build_v8(a.participant, a.as_of, task_spec=spec, topic=a.topic or "", n=a.n, scope=a.scope)
+        elif a.participant in OPEN_SCOPE_ARMS:
             if a.no_guard:
                 ap.error("v6 and v7 use the agreed safety paragraph")
             subtopic = V6_SUBTOPIC if a.subtopic is None else a.subtopic
