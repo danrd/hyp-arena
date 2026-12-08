@@ -165,6 +165,8 @@ def _num(ind: str, v):
     if v is None:
         return None
     if ind in ORDINAL:
+        if isinstance(v, (int, float)) and not isinstance(v, bool):
+            return float(v)
         lv = ORDINAL[ind]
         return lv.index(v) / (len(lv) - 1) if v in lv else None
     if ind == "against_share":
@@ -357,18 +359,26 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         relevant = [c for c in chain if c["in_P"] and c["checked"]]
         weakest = min(relevant, key=lambda c: c["S"]) if relevant else None
         strongest = max(relevant, key=lambda c: c["S"]) if relevant else None
-        N = (
-            rules_v4.cap_novelty_v4(
-                card,
-                novelty_cvs,
-                res,
-                implementation=it.get("implementation_readiness"),
-                absence=it.get("absence"),
-                paper_outcomes=it.get("paper_outcomes"),
+        nv52 = it.get("novelty_v52") if isinstance(it.get("novelty_v52"), dict) else None
+        if nv52 is not None and nv52.get("main_level"):
+            N = nv52["main_level"]
+            N_score = nv52.get("novelty_score")
+            N_pmid = (nv52.get("closest_precedent") or {}).get("pmid")
+        else:
+            N = (
+                rules_v4.cap_novelty_v4(
+                    card,
+                    novelty_cvs,
+                    res,
+                    implementation=it.get("implementation_readiness"),
+                    absence=it.get("absence"),
+                    paper_outcomes=it.get("paper_outcomes"),
+                )
+                if is_v4
+                else nv.novelty(card, cvs, res, absence=it.get("absence"), paper_outcomes=it.get("paper_outcomes"))
             )
-            if is_v4
-            else nv.novelty(card, cvs, res, absence=it.get("absence"), paper_outcomes=it.get("paper_outcomes"))
-        )
+            N_score = None
+            N_pmid = nv.novelty_source(card, novelty_cvs, paper_outcomes=it.get("paper_outcomes"))
         lev, _, bott = nv.leverage(card, cvs, res)
         raise_to, raise_link = None, (bott.split(",")[0] if lev > 0 else None)        # v3.4: support, not P, rises with data
         de = card.decisive_experiment
@@ -403,7 +413,9 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                    "unchecked": [c["id"] for c in chain if not c["checked"]], "experiment": {"design": de.design, "endpoint": de.endpoint, "n": de.n_planned},
                    "endpoint_clinical": sc.get("endpoint_clinical"), "trend_pubmed": sc.get("trend_pubmed"), "ai_role": sc.get("ai_role"),
                    "ai_span": ai_lev_span or card.ai_role_span, "aspid": {p: sc.get(f"aspid_{p}") for p in profiles}, "N": N,
-                   "N_pmid": nv.novelty_source(card, novelty_cvs, paper_outcomes=it.get("paper_outcomes")),
+                   "N_score": N_score,
+                   "N_pmid": N_pmid,
+                   **({"novelty_v52": nv52} if nv52 is not None else {}),
                    "link_levels": {c["id"]: c["novelty_level"] for c in chain},
                    "flags": res_flags(it),
                    # text and the normalised card as words (report v2: the cards tab shows text only, user 2026-11-11)
@@ -420,6 +432,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                                                    "measure": a.qualifiers.get("measure")}
                                                   for a in card.proposed_alternatives]}}
         values[h] = {"P": res.P, "chain_state": res.chain_state, "I": i_val, "I_headroom": res.headroom_I if res.headroom_I is not None else it["v3"].get("headroom_I"), "W": res.scope, "support_share": res.support_share, "coverage": res.coverage, "N": N,
+                     **({"N_score": N_score} if N_score is not None else {}),
                      "endpoint_clinical": sc.get("endpoint_clinical"), "trend_pubmed": sc.get("trend_pubmed"), "ai_role": sc.get("ai_role"),
                      **({"adequacy": v5_res.adequacy} if v5_res is not None else {}),
                      **{k: (it.get("extra") or {}).get(k) for k in ()}}
@@ -450,7 +463,15 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                 card, as_of_h, implementation=impl, claim_aligned=is_v4_pool, experiment_text=exp_txt_h,
             )
     inds = sorted({i for p, _ in profiles.values() for tier in p.tiers for i in tier})
-    pct = {ind: percentiles({h: _num(ind, values[h].get(ind)) for h in values}) for ind in inds}
+    pct = {
+        ind: percentiles(
+            {
+                h: _num(ind, values[h]["N_score"] if (ind == "N" and values[h].get("N_score") is not None) else values[h].get(ind))
+                for h in values
+            }
+        )
+        for ind in inds
+    }
     for h in values:
         hyps[h]["pct"] = {ind: pct[ind][h] for ind in inds}
         contrib = {}
@@ -464,7 +485,7 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
     ax = {h: ({"P": hyps[h]["P"], "scope": hyps[h]["scope"], "I": hyps[h]["I"], "headroom_I": values[h]["I_headroom"],
                **({"adequacy": hyps[h]["adequacy"]} if "adequacy" in hyps[h] else {}), "gate": "pass"},
               {k: values[h].get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share",
-                                              "endpoint_clinical", "trend_pubmed", "ai_role", "support_share", "chain_state", "N", "adequacy")}) for h in scored}
+                                              "endpoint_clinical", "trend_pubmed", "ai_role", "support_share", "chain_state", "N", "N_score", "adequacy")}) for h in scored}
     ranks = {}
     for p in profiles:
         agg = aspid_v3.rank_v5(ax, p, K=10000) if is_v5_pool else aspid_v3.rank(ax, p, K=10000)

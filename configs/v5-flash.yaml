@@ -28,3 +28,4 @@ verify_version: v24
 read_batch: 10
 propose_alternatives_version: v4
 implementation_version: v2
+novelty_version: v6_rel_pm

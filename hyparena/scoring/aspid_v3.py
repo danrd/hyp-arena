@@ -77,7 +77,7 @@ def values_of(v3: dict, extra: Optional[dict] = None) -> dict:
     return {"P": max(P_FLOOR, v3["P"]), "W": v3["scope"], "I": v3["I"], "I_headroom": v3["headroom_I"],
             "adequacy": v3.get("adequacy") if v3.get("adequacy") is not None else e.get("adequacy"),
             **{k: e.get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share",
-                                    "endpoint_clinical", "ai_role", "support_share", "chain_state", "N", "leverage",
+                                    "endpoint_clinical", "ai_role", "support_share", "chain_state", "N", "N_score", "leverage",
                                     "W_potential", "literature_density")},
             "trend_pubmed": None if e.get("trend_pubmed") is None else min(1.5, max(-0.5, e["trend_pubmed"]))}
 
@@ -109,10 +109,47 @@ def rank(results: dict[str, tuple[dict, Optional[dict]]], profile: str, K: int =
     return aggregate(vals, [SPECS[k] for k in ids], prof, K=K, seed=seed)
 
 
+def _ordinal_novelty_to_unit(v: Optional[str]) -> float:
+    levels = SPECS["N"].levels
+    if v in levels:
+        return levels.index(v) / max(len(levels) - 1, 1)
+    return 0.0
+
+
 def rank_v5(results: dict[str, tuple[dict, Optional[dict]]], profile: str, K: int = 10000, seed: int = 0) -> Optional[AggregationResult]:
-    """Rank hypotheses under Method v5 profiles (`configs/profiles_v5.yaml`, with ordinal `adequacy`)."""
+    """Rank hypotheses under Method v5 profiles (`configs/profiles_v5.yaml`, with ordinal `adequacy`).
+
+    When any passed hypothesis supplies a Method v5.2 continuous `N_score` (`[0, 1]`, from `novelty_v52`),
+    indicator `N` is evaluated on its cardinal `[0, 1]` scale (mapping legacy ordinal `N` cleanly via
+    `idx / (K-1)` if mixed). Otherwise preserves exact legacy Method v5.0 ordinal `N` behavior.
+    """
     prof, ids = load(PROFILES_V5)[profile]
-    vals = {u: {k: _known_level(k, values_of(v5, extra)[k]) for k in ids} for u, (v5, extra) in results.items() if v5.get("gate") == "pass"}
-    if not vals:
+    passed = {u: values_of(v5, extra) for u, (v5, extra) in results.items() if v5.get("gate") == "pass"}
+    if not passed:
         return None
-    return aggregate(vals, [SPECS[k] for k in ids], prof, K=K, seed=seed)
+    use_v52_n = "N" in ids and any(vm.get("N_score") is not None for vm in passed.values())
+    specs = []
+    for k in ids:
+        if k == "N" and use_v52_n:
+            specs.append(
+                IndicatorSpec(
+                    "N",
+                    "cardinal",
+                    bounds=(0.0, 1.0),
+                    note="Method v5.2 pure-claim unified total_gap (0..5) with bounded within-step PubMed ordering",
+                )
+            )
+        else:
+            specs.append(SPECS[k])
+
+    vals: dict[str, dict] = {}
+    for u, vm in passed.items():
+        row: dict = {}
+        for k in ids:
+            if k == "N" and use_v52_n:
+                ns = vm.get("N_score")
+                row["N"] = max(0.0, min(1.0, float(ns))) if ns is not None else _ordinal_novelty_to_unit(vm.get("N"))
+            else:
+                row[k] = _known_level(k, vm.get(k))
+        vals[u] = row
+    return aggregate(vals, specs, prof, K=K, seed=seed)

@@ -177,6 +177,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
     )
     proposal_version = cfg_extra.get("propose_alternatives_version", "v4" if v4_or_v5 else "v1")
     impl_version = cfg_extra.get("implementation_version", "v2" if v4_or_v5 else "v1")
+    novelty_version = cfg_extra.get("novelty_version", "v6_rel_pm" if method == "v5" else "v34")
     from hyparena.reading import verifier as _verifier
     _verifier.READ_BATCH = int(cfg_extra.get("read_batch") or 0)          # papers per reader call (`read_batch`; 0 = all at once)
     cross_link = bool(cfg_extra.get("cross_link"))                      # claims also read the other searches' papers (hyparena/reading/cross_link.py)
@@ -316,6 +317,22 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                     implementation=x.get("implementation_readiness"),
                     as_of=as_of or "", experiment_text=x["text"],
                 ).as_dict()
+                if not fake and novelty_version and novelty_version != "v34":
+                    from hyparena.novelty import novelty_v52 as _nv52
+                    vfam = (verifiers or families)[0] if (verifiers or families) else None
+                    x["novelty_v52"] = _nv52.assess_novelty_v52(
+                        client,
+                        card,
+                        x["verification"].claims,
+                        alt_ver,
+                        claim_text=card.claim_plain,
+                        rationale_text="",
+                        as_of=as_of or "",
+                        family=vfam,
+                        avoid=frozenset({writer}),
+                        log=log,
+                        version=novelty_version,
+                    )
         if sources is not None and hasattr(sources, "intervention_dossier"):
             dossier_trace: list[dict] = []
             try:

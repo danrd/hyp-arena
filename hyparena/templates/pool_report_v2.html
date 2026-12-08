@@ -154,16 +154,15 @@
           </tbody></table></details>
 
         <details id="help-novelty"><summary>Новизна</summary>
-          <table class="tbl text-sm"><thead><tr><th>Уровень (от известного к новому)</th><th>Когда</th></tr></thead><tbody>
-            <tr><td>Новый контекст</td><td>то же вмешательство и исход у того же вида уже изучали, но в другой популяции или дозе</td></tr>
-            <tr><td>Перенос на другой вид</td><td>то же вмешательство изучали только на другом виде</td></tr>
-            <tr><td>Аналог</td><td>изучали только родственное вмешательство</td></tr>
-            <tr><td>Новый механизм известного эффекта</td><td>действие на исход изучали, но в цепочке есть звено между подтверждёнными соседями, по которому в PubMed до даты среза меньше 5 статей</td></tr>
-            <tr><td>Новое сочетание</td><td>исход не изучали, но все звенья до него подтверждены</td></tr>
-            <tr><td>Новое звено</td><td>исход не изучали, и хотя бы одно звено механизма без данных</td></tr>
-            <tr><td>Неизвестно</td><td>данных нет вовсе: отсутствие данных — не новизна</td></tr>
+          <p>В Method v5.2 новизна оценивается строго по самому утверждению (без просмотра дизайна и контрольных рук эксперимента) через единый вектор разрыва <b>total_gap (0…5)</b> относительно ближайшего интервенционного прецедента до даты среза T: <code>gap_system (0–2) + gap_condition (0–2) + gap_factor (0–1) + gap_maturity (0–1)</code>, с потолком <code>4</code> при наличии прецедента и <code>5</code> строго при его отсутствии. Внутри каждого шага применяется ограниченный сдвиг по pre-T счётчикам PubMed (<code>n_xy</code>, <code>n_xy_rct</code>), не пересекающий границ уровней.</p>
+          <table class="tbl text-sm"><thead><tr><th>Шаг / уровень</th><th>Когда</th></tr></thead><tbody>
+            <tr><td>gap 0 · Новый контекст</td><td>зрелый точный повтор на том же биологическом уровне (люди←люди, мыши←мыши, клетки←клетки)</td></tr>
+            <tr><td>gap 1 · Аналог</td><td>ровно 1 шаг: ранний единичный пилот, другой агент того же класса или соседняя болезнь того же органа</td></tr>
+            <tr><td>gap 2–3 · Новое сочетание</td><td>2–3 шага: прямой/непрямой перенос на ступень выше (мышь→человек, клетки→мышь) или в другую болезнь / Phase I</td></tr>
+            <tr><td>gap 4–5 · Новое звено</td><td>далёкий прецедент (4+ шагов, напр. люди←клетки + доп. шаг) или нет релевантного интервенционного прецедента (gap 5)</td></tr>
+            <tr><td>Неизвестно</td><td>устаревший режим v4/v5.0 без данных: отсутствие данных — не новизна</td></tr>
           </tbody></table>
-          <p>Новизна измеряется по действию главного фактора на исход: если исходом карточки стал известный конец цепочки (субъект — объект предыдущего шага), это утверждение для новизны считается шагом. Поиск находит не все статьи, поэтому новизна — оценка сверху; в оценке гипотезы указана статья, задающая уровень.</p></details>
+          <p>В оценке гипотезы показаны итоговый шаг разрыва, 4-осевая расшифровка <code>gap_summary</code>, счётчики PubMed до T и статья (PMID), задающая прецедент.</p></details>
 
         <details id="help-exp"><summary>Эксперимент, размах, реализуемость</summary>
           <table class="tbl text-sm"><thead><tr><th>Показатель</th><th>Как считается</th><th>Шкала</th></tr></thead><tbody>
@@ -251,7 +250,7 @@
     function indVal(r, k) {
       switch (k) {
         case 'chain_state': return sg(r.chain_state);
-        case 'N': return esc(nm('novelty', r.N || ''));
+        case 'N': return esc(nm('novelty', r.N || '')) + (r.N_gap != null ? ` <span class="text-xs text-stone-500">(gap ${r.N_gap})</span>` : '');
         case 'I': return f(r.I);
         case 'W': return esc(nm('scope', r.W));
         case 'feasibility': return f(r.feasibility);
@@ -694,7 +693,7 @@
         const prof = `<table class="tbl w-full text-sm"><thead><tr><th>Профиль</th><th>Балл</th><th>Место</th><th>В топ-5</th><th>Запас</th></tr></thead><tbody>${PROFS.map(p => { const a = r.aspid[p.key];
           return `<tr><td>${esc(p.label)}</td><td>${f(a.score, 2)}</td><td>${a.place ?? '—'} из ${a.of}</td><td>${a.p_top5 == null ? '—' : Math.round(a.p_top5 * 100) + '%'}</td><td>${sg(r.room[p.key], 2)}${r.room_not_computed ? ' *' : ''}</td></tr>`; }).join('')}</tbody></table>`;
         const ind = [['Баланс доказательств', sg(r.chain_state)], ['Покрытие', r.cover ? `${r.cover[0]} из ${r.cover[1]} мест цепочки` : '—'],
-          ['Новизна', esc(nm('novelty', r.N || '')) + (r.N_pmid ? ` · задаёт <button data-pmid="${r.N_pmid}" class="underline text-blue-800">PMID ${r.N_pmid}</button>` : '')],
+          ['Новизна', esc(nm('novelty', r.N || '')) + (r.N_gap_summary ? ` · <span class="text-stone-600">${esc(r.N_gap_summary)}</span>` : '') + (r.N_score != null ? ` (${f(r.N_score, 2)})` : '') + (r.N_biblio && r.N_biblio.status === 'ok' ? ` · PubMed до T: ${r.N_biblio.n_xy} ст. / ${r.N_biblio.n_xy_rct} RCT` : '') + (r.N_pmid ? ` · задаёт <button data-pmid="${r.N_pmid}" class="underline text-blue-800">PMID ${r.N_pmid}</button>` : '')],
           ['Информативность эксперимента', f(r.I)], ['Запас информативности', f(r.I_headroom)],
           ...(r.adequacy ? [['Адекватность эксперимента', esc(ADEQUACY_RU[r.adequacy] || r.adequacy)]] : []),
           ['Размах механизма', esc(nm('scope', r.W))],

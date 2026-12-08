@@ -135,8 +135,14 @@ def data(rep: dict) -> dict:
         lifts = sorted({i for p in profiles for i, _ in x["contrib"][p]["up"]})
         lowers = sorted({i for p in profiles for i, _ in x["contrib"][p]["down"]})
         room = x.get("room") or {}
+        nv52 = x.get("novelty_v52") if isinstance(x.get("novelty_v52"), dict) else None
         base.update({
             "plain": x.get("plain"), "P": x["P"], "support_share": x.get("support_share"), "chain_state": v.get("chain_state"), "N": x.get("N"), "N_pmid": x.get("N_pmid"),
+            "N_score": x.get("N_score"),
+            "N_gap": nv52.get("total_gap") if nv52 else None,
+            "N_gap_summary": nv52.get("gap_summary") if nv52 else None,
+            "N_gap_vector": nv52.get("gap_vector") if nv52 else None,
+            "N_biblio": nv52.get("biblio") if nv52 else None,
             "I": x["I"], "I_headroom": v.get("I_headroom"), "W": x["scope"], "feasibility": v.get("feasibility"),
             "feasibility_breakdown": x.get("feasibility_breakdown"),
             "precision_diagnostic": x.get("precision_diagnostic"),

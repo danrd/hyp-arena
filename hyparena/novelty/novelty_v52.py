@@ -261,6 +261,80 @@ def verify_and_reduce_novelty_v52(
             "precedent_quote": p_quote,
         },
         "canonical_query": raw_signals.get("canonical_query") if isinstance(raw_signals.get("canonical_query"), dict) else {},
+        "biblio": biblio if isinstance(biblio, dict) else None,
         "guards_triggered": guards,
         "rationale_brief": str(raw_signals.get("rationale_brief") or "").strip(),
     }
+
+
+def _packet_from_live(cvs: list[Any], alt_ver: Optional[dict[str, Any]] = None) -> list[dict[str, Any]]:
+    """Build the deduplicated pre-cutoff papers packet from live Pydantic or dict `ClaimVerification` objects."""
+    from hyparena.novelty.novelty_v51 import build_papers_packet
+
+    vers_d = [
+        cv.model_dump(by_alias=True) if hasattr(cv, "model_dump") else dict(cv)
+        for cv in (cvs or [])
+    ]
+    alts_d = {
+        k: (v.model_dump(by_alias=True) if hasattr(v, "model_dump") else dict(v))
+        for k, v in (alt_ver or {}).items()
+    }
+    return build_papers_packet({"verifications": vers_d, "alternatives": alts_d})
+
+
+def assess_novelty_v52(
+    client: Any,
+    card: Any,
+    cvs: list[Any],
+    alt_ver: Optional[dict[str, Any]] = None,
+    *,
+    claim_text: str = "",
+    rationale_text: str = "",
+    as_of: str = "",
+    family: Optional[str] = None,
+    avoid: frozenset[str] = frozenset(),
+    log: Optional[list[dict[str, Any]]] = None,
+    version: str = "v6_rel_pm",
+    biblio_fn: Any = None,
+) -> dict[str, Any]:
+    """Run Method v5.2 pure-claim novelty assessment (`v6_rel_pm` + pre-cutoff PubMed within-step ordering).
+
+    Intentionally NEVER passes `experiment_text` or control arms to the LLM so `N` stays strictly orthogonal
+    to `Adequacy` and `Informativeness`.
+    """
+    from hyparena.card.llm import ask
+    from hyparena.novelty.bibliometric import compute_bibliometric_novelty
+
+    papers = _packet_from_live(cvs, alt_ver)
+    claim = (claim_text or getattr(card, "claim_plain", "") or "").strip()
+    if not claim and isinstance(card, dict):
+        claim = str(card.get("claim_plain") or "").strip()
+    raw, _ = ask(
+        client,
+        role="novelty_signals",
+        family=family,
+        avoid=avoid,
+        template="novelty_signals",
+        version=version,
+        variables={
+            "as_of": as_of or "",
+            "claim": claim,
+            "rationale": (rationale_text or "").strip(),
+            "papers": papers,
+        },
+        log=log,
+    )
+    raw_dict = raw if isinstance(raw, dict) else {"closest_precedent": {}, "canonical_query": {}}
+    cq = raw_dict.get("canonical_query") if isinstance(raw_dict.get("canonical_query"), dict) else {}
+    inv_term = str(cq.get("intervention_term") or "").strip()
+    cond_term = str(cq.get("condition_term") or "").strip()
+
+    biblio = None
+    fn = compute_bibliometric_novelty if biblio_fn is None else biblio_fn
+    if inv_term and cond_term and fn is not False:
+        try:
+            biblio = fn(inv_term, cond_term, as_of=as_of or None)
+        except Exception:  # noqa: BLE001 - PubMed hiccup never fails a card; falls back to band midpoint
+            biblio = None
+
+    return verify_and_reduce_novelty_v52(raw_dict, papers=papers, biblio=biblio)

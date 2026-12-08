@@ -148,3 +148,103 @@ def test_v6_rel_pm_prompt_renders_without_experiment():
     assert "established_same_level" in txt
     assert "PMID:91000001" in txt
     assert "Experiment:" not in txt
+
+
+def test_aspid_rank_v5_uses_continuous_n_score_and_preserves_legacy_ordinal():
+    from hyparena.scoring import aspid_v3
+
+    base_v5 = {"P": 0.6, "scope": "organ", "I": 0.7, "headroom_I": 0.8, "adequacy": "direct_partial", "gate": "pass"}
+    base_ext = {"chain_state": 0.4, "feasibility": 0.6}
+
+    # With continuous N_score: two hypotheses both in `new_combination` (gap=2) are cleanly separated by within-step PubMed shift
+    r_v52 = aspid_v3.rank_v5(
+        {
+            "H_crowded": (base_v5, {**base_ext, "N": "new_combination", "N_score": 0.36}),
+            "H_rare": (base_v5, {**base_ext, "N": "new_combination", "N_score": 0.49}),
+            "H_repeat": (base_v5, {**base_ext, "N": "new_context", "N_score": 0.08}),
+        },
+        "frontier",
+        K=2000,
+        seed=0,
+    )
+    assert r_v52 is not None
+    assert r_v52.expected["H_rare"] > r_v52.expected["H_crowded"] > r_v52.expected["H_repeat"]
+
+    # Legacy mode (no N_score): exact ordinal behavior preserved
+    r_legacy = aspid_v3.rank_v5(
+        {
+            "H_comb": (base_v5, {**base_ext, "N": "new_combination"}),
+            "H_ctx": (base_v5, {**base_ext, "N": "new_context"}),
+        },
+        "frontier",
+        K=2000,
+        seed=0,
+    )
+    assert r_legacy is not None
+    assert r_legacy.expected["H_comb"] > r_legacy.expected["H_ctx"]
+
+
+def test_assess_novelty_v52_end_to_end_with_mock_client():
+    import json
+    from hyparena.novelty.novelty_v52 import assess_novelty_v52
+
+    captured_prompts: list[str] = []
+
+    class _FakeResp:
+        def __init__(self, text: str):
+            self.text = text
+            self.model = "mock-model"
+            self.family = "mock"
+            self.tokens_in = 100
+            self.tokens_out = 50
+            self.seconds = 0.01
+
+    class _FakeClient:
+        def call(self, prompt: str, **kwargs):
+            captured_prompts.append(prompt)
+            return _FakeResp(
+                json.dumps(
+                    {
+                        "claim_system": "human_in_vivo",
+                        "closest_precedent": {
+                            "pmid": "92000001",
+                            "prior_system": "animal_in_vivo",
+                            "prior_condition_match": "same_condition",
+                            "prior_factor_match": "exact_or_partial",
+                            "precedent_maturity": "lower_level_only",
+                            "precedent_quote": "In aged diabetic pigs, activator K accelerated gastric emptying",
+                        },
+                        "canonical_query": {"intervention_term": "activator K", "condition_term": "gastroparesis"},
+                        "rationale_brief": "Animal-only precedent for human clinical claim.",
+                    }
+                )
+            )
+
+    cvs = [
+        {
+            "id": "c1",
+            "evidence": [
+                {
+                    "record_id": "PMID:92000001",
+                    "design": "animal",
+                    "species": "pig",
+                    "quote": "In aged diabetic pigs, activator K accelerated gastric emptying versus vehicle.",
+                }
+            ],
+            "counterevidence": [],
+        }
+    ]
+    res = assess_novelty_v52(
+        _FakeClient(),
+        {"claim_plain": "In older adults with diabetic gastroparesis, oral activator K accelerates gastric emptying."},
+        cvs,
+        as_of="2026-11-27",
+        biblio_fn=lambda x, y, as_of=None: {"status": "ok", "n_xy": 1, "n_xy_rct": 0, "biblio_novelty": 0.90},
+    )
+    assert len(captured_prompts) == 1
+    assert "Experiment:" not in captured_prompts[0]
+    assert res["total_gap"] == 2
+    assert res["main_level"] == "new_combination"
+    assert res["biblio"]["n_xy"] == 1
+    assert "system +1" in res["gap_summary"]
+    assert res["guards_triggered"] == []
