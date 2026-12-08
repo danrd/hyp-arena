@@ -1,19 +1,22 @@
-"""Method v5.2 candidate novelty (`N`): pure-claim, relative system-gap 8-sublevel ladder with bounded within-sublevel PubMed ordering.
+"""Method v5.2 candidate novelty (`N`): pure-claim unified `total_gap` (`0..5`) with transparent 4-axis breakdown
+and bounded within-step pre-cutoff PubMed ordering.
 
 Design principles (strictly orthogonal to Experiment / Adequacy / Informativeness):
   1. Never reads `experiment_text` or control arms — only `Claim`, `Rationale`, and pre-cutoff literature.
-  2. Measures the RELATIVE translational gap between `claim_system` (what the CLAIM itself is about:
-     `human_in_vivo > animal_in_vivo > cells_or_ex_vivo`) and `prior_system` (what the closest prior
-     interventional paper tested):
-       - gap == 0 (same_level): human<-human, animal<-animal, or cells<-cells
-         -> primitive cell or mouse repeats honestly drop to `1A_established.exact` (`new_context`)!
-       - gap == 1 (one_step_below): human<-animal or animal<-cells -> `3A`/`3B` (`new_combination`)
-       - gap == 2 (two_steps_below): human<-cells -> `4A` (`new_link`)
-       - no relevant prior interventional study -> `4B` (`new_link.unexplored`)
-  3. Scoring uses 4 uniform main quarters (`[0.00, 0.25, 0.50, 0.75, 1.00]`), split cleanly into
-     2 named sub-levels per quarter (8 sub-levels total, zero hand-tuned weights), with pre-`T`
-     PubMed `biblio_novelty` acting strictly as a bounded within-sublevel shift (`<= 0.11`) so it
-     can break ties across thousands of hypotheses without ever crossing a sub-level boundary.
+  2. Measures the 4-axis integer gap between the CLAIM itself and the closest prior interventional study:
+       - `gap_system`    in {0, 1, 2}: relative translational gap (`claim_system` vs `prior_system`)
+           0 = same biological level (`human<-human`, `animal<-animal`, `cells<-cells`)
+           1 = 1 step below (`human<-animal`, `animal<-cells`)
+           2 = 2 steps below (`human<-cells`)
+       - `gap_condition` in {0, 1, 2}: 0 = same_condition, 1 = same_organ_adjacent, 2 = healthy_or_unrelated
+       - `gap_factor`    in {0, 1}:    0 = exact_or_partial, 1 = same_class
+       - `gap_maturity`  in {0, 1}:    0 = established at same level (or crowded PubMed), 1 = early / lower-level only
+  3. Exhaustively covers all 25 valid combinations without gaps or inversions:
+       - Any existing precedent (24 combinations): `total_gap = min(4, gap_system + gap_condition + gap_factor + gap_maturity)` in `0..4`.
+       - No relevant prior interventional precedent (1 combination): `total_gap = 5` (strictly above all precedent cells).
+  4. Maps cleanly to 6 disjoint bands in `[0.0, 1.0]` (and 4 human labels `new_context / analog / new_combination / new_link`),
+     with pre-`T` PubMed `biblio_novelty` acting strictly as a bounded within-step shift so it orders thousands of hypotheses
+     and guarantees temporal monotonicity without ever crossing an integer `total_gap` boundary.
 """
 from __future__ import annotations
 
@@ -29,27 +32,32 @@ MAIN_LEVELS_V52: tuple[str, ...] = (
     "new_link",
 )
 
-SUBLEVELS_V52: tuple[str, ...] = (
-    "1A_established.exact",
-    "1B_established.same_class",
-    "2A_early_same_system.same_condition",
-    "2B_same_system.adjacent_condition",
-    "3A_transfer.direct",
-    "3B_transfer.indirect",
-    "4A_new_link.two_step_gap_or_distant",
-    "4B_new_link.unexplored",
-)
+GAP_LABELS_V52: dict[int, str] = {
+    0: "gap0_established_repeat",
+    1: "gap1_one_step",
+    2: "gap2_two_steps",
+    3: "gap3_three_steps",
+    4: "gap4_distant_precedent",
+    5: "gap5_no_precedent",
+}
 
-# Uniform 4 quarters x 2 halves -> strictly disjoint [lo, hi] bands inside [0.0, 1.0]
-SUBLEVEL_BANDS: dict[str, tuple[float, float]] = {
-    "1A_established.exact": (0.00, 0.115),
-    "1B_established.same_class": (0.125, 0.240),
-    "2A_early_same_system.same_condition": (0.250, 0.365),
-    "2B_same_system.adjacent_condition": (0.375, 0.490),
-    "3A_transfer.direct": (0.500, 0.615),
-    "3B_transfer.indirect": (0.625, 0.740),
-    "4A_new_link.two_step_gap_or_distant": (0.750, 0.865),
-    "4B_new_link.unexplored": (0.875, 1.000),
+GAP_TO_MAIN_LEVEL: dict[int, str] = {
+    0: "new_context",
+    1: "analog",
+    2: "new_combination",
+    3: "new_combination",
+    4: "new_link",
+    5: "new_link",
+}
+
+# 6 uniform, strictly disjoint bands in [0.0, 1.0] (width ~0.16 each, >=0.006 margin between adjacent bands)
+GAP_BANDS: dict[int, tuple[float, float]] = {
+    0: (0.000, 0.160),
+    1: (0.167, 0.327),
+    2: (0.333, 0.493),
+    3: (0.500, 0.660),
+    4: (0.667, 0.827),
+    5: (0.833, 1.000),
 }
 
 SYSTEM_RANK: dict[str, int] = {
@@ -64,13 +72,15 @@ PRIOR_CONDITION_VALUES: tuple[str, ...] = ("same_condition", "same_organ_adjacen
 PRIOR_FACTOR_VALUES: tuple[str, ...] = ("exact_or_partial", "same_class", "none")
 MATURITY_VALUES: tuple[str, ...] = ("established_same_level", "early_same_level", "lower_level_only", "none")
 
+_SYS_GAP_INT = {"same_level": 0, "one_step_below": 1, "two_steps_below": 2}
+_COND_GAP_INT = {"same_condition": 0, "same_organ_adjacent": 1, "healthy_or_unrelated": 2}
+_FAC_GAP_INT = {"exact_or_partial": 0, "same_class": 1}
+
 
 def translational_gap(claim_system: str, prior_system: str) -> str:
     """Compute relative translational gap between `claim_system` and `prior_system`.
 
     Returns: `"same_level" | "one_step_below" | "two_steps_below" | "none"`.
-    If `prior_system` is at or ABOVE `claim_system` (e.g., human trial already exists for a cell/mouse claim),
-    the gap is `"same_level"` (already established at or above the claim's biological level).
     """
     if prior_system not in SYSTEM_RANK:
         return "none"
@@ -84,6 +94,26 @@ def translational_gap(claim_system: str, prior_system: str) -> str:
     return "two_steps_below"
 
 
+def format_gap_summary(total_gap: int, gap_vector: dict[str, int], *, claim_system: str, prior_system: str, has_precedent: bool) -> str:
+    """Human-readable transparent breakdown of the total novelty gap."""
+    if not has_precedent:
+        return "gap 5 (no prior interventional precedent)"
+    parts = []
+    if gap_vector["system"] > 0:
+        parts.append(f"system +{gap_vector['system']} ({prior_system}->{claim_system})")
+    if gap_vector["condition"] > 0:
+        parts.append(f"condition +{gap_vector['condition']}")
+    if gap_vector["factor"] > 0:
+        parts.append(f"factor +{gap_vector['factor']}")
+    if gap_vector["maturity"] > 0:
+        parts.append(f"maturity +{gap_vector['maturity']}")
+    if not parts:
+        return "gap 0 (established exact precedent at same level)"
+    raw_sum = sum(gap_vector.values())
+    cap_note = f", capped from {raw_sum}" if raw_sum > total_gap else ""
+    return f"gap {total_gap} = " + " · ".join(parts) + cap_note
+
+
 def project_v52(
     claim_system: str,
     prior_system: str,
@@ -95,53 +125,37 @@ def project_v52(
     n_xy: int = 0,
     n_xy_rct: int = 0,
 ) -> dict[str, Any]:
-    """Deterministically map verified relative precedent signals + optional PubMed counts into 8 sub-levels and `[0, 1]` score."""
-    gap = translational_gap(claim_system, prior_system)
-    # Maturity / crowdedness at the SAME biological level:
-    # - for human_in_vivo: established Phase 2/3 / meta-analysis OR >=5 clinical RCTs OR (>=100 papers & >=2 RCTs)
-    # - for animal/cells: established_same_level (multiple prior animal/cell studies) OR >=30 joint PubMed papers
+    """Deterministically compute unified `total_gap` (`0..5`), 4-axis breakdown, main label, and bounded `[0, 1]` score."""
+    g_sys_str = translational_gap(claim_system, prior_system)
+    has_precedent = (
+        g_sys_str in _SYS_GAP_INT
+        and prior_condition in _COND_GAP_INT
+        and prior_factor in _FAC_GAP_INT
+    )
+
     if claim_system == "human_in_vivo":
         is_established = (maturity == "established_same_level") or (n_xy_rct >= 5) or (n_xy >= 100 and n_xy_rct >= 2)
     else:
         is_established = (maturity == "established_same_level") or (n_xy >= 30)
 
-    if gap == "same_level":
-        if prior_condition == "same_condition":
-            if prior_factor == "exact_or_partial":
-                sub = "1A_established.exact" if is_established else "2A_early_same_system.same_condition"
-            elif prior_factor == "same_class":
-                sub = "1B_established.same_class" if is_established else "2A_early_same_system.same_condition"
-            else:
-                sub = "4B_new_link.unexplored"
-        elif prior_condition == "same_organ_adjacent":
-            sub = "2B_same_system.adjacent_condition" if prior_factor == "exact_or_partial" else "3B_transfer.indirect"
-        elif prior_condition == "healthy_or_unrelated":
-            sub = "3A_transfer.direct" if prior_factor == "exact_or_partial" else "3B_transfer.indirect"
-        else:
-            sub = "4B_new_link.unexplored"
-    elif gap == "one_step_below":
-        if prior_condition == "same_condition" and prior_factor == "exact_or_partial":
-            sub = "3A_transfer.direct"
-        elif (prior_condition in ("same_organ_adjacent", "healthy_or_unrelated") and prior_factor == "exact_or_partial") or (
-            prior_condition == "same_condition" and prior_factor == "same_class"
-        ):
-            sub = "3B_transfer.indirect"
-        else:
-            sub = "4A_new_link.two_step_gap_or_distant"
-    elif gap == "two_steps_below":
-        if (prior_condition == "same_condition" and prior_factor == "exact_or_partial") or n_xy > 0:
-            sub = "4A_new_link.two_step_gap_or_distant"
-        else:
-            sub = "4B_new_link.unexplored"
+    if not has_precedent:
+        gap_vec = {"system": 2, "condition": 2, "factor": 1, "maturity": 1}
+        raw_gap_sum = 6
+        total_gap = 5
     else:
-        sub = "4B_new_link.unexplored"
+        gs = _SYS_GAP_INT[g_sys_str]
+        gc = _COND_GAP_INT[prior_condition]
+        gf = _FAC_GAP_INT[prior_factor]
+        gm = 0 if (gs == 0 and is_established) else 1
+        gap_vec = {"system": gs, "condition": gc, "factor": gf, "maturity": gm}
+        raw_gap_sum = gs + gc + gf + gm
+        total_gap = min(4, raw_gap_sum)
 
-    sub_idx = SUBLEVELS_V52.index(sub)
-    main_idx = int(sub[0]) - 1
-    main_level = MAIN_LEVELS_V52[main_idx]
-    lo, hi = SUBLEVEL_BANDS[sub]
+    main_level = GAP_TO_MAIN_LEVEL[total_gap]
+    main_idx = MAIN_LEVELS_V52.index(main_level)
+    gap_label = GAP_LABELS_V52[total_gap]
+    lo, hi = GAP_BANDS[total_gap]
 
-    # Bounded within-sublevel shift from pre-cutoff PubMed rarity (strictly inside [lo, hi])
     if biblio_novelty is None:
         score = round((lo + hi) / 2.0, 4)
     else:
@@ -149,12 +163,17 @@ def project_v52(
         score = round(lo + (hi - lo) * b, 4)
 
     return {
+        "total_gap": total_gap,
+        "raw_gap_sum": raw_gap_sum,
+        "gap_label": gap_label,
+        "gap_vector": gap_vec,
+        "gap_summary": format_gap_summary(
+            total_gap, gap_vec, claim_system=claim_system, prior_system=prior_system, has_precedent=has_precedent
+        ),
         "main_level": main_level,
         "main_index": main_idx,
-        "sublevel": sub,
-        "sublevel_index": sub_idx,
         "novelty_score": score,
-        "translational_gap": gap,
+        "translational_gap": g_sys_str,
         "is_established": is_established,
     }
 
@@ -165,7 +184,7 @@ def verify_and_reduce_novelty_v52(
     papers: list[dict[str, Any]],
     biblio: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Deterministically verify cited PMID & verbatim quote and project to the 8-sublevel v5.2 novelty vector."""
+    """Deterministically verify cited PMID & verbatim quote and compute the unified v5.2 `total_gap` novelty output."""
     guards: list[str] = []
     paper_by_pmid = {str(p.get("pmid") or "").removeprefix("PMID:").strip(): p for p in (papers or [])}
 
@@ -202,7 +221,6 @@ def verify_and_reduce_novelty_v52(
         if p_quote and norm_paper and not _span_grounded(p_quote, norm_paper):
             guards.append("ungrounded_precedent_quote_cleared")
             p_quote = ""
-        # Enforce metadata consistency: never allow a cells/animal paper to be reported as human_in_vivo
         des = str(cited.get("design") or "").lower()
         sys_p = str(cited.get("system") or "").lower()
         if p_sys == "human_in_vivo":

@@ -1,10 +1,14 @@
 id: novelty-v52-continuous-benchmark-2026-12-07
 written_on: "2026-12-07"
-status: frozen_before_run
+updated_on: "2026-12-08"
+status: validated_deepseek_and_gemini_flash
 scope: >-
-  Expanded 3-layer novelty validation benchmark for developing and testing a pure-claim,
-  high-resolution continuous novelty vector (`N` strictly orthogonal to Experiment / Adequacy /
-  Informativeness), replacing coarse 4-bucket novelty scoring.
+  Expanded 3-layer novelty validation benchmark and Method v5.2 candidate novelty module
+  (`hyparena/novelty/novelty_v52.py`, `hyparena/novelty/bibliometric.py`,
+  `hyparena/prompts/novelty_signals/v6_rel_pm.j2`): pure-claim unified `total_gap` (`0..5`)
+  strictly orthogonal to Experiment / Adequacy / Informativeness, with bounded within-step
+  pre-cutoff PubMed ordering. Frozen Method v5.0 defaults (`novelty_v34.py`) remain untouched
+  until pipeline wiring is explicitly enabled.
 
 motivation: >-
   The initial Method v5.1 benchmark (`dev_40` + `holdout_20`) covered only 60 hypotheses from one
@@ -55,3 +59,75 @@ decision_rule:
     All feature definitions, bibliometric transformations, and component weights are tuned ONLY on
     layer_a_dev_100, layer_b_dev_80, and layer_c_dev_20_pairs. Holdout splits (layer_a_holdout_40,
     layer_b_holdout_40, layer_c_holdout_10_pairs) are evaluated ONCE after locking the formula.
+
+candidate_formula:
+  module: hyparena/novelty/novelty_v52.py
+  bibliometric_module: hyparena/novelty/bibliometric.py
+  prompt: hyparena/prompts/novelty_signals/v6_rel_pm.j2
+  experiment_blind: true
+  axes:
+    gap_system: "0 (same_level) | 1 (one_step_below) | 2 (two_steps_below) — relative claim_system vs prior_system"
+    gap_condition: "0 (same_condition) | 1 (same_organ_adjacent) | 2 (healthy_or_unrelated)"
+    gap_factor: "0 (exact_or_partial) | 1 (same_class)"
+    gap_maturity: "0 (established at same level or crowded PubMed) | 1 (early / lower-level only)"
+  total_gap_rule: >-
+    Exhaustively covers all 25 valid combinations: `min(4, gap_system + gap_condition + gap_factor + gap_maturity)`
+    for all 24 precedent-bearing combinations (`0..4`), and `5` strictly reserved for `no_precedent` (`pmid == null`).
+  within_step_ordering: >-
+    6 strictly disjoint bands in `[0.0, 1.0]` (`GAP_BANDS[0..5]`); pre-cutoff PubMed `biblio_novelty`
+    (`0.55 * trial_rarity + 0.45 * lit_rarity`) shifts the score strictly inside `[lo, hi]` so it never
+    crosses an integer `total_gap` boundary.
+  main_level_mapping: "{0: new_context, 1: analog, 2: new_combination, 3: new_combination, 4: new_link, 5: new_link}"
+
+completed_runs:
+  private_runs_dir: longevity-kg/reviews/novelty-v52-expanded-benchmark-2026-12-07/runs/
+  relative_traps_6:
+    deepseek: "6/6 exact (REL01 cell repeat -> gap=0 [0.109], REL02 mouse repeat -> gap=0 [0.110], REL06 animal->human -> gap=2, REL04/REL05 -> gap=4, REL03 novel cells -> gap=5 [1.000])"
+    gemini_flash: "6/6 (REL01/REL02 -> gap=0, REL06 -> gap=2, REL05 -> gap=3 [sys+2,mat+1], REL04 -> gap=4, REL03 -> gap=5)"
+  layer_a_pilots_deepseek:
+    dev_100_5_pilots: {total_gap_rho: 0.4336, score_rho: 0.4671, max_share: 0.37, unique_scores: 39}
+    holdout_v5_vs_v7_20: {baseline_v34_rho: 0.0758, total_gap_rho: 0.4662, score_rho: 0.4467, max_share: 0.40}
+    all_120_6_informative_pilots:
+      total_gap_rho: 0.4408
+      score_rho: 0.4617
+      max_share: 0.375
+      unique_scores: 41
+      strictly_monotone_means: {gap0: 0.237, gap1: 0.398, gap2: 0.480, gap3: 0.604, gap4: 0.681}
+    all_140_7_pilots_incl_v40:
+      total_gap_rho: 0.3510
+      score_rho: 0.3789
+      max_share: 0.350
+      unique_scores: 45
+      strictly_monotone_means: {gap0: 0.237, gap1: 0.406, gap2: 0.483, gap3: 0.593, gap4: 0.604}
+      caveat: "v40-sol Judge novelty had 181/190 (95.3%) ties (only 9 decisive pairs), limiting pooled ceiling when included."
+  cross_family_holdout_40_deepseek_vs_gemini_flash:
+    gemini_v5_vs_v7_20: {score_rho: 0.3680, strictly_monotone_means: {gap0: 0.398, gap1: 0.466, gap2: 0.632, gap3: 0.711}}
+    inter_model_spearman_total_gap: 0.6919
+    inter_model_spearman_score: 0.6883
+    exact_claim_system_agreement: "37/40 (92.5%)"
+    within_plus_minus_1_gap_agreement: "32/40 (80.0%)"
+  layer_b_cross_domain_pubmed:
+    dev_reg_50: {unique_scores: 25, nonzero_joint: 29, nonzero_rct: 18, score_range: [0.2447, 1.0]}
+    holdout_reg_30: {unique_scores: 11, nonzero_joint: 10, nonzero_rct: 9, score_range: [0.3392, 1.0]}
+    limitation: "Raw registry strings with brand names or glued doses (e.g. Mitopure, 20mg) yield false n_xy=0 unless canonicalized by card normalizer / canonical_query."
+  layer_c_temporal_pairs_pubmed:
+    dev_20: {monotone: "20/20", strict_drop_on_active: "13/13", zero_false_drop_on_stagnant: "7/7", mean_drop: 0.3439}
+    holdout_10: {monotone: "10/10", strict_drop_on_active: "6/6", zero_false_drop_on_stagnant: "4/4", mean_drop: 0.2923}
+    pooled_30: {monotone: "30/30 (100%)", strict_drop_on_active: "19/19 (100%)", zero_false_drop_on_stagnant: "11/11 (100%)"}
+
+rejected_alternatives:
+  v1_active_contrast_mixing: >-
+    Mixed experimental control design (2x2 / polarity reversal) into N; inflated old ideas with fancy
+    controls and penalized genuinely novel ideas with standard placebo controls (violated orthogonality with A/I).
+  v3_prose_claim_delta_and_conceptual_distance: >-
+    LLM prose-based `claim_delta` marked 34/40 dev hypotheses as new causal mechanism (gamed by rationale prose);
+    subjective `conceptual_distance` correlated negatively with Judge novelty (rho = -0.226).
+  v4_absolute_cells_as_new_link: >-
+    Hardcoding `cells_or_ex_vivo` to tier 4 falsely gave high novelty to primitive cellular repeats;
+    replaced by relative `claim_system vs prior_system` translational gap.
+  v5_pm_claim_combo_tag: >-
+    Triggered only 2/140 times (including 1 false positive) and lowered dev_100 rho (+0.490 vs +0.511)
+    because multi-agent combinations in legacy hypotheses were often written in Experiment rather than Claim.
+  hand_crafted_8_sublevel_branching: >-
+    `2A (early same_condition)` vs `2B (adjacent_condition)` lacked strict logical dominance (bootstrap 80.4%);
+    replaced by unified integer `total_gap (0..5)` with zero arbitrary weights and exhaustive 25-cell coverage.

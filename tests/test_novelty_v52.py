@@ -1,4 +1,4 @@
-"""Unit tests for Method v5.2 pure-claim relative system-gap novelty (`hyparena/novelty/novelty_v52.py`)."""
+"""Unit tests for Method v5.2 unified `total_gap` (`0..5`) novelty (`hyparena/novelty/novelty_v52.py`)."""
 from __future__ import annotations
 
 import sys
@@ -10,65 +10,90 @@ if str(REPO_ROOT) not in sys.path:
 
 from hyparena.llm.prompts import render
 from hyparena.novelty.novelty_v52 import (
-    SUBLEVEL_BANDS,
-    SUBLEVELS_V52,
+    GAP_BANDS,
     project_v52,
-    translational_gap,
     verify_and_reduce_novelty_v52,
 )
 from scripts.validation.novelty_v52_expanded_benchmark import make_relative_system_traps
 
 
-def test_sublevel_bands_are_strictly_disjoint_and_monotone():
-    """PubMed within-sublevel shift (biblio_novelty in [0, 1]) can NEVER cross a sub-level boundary."""
+def test_gap_bands_are_strictly_disjoint_and_monotone():
+    """PubMed within-step shift (`biblio_novelty` in `[0, 1]`) can NEVER cross an integer `total_gap` boundary."""
     prev_hi = -1.0
-    for sub in SUBLEVELS_V52:
-        lo, hi = SUBLEVEL_BANDS[sub]
-        assert lo > prev_hi, f"band overlap at {sub}: {lo} <= {prev_hi}"
+    for g in range(6):
+        lo, hi = GAP_BANDS[g]
+        assert lo > prev_hi, f"band overlap at gap={g}: {lo} <= {prev_hi}"
         assert hi > lo
         prev_hi = hi
     assert prev_hi == 1.0
 
 
-def test_primitive_cell_and_mouse_repeats_drop_to_1a_while_human_from_cells_is_4a():
-    # Primitive cell repeat: cells claim + cells established paper -> 1A (new_context), NOT 4A!
+def test_all_25_combinations_covered_and_no_precedent_strictly_highest():
+    """Exhaustively enumerate all 24 precedent-bearing `(sys, cond, fac, mat)` combinations + 1 `no_precedent`."""
+    r_none = project_v52("human_in_vivo", "none", "none", "none", "none", biblio_novelty=0.0)
+    assert r_none["total_gap"] == 5
+    assert r_none["main_level"] == "new_link"
+
+    n_checked = 0
+    seen_gaps: set[int] = set()
+    # 12 combinations at gap_system == 0 (human<-human) with mat in {established, early}
+    for cond in ("same_condition", "same_organ_adjacent", "healthy_or_unrelated"):
+        for fac in ("exact_or_partial", "same_class"):
+            for mat in ("established_same_level", "early_same_level"):
+                r = project_v52("human_in_vivo", "human_in_vivo", cond, fac, mat, biblio_novelty=1.0)
+                assert 0 <= r["total_gap"] <= 4
+                assert r["novelty_score"] < r_none["novelty_score"]
+                seen_gaps.add(r["total_gap"])
+                n_checked += 1
+
+    # 12 combinations at gap_system in {1, 2} (human<-animal, human<-cells) where mat is lower_level_only
+    for ps in ("animal_in_vivo", "cells_or_ex_vivo"):
+        for cond in ("same_condition", "same_organ_adjacent", "healthy_or_unrelated"):
+            for fac in ("exact_or_partial", "same_class"):
+                r = project_v52("human_in_vivo", ps, cond, fac, "lower_level_only", biblio_novelty=1.0)
+                assert 2 <= r["total_gap"] <= 4
+                assert r["novelty_score"] < r_none["novelty_score"]
+                seen_gaps.add(r["total_gap"])
+                n_checked += 1
+
+    assert n_checked == 24
+    assert seen_gaps == {0, 1, 2, 3, 4}
+
+
+def test_primitive_cell_and_mouse_repeats_score_gap0_while_human_from_cells_is_gap3_or_4():
     r_cell = project_v52(
         "cells_or_ex_vivo", "cells_or_ex_vivo", "same_condition", "exact_or_partial", "established_same_level",
         biblio_novelty=0.68, n_xy=220, n_xy_rct=0,
     )
-    assert r_cell["translational_gap"] == "same_level"
-    assert r_cell["sublevel"] == "1A_established.exact"
+    assert r_cell["total_gap"] == 0
     assert r_cell["main_level"] == "new_context"
-    assert r_cell["novelty_score"] < 0.12
+    assert r_cell["gap_vector"] == {"system": 0, "condition": 0, "factor": 0, "maturity": 0}
 
-    # Primitive mouse repeat: animal claim + animal established paper -> 1A (new_context)
     r_mouse = project_v52(
         "animal_in_vivo", "animal_in_vivo", "same_condition", "exact_or_partial", "established_same_level",
         biblio_novelty=0.69, n_xy=180, n_xy_rct=0,
     )
-    assert r_mouse["translational_gap"] == "same_level"
-    assert r_mouse["sublevel"] == "1A_established.exact"
+    assert r_mouse["total_gap"] == 0
+    assert r_mouse["main_level"] == "new_context"
 
-    # Human claim with ONLY cells precedent -> 2-step gap -> 4A (new_link)
-    r_h_cells = project_v52(
-        "human_in_vivo", "cells_or_ex_vivo", "same_condition", "exact_or_partial", "lower_level_only",
-        biblio_novelty=0.85, n_xy=2, n_xy_rct=0,
-    )
-    assert r_h_cells["translational_gap"] == "two_steps_below"
-    assert r_h_cells["sublevel"] == "4A_new_link.two_step_gap_or_distant"
-    assert r_h_cells["main_level"] == "new_link"
-    assert 0.75 <= r_h_cells["novelty_score"] <= 0.87
-
-    # Human claim with animal precedent -> 1-step gap -> 3A (new_combination)
     r_h_anim = project_v52(
         "human_in_vivo", "animal_in_vivo", "same_condition", "exact_or_partial", "lower_level_only",
         biblio_novelty=0.90, n_xy=1, n_xy_rct=0,
     )
-    assert r_h_anim["translational_gap"] == "one_step_below"
-    assert r_h_anim["sublevel"] == "3A_transfer.direct"
+    assert r_h_anim["total_gap"] == 2
+    assert r_h_anim["main_level"] == "new_combination"
 
-    # Strictly monotone ordering across all 4
-    assert r_cell["novelty_score"] < r_h_anim["novelty_score"] < r_h_cells["novelty_score"]
+    r_h_cells = project_v52(
+        "human_in_vivo", "cells_or_ex_vivo", "same_condition", "exact_or_partial", "lower_level_only",
+        biblio_novelty=0.85, n_xy=2, n_xy_rct=0,
+    )
+    assert r_h_cells["total_gap"] == 3
+    assert "system +2" in r_h_cells["gap_summary"]
+
+    r_none = project_v52("cells_or_ex_vivo", "none", "none", "none", "none", biblio_novelty=1.0)
+    assert r_none["total_gap"] == 5
+
+    assert r_cell["novelty_score"] < r_h_anim["novelty_score"] < r_h_cells["novelty_score"] < r_none["novelty_score"]
 
 
 def test_metadata_guard_caps_cells_paper_claimed_as_human_in_vivo():
@@ -86,7 +111,7 @@ def test_metadata_guard_caps_cells_paper_claimed_as_human_in_vivo():
             "claim_system": "human_in_vivo",
             "closest_precedent": {
                 "pmid": "99000001",
-                "prior_system": "human_in_vivo",  # LLM error: cells paper mislabeled as human_in_vivo
+                "prior_system": "human_in_vivo",
                 "prior_condition_match": "same_condition",
                 "prior_factor_match": "exact_or_partial",
                 "precedent_maturity": "established_same_level",
@@ -98,13 +123,13 @@ def test_metadata_guard_caps_cells_paper_claimed_as_human_in_vivo():
     )
     assert "paper_design_capped_cells" in res["guards_triggered"]
     assert res["closest_precedent"]["prior_system"] == "cells_or_ex_vivo"
-    assert res["sublevel"] == "4A_new_link.two_step_gap_or_distant"
+    assert res["total_gap"] == 3
 
 
-def test_within_sublevel_pubmed_ordering_respects_time_monotonicity():
+def test_within_step_pubmed_ordering_respects_time_monotonicity():
     early = project_v52("human_in_vivo", "animal_in_vivo", "same_condition", "exact_or_partial", "lower_level_only", biblio_novelty=0.95)
     late = project_v52("human_in_vivo", "animal_in_vivo", "same_condition", "exact_or_partial", "lower_level_only", biblio_novelty=0.45)
-    assert early["sublevel"] == late["sublevel"] == "3A_transfer.direct"
+    assert early["total_gap"] == late["total_gap"] == 2
     assert early["novelty_score"] > late["novelty_score"]
 
 
