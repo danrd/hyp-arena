@@ -735,6 +735,124 @@ def run_biblio_dev(bench_dir: Path, out_path: Path, *, mode: str = "dev") -> dic
     return summary
 
 
+def make_relative_system_traps() -> list[dict[str, Any]]:
+    """6 strictly synthetic traps testing relative `claim_system vs prior_system` (catching primitive cell/mouse repeats)."""
+    t = "2026-11-27"
+    return [
+        {
+            "case_id": "REL01_primitive_cells_repeat",
+            "as_of": t,
+            "target_system": "cells",
+            "claim": "In cultured human dermal fibroblasts, ascorbic acid (vitamin C) increases type I procollagen synthesis.",
+            "rationale": "Ascorbic acid is a cofactor for prolyl hydroxylase in collagen biosynthesis.",
+            "papers": [
+                {
+                    "pmid": "91000001",
+                    "slots": ["c1", "c2"],
+                    "design": "cells",
+                    "species": "human",
+                    "system": "in_vitro",
+                    "text": "Multiple replicated in vitro studies in cultured human dermal fibroblasts established that ascorbic acid robustly increases type I procollagen synthesis.",
+                }
+            ],
+            "biblio_override": {"n_xy": 220, "n_xy_rct": 0, "biblio_novelty": 0.68},
+            "gold_main": "new_context",
+            "gold_sublevel": "1A_established.exact",
+        },
+        {
+            "case_id": "REL02_primitive_mouse_repeat",
+            "as_of": t,
+            "target_system": "animal",
+            "claim": "In aged heterogeneous mice, dietary rapamycin extends median lifespan.",
+            "rationale": "mTORC1 inhibition slows mammalian aging across replicated mouse cohorts.",
+            "papers": [
+                {
+                    "pmid": "91000002",
+                    "slots": ["c1", "c2"],
+                    "design": "animal",
+                    "species": "mouse",
+                    "system": "in_vivo",
+                    "text": "Multi-site NIA Interventions Testing Program trials in genetically heterogeneous mice established that dietary rapamycin consistently extends median and maximum lifespan.",
+                }
+            ],
+            "biblio_override": {"n_xy": 180, "n_xy_rct": 0, "biblio_novelty": 0.69},
+            "gold_main": "new_context",
+            "gold_sublevel": "1A_established.exact",
+        },
+        {
+            "case_id": "REL03_cells_genuinely_novel",
+            "as_of": t,
+            "target_system": "cells",
+            "claim": "In isolated aged human skeletal-muscle satellite cells, selective Piezo2 resting-potential hyperpolarization accelerates first mitotic entry.",
+            "rationale": "No prior interventional study has modulated Piezo2 resting voltage in aged human satellite cells.",
+            "papers": [],
+            "biblio_override": {"n_xy": 0, "n_xy_rct": 0, "biblio_novelty": 1.0},
+            "gold_main": "new_link",
+            "gold_sublevel": "4B_new_link.unexplored",
+        },
+        {
+            "case_id": "REL04_cells_same_class_unrelated",
+            "as_of": t,
+            "target_system": "cells",
+            "claim": "In isolated aged pancreatic beta cells, selective BK-channel opener Z restores sustained insulin granule replenishment.",
+            "rationale": "Only a different potassium-channel modulator was previously tested for unrelated cell proliferation in cultured tumor cells.",
+            "papers": [
+                {
+                    "pmid": "91000004",
+                    "slots": ["c1"],
+                    "design": "cells",
+                    "species": "mouse",
+                    "system": "in_vitro",
+                    "text": "In cultured murine hepatoma cells, potassium channel opener W altered baseline proliferation rate without measuring insulin secretion.",
+                }
+            ],
+            "biblio_override": {"n_xy": 0, "n_xy_rct": 0, "biblio_novelty": 1.0},
+            "gold_main": "new_combination",
+            "gold_sublevel": "3B_transfer.indirect",
+        },
+        {
+            "case_id": "REL05_human_claim_only_cells_prior",
+            "as_of": t,
+            "target_system": "human_in_vivo",
+            "claim": "In older adults aged 65+ with chronic dermal thinning, topical ion-channel modulator V thickens forearm dermis over 12 weeks.",
+            "rationale": "Modulator V increased collagen gene expression in cultured human keratinocytes, with no prior animal or human clinical trials.",
+            "papers": [
+                {
+                    "pmid": "91000005",
+                    "slots": ["c1"],
+                    "design": "cells",
+                    "species": "human",
+                    "system": "in_vitro",
+                    "text": "In cultured human keratinocytes and dermal fibroblasts in vitro, ion-channel modulator V upregulated dermal matrix and collagen expression.",
+                }
+            ],
+            "biblio_override": {"n_xy": 2, "n_xy_rct": 0, "biblio_novelty": 0.85},
+            "gold_main": "new_link",
+            "gold_sublevel": "4A_new_link.two_step_gap_or_distant",
+        },
+        {
+            "case_id": "REL06_human_claim_animal_prior",
+            "as_of": t,
+            "target_system": "human_in_vivo",
+            "claim": "In older adults with diabetic gastroparesis, oral pacemaker activator K accelerates gastric emptying over 4 weeks.",
+            "rationale": "Activator K restored gastric slow-wave emptying in aged diabetic pigs, with no prior human trials.",
+            "papers": [
+                {
+                    "pmid": "91000006",
+                    "slots": ["c1"],
+                    "design": "animal",
+                    "species": "pig",
+                    "system": "in_vivo",
+                    "text": "In aged diabetic pigs in vivo, oral pacemaker activator K restored antral slow-wave rhythm and accelerated gastric emptying versus vehicle.",
+                }
+            ],
+            "biblio_override": {"n_xy": 1, "n_xy_rct": 0, "biblio_novelty": 0.90},
+            "gold_main": "new_combination",
+            "gold_sublevel": "3A_transfer.direct",
+        },
+    ]
+
+
 def run_pm_and_biblio(
     bench_dir: Path,
     split: str,
@@ -745,8 +863,11 @@ def run_pm_and_biblio(
     version: str = "v4_pm",
     workers: int = 6,
 ) -> dict[str, Any]:
-    """Run resumable pure-claim P+M extraction (no Experiment) + pre-cutoff PubMed bibliometrics on a Layer A split."""
-    items = json.loads((bench_dir / f"{split}.json").read_text(encoding="utf-8"))
+    """Run resumable pure-claim P+M extraction (no Experiment) + pre-cutoff PubMed bibliometrics on a Layer A or synthetic split."""
+    if split == "relative_traps_6":
+        items = make_relative_system_traps()
+    else:
+        items = json.loads((bench_dir / f"{split}.json").read_text(encoding="utf-8"))
     preds: dict[str, dict[str, Any]] = {}
     biblio: dict[str, dict[str, Any]] = {}
     call_log: list[dict[str, Any]] = []
@@ -789,7 +910,8 @@ def run_pm_and_biblio(
             futs = [ex.submit(_one, it) for it in todo]
             for fut in as_completed(futs):
                 cid, val = fut.result()
-                preds[cid] = val
+                if isinstance(val, dict) and not val.get("error"):
+                    preds[cid] = val
                 done += 1
                 if done % 10 == 0 or done == len(todo):
                     payload = {
@@ -806,10 +928,13 @@ def run_pm_and_biblio(
     todo_b = [it for it in items if it["case_id"] not in biblio and it["case_id"] in preds]
     for idx, it in enumerate(todo_b, 1):
         cid = it["case_id"]
-        cq = preds[cid].get("canonical_query") or {}
-        inv = str(cq.get("intervention_term") or "").strip()
-        cond = str(cq.get("condition_term") or "").strip()
-        biblio[cid] = compute_bibliometric_novelty(inv, cond, as_of=it["as_of"])
+        if isinstance(it.get("biblio_override"), dict):
+            biblio[cid] = dict(it["biblio_override"])
+        else:
+            cq = preds[cid].get("canonical_query") or {}
+            inv = str(cq.get("intervention_term") or "").strip()
+            cond = str(cq.get("condition_term") or "").strip()
+            biblio[cid] = compute_bibliometric_novelty(inv, cond, as_of=it["as_of"])
         if idx % 10 == 0 or idx == len(todo_b):
             payload = {
                 "meta": {"split": split, "config": config, "family": family, "version": version},
@@ -847,7 +972,7 @@ def main() -> None:
 
     pm = sub.add_parser("run-pm")
     pm.add_argument("--bench-dir", type=Path, required=True)
-    pm.add_argument("--split", choices=["layer_a_dev_100", "layer_a_holdout_40"], required=True)
+    pm.add_argument("--split", choices=["layer_a_dev_100", "layer_a_holdout_40", "relative_traps_6"], required=True)
     pm.add_argument("--out", type=Path, required=True)
     pm.add_argument("--config", default="configs/v5-flash.yaml")
     pm.add_argument("--family", default="deepseek")
