@@ -29,6 +29,7 @@ def allows_literature_search(task: dict) -> bool:
         "generation_A6", "generation_BS6",
         "generation_A7", "generation_BS7",
         "generation_A8", "generation_BS8",
+        "generation_A9", "generation_BS9",
     }
 
 

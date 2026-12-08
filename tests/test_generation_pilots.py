@@ -190,3 +190,60 @@ def test_v8_dictionary_task_spec_and_general_science_base():
     assert not generation._v6_format_problems("bs8", {"hypotheses": [row_v8]}, 1)
     card_v8["decisive_test"]["controls_and_safeguards"] = ""
     assert "controls_and_safeguards" in generation._v6_format_problems("bs8", {"hypotheses": [row_v8]}, 1)[0]
+
+
+def test_v9_smoothed_readiness_search_and_general_science_base():
+    from scripts.evolution.generate_sol_pilot import PILOTS
+
+    assert "v5-v9" in PILOTS and "v8-v9" in PILOTS
+
+    phys_spec = {
+        "n": 1,
+        "cutoff": T,
+        "domain": "condensed matter physics",
+        "topic": "interlayer exciton condensation in twisted transition-metal dichalcogenides",
+        "batch_diversity": "Should be omitted when n == 1",
+    }
+    a9_phys = generation.build_v9("a9", task_spec=phys_spec, write=False)
+    bs9_phys = generation.build_v9("bs9", task_spec=phys_spec, write=False)
+    assert a9_phys["n"] == 1 and a9_phys["T"] == T
+    assert "batch_diversity" not in a9_phys["task_spec"]
+    assert bs9_phys["instructions"][:4] == a9_phys["instructions"][:4]
+    assert bs9_phys["instructions"][-1] == a9_phys["instructions"][-1]
+    assert "tools" not in request_body(a9_phys)
+    assert request_body(a9_phys, web_search=True)["tools"] == [{"type": "web_search"}]
+    assert "pmid" not in request_body(a9_phys, web_search=True)["input"].lower()
+
+    base_only = " ".join(a9_phys["instructions"][1:]).lower()
+    for forbidden in ("organ", "molecular target", "older adults", "placebo", "ex vivo", "pmid", "n_per_contrast", "well-established", "across the batch"):
+        assert forbidden not in base_only
+    assert "already available or credibly demonstrable" in base_only
+    assert "do not embed that unvalidated dependency" in base_only
+    assert "when external search or literature access is available" in base_only
+
+    card_v9 = {
+        "claim_scope": "twisted WSe2/MoSe2 heterobilayer at 4 K",
+        "factor_or_intervention": "electric-field tuning of interlayer dipole alignment",
+        "unresolved_problem": "Whether coherence loss is driven by disorder pinning or phonon scattering.",
+        "scientific_or_practical_impact": "Establishes the dominant decoherence channel limiting room-temperature excitonic devices.",
+        "claims": [
+            {"id": "c1", "statement": "Disorder pinning dominates below 10 K", "role": "premise"},
+            {"id": "c2", "statement": "Electrostatic screening suppresses pinning", "role": "mechanism"},
+            {"id": "c3", "statement": "Interferometric coherence length doubles under screening", "role": "outcome"},
+        ],
+        "new_contribution": {"known_baseline": "Interlayer excitons form at low temperature", "claim_ids": ["c2", "c3"]},
+        "decisive_test": {
+            "system": "encapsulated heterobilayer devices across independent fabrications",
+            "comparison": "screened vs unscreened gate geometry at matched exciton density",
+            "measurement": "spatial interferometric fringe visibility",
+            "replication_unit_and_precision": "12 independently fabricated devices per geometry; powered for 30% visibility shift",
+            "controls_and_safeguards": "matched gate dielectric thickness, blind automated fringe fitting, temperature sweep baseline",
+            "operational_readiness_and_step_check": "standard hBN-encapsulated dual-gate fabrication and photoluminescence density calibration verified before interferometry",
+            "strongest_alternative": "heating-induced density mismatch between gate geometries",
+            "null_interpretation": "if density is matched and visibility is unchanged, rules out electrostatic pinning as primary bottleneck",
+        },
+    }
+    row_v9 = {"id": "BS91", "claim": "example", "rationale": "example", "experiment": "example", "card": card_v9}
+    assert not generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)
+    card_v9["decisive_test"]["operational_readiness_and_step_check"] = ""
+    assert "operational_readiness_and_step_check" in generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)[0]

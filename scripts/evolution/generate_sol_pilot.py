@@ -21,13 +21,16 @@ PILOTS = {
     "v5-v7": ("a5", "bs5", "a7", "bs7"),
     "v5-v8": ("a5", "bs5", "a8", "bs8"),
     "v7-v8": ("a7", "bs7", "a8", "bs8"),
+    "v5-v9": ("a5", "bs5", "a9", "bs9"),
+    "v8-v9": ("a8", "bs8", "a9", "bs9"),
 }
 
 
-def request_body(task):
+def request_body(task, *, web_search=None):
     body = {"model": MODEL, "input": prompt(task), "max_output_tokens": 20000,
             "reasoning": {"effort": "medium"}, "stream": True}
-    if allows_literature_search(task):
+    use_search = allows_literature_search(task) if web_search is None else bool(web_search)
+    if use_search:
         body.update(tools=[{"type": "web_search"}], max_tool_calls=10)
     return body
 
@@ -70,6 +73,7 @@ def main():
     parser.add_argument("directory", type=Path)
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--pilot", choices=PILOTS, default="v5-v6")
+    parser.add_argument("--web-search", action="store_true", help="Enable web_search across all arms without injecting biomedical PMID lines into v6–v9 prompts")
     args = parser.parse_args()
     root = args.directory
     arms = PILOTS[args.pilot]
@@ -81,7 +85,7 @@ def main():
     if args.pilot == "v6-v7" and len({task["instructions"][0] for task in tasks.values()}) != 1:
         parser.error("the v6/v7 comparison requires the same opening task paragraph")
     if args.dry_run:
-        print(json.dumps({arm: {"model": MODEL, "search": allows_literature_search(task), "n": task["n"],
+        print(json.dumps({arm: {"model": MODEL, "search": (True if args.web_search else allows_literature_search(task)), "n": task["n"],
                                 "cutoff": task["T"]} for arm, task in tasks.items()}, indent=2))
         return
     if os.environ.get("ALLOW_PAID") != "1":
@@ -115,7 +119,7 @@ def main():
         before = counter()
         if before is None or (before - initial) / 100 + RESERVE > CAP:
             sys.exit(f'Billing unavailable or budget reserve reached before {arm}.')
-        body = request_body(tasks[arm])
+        body = request_body(tasks[arm], web_search=(True if args.web_search else None))
         save(root, f'request_{arm}', body)
         print(f'{arm} started', flush=True)
         try:

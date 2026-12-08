@@ -390,7 +390,8 @@ V6_SUBTOPIC = ("bioelectric signalling in age-related loss of function, includin
 V6_ARMS = ("a6", "bs6")
 V7_ARMS = ("a7", "bs7")
 V8_ARMS = ("a8", "bs8")
-OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS, *V8_ARMS)
+V9_ARMS = ("a9", "bs9")
+OPEN_SCOPE_ARMS = (*V6_ARMS, *V7_ARMS, *V8_ARMS, *V9_ARMS)
 
 # Generation prompt v8 (2026-12-07, following the Sol v5-vs-v7 pilot):
 # Truly domain-agnostic, single-or-batch universal base + structured dictionary `task_spec`:
@@ -484,6 +485,83 @@ _CARD_V8 = {
         "replication_unit_and_precision": "",
         "controls_and_safeguards": "",
         "prerequisite_tool_or_step_check": "",
+        "strongest_alternative": "",
+        "null_interpretation": "",
+    },
+}
+
+# Generation prompt v9 (2026-12-08, following the Sol v5-vs-v8 pilot):
+# Keeps v8's domain-agnostic universal base + dictionary `task_spec` intact while gently fixing the two concrete
+# failure modes observed in the v5-vs-v8 pilot (8/10 readiness_zero and reduced literature checking):
+#   1) Tool/method readiness: base the decisive test on means available or credibly demonstrable by `{T}` rather
+#      than embedding an unbuilt/unvalidated tool or prerequisite step inside a downstream test; if qualifying a new
+#      tool is the goal, make that qualification the explicit test in an appropriate setting (when allowed by task_spec).
+#   2) Literature checking (tool-agnostic): when search/literature access is available, actively verify key premises,
+#      closest prior studies, and operational limits up to `{T}` before finalizing.
+#   3) BS9 card: renames `prerequisite_tool_or_step_check` -> `operational_readiness_and_step_check` and warns against
+#      retreating to already-settled repeats when fixing operational gaps.
+_V9_GUIDANCE = (
+    "Prioritize consequential open questions known to remain unresolved by {T}—ideas where the outcome would "
+    "meaningfully advance scientific understanding or practical capabilities, rather than narrow technical curiosities "
+    "or routine tweaks to an already-tested approach (unless the change isolates a distinct causal or theoretical "
+    "prediction). Clearly distinguish what is already supported by evidence or theory by {T} from the specific "
+    "assumption or link the hypothesis puts to the test, and explain concisely in rationale what remains open and what "
+    "scientific or practical decision the result would change. When external search or literature access is available, "
+    "actively verify key premises, closest prior studies, and known operational limits up to {T} before finalizing, so "
+    "the proposed step is grounded rather than speculative.",
+    "Design a decisive test whose system, scope, and measurements directly match the stated claim (never overclaim "
+    "beyond what the test can establish) and cleanly separate the main prediction from the strongest plausible "
+    "competing explanation. Base the decisive test on concrete, actionable means—methods, instruments, materials, or "
+    "interventions—whose critical operations are already available or credibly demonstrable in the chosen system by {T}. "
+    "If testing the central idea would otherwise depend on an unbuilt or unvalidated tool, device, assay, or "
+    "prerequisite protocol, do not embed that unvalidated dependency inside a larger downstream test: either test the "
+    "idea with an already available operational analog, or narrow the hypothesis and test setting so that qualifying "
+    "the new tool or prerequisite step is itself the explicit primary test (where allowed by the task specification). "
+    "Include: (1) the independent unit of replication (never counting technical repeats or sub-samples of the same unit "
+    "as independent observations), (2) controls and bias safeguards appropriate to the study type (e.g., randomization, "
+    "blinding, and matched controls for interventional studies; appropriate baselines, ablations, negative controls, or "
+    "confounder controls for observational, physical, or computational studies), (3) an achievable sample size or "
+    "measurement precision justified by the smallest effect or difference that would matter, and (4) a verification of "
+    "the most failure-prone operational step plus a specificity check, so both positive and null outcomes are "
+    "interpretable.",
+    "Before finalizing, revise or replace any candidate whose central claim or necessary premise is already "
+    "contradicted by evidence available before {T}, or whose test poses unjustified safety or ethical risk. Keep "
+    "claim, rationale, and experiment as clean scientific prose free of inline URLs or database IDs.",
+)
+
+_V9_BS = (
+    "Before finalizing each hypothesis, formulate it as a structured card. Specify the claim scope, the central "
+    "factor or intervention, the unresolved problem, its scientific or practical impact, and the claims linking "
+    "premise to outcome. Assign each claim its role: premise, mechanism, or outcome. Phrase each material claim so "
+    "it can be assessed on its own.",
+    "State what is already established by {T} and mark the claim IDs that carry the new contribution. Check that the "
+    "new contribution is a genuine causal, mechanistic, or theoretical advance rather than a routine tweak.",
+    "Audit the decisive test before finalizing: verify direct claim-to-system match, independent unit of replication "
+    "and achievable precision, study-appropriate controls and bias safeguards, operational availability of critical "
+    "means by {T} with a key-step and specificity check, and clear interpretation of both positive and null outcomes "
+    "against the strongest plausible alternative. If a critical step lacks available means or leaves the central "
+    "question unresolved, revise the means, scope, or test before finalizing—without retreating to a trivial or "
+    "already-settled repeat.",
+)
+
+_CARD_V9 = {
+    "claim_scope": "",
+    "factor_or_intervention": "",
+    "unresolved_problem": "",
+    "scientific_or_practical_impact": "",
+    "claims": [
+        {"id": "c1", "statement": "", "role": "premise"},
+        {"id": "c2", "statement": "", "role": "mechanism"},
+        {"id": "c3", "statement": "", "role": "outcome"},
+    ],
+    "new_contribution": {"known_baseline": "", "claim_ids": []},
+    "decisive_test": {
+        "system": "",
+        "comparison": "",
+        "measurement": "",
+        "replication_unit_and_precision": "",
+        "controls_and_safeguards": "",
+        "operational_readiness_and_step_check": "",
         "strongest_alternative": "",
         "null_interpretation": "",
     },
@@ -734,6 +812,49 @@ def build_v8(
     return task
 
 
+def build_v9(
+    participant: str,
+    as_of: str = "",
+    *,
+    task_spec: dict | None = None,
+    topic: str = "",
+    n: int = N,
+    scope: str = "",
+    write: bool = True,
+) -> dict:
+    """Build A9 or BS9: domain-agnostic universal base + dictionary `task_spec`, smoothing tool readiness and search use."""
+    if participant not in V9_ARMS:
+        raise ValueError(f"unknown v9 arm: {participant}")
+    if task_spec is not None:
+        merged = deepcopy(task_spec)
+        if as_of and not merged.get("cutoff"):
+            merged["cutoff"] = as_of
+    else:
+        merged = {"n": n, "cutoff": as_of, "topic": topic or V6_TOPIC}
+        if scope.strip():
+            merged["extra_constraints"] = scope.strip()
+    assignment, norm_spec = render_task_spec(merged)
+    cutoff = norm_spec["cutoff"]
+    count = norm_spec["n"]
+    parts = (*_V9_GUIDANCE, *_V9_BS) if participant.startswith("bs") else _V9_GUIDANCE
+    example = {"id": f"{participant.upper()}1", **dict.fromkeys(_V6_TEXT, "")}
+    if participant.startswith("bs"):
+        example["card"] = deepcopy(_CARD_V9)
+    task = {
+        "task": f"generation_{participant.upper()}",
+        "cover": COVER,
+        "topic": norm_spec.get("topic") or norm_spec.get("domain", ""),
+        "T": cutoff,
+        "n": count,
+        "task_spec": norm_spec,
+        "instructions": [assignment, *(line.format(T=cutoff) for line in parts), _V6_FORMAT],
+        "answer_format": {"hypotheses": [example]},
+    }
+    if write:
+        _write(participant, task)
+    return task
+
+
 def _build_open_scope(participant: str, as_of: str, topic: str, n: int,
                       subtopic: str, scope: str, write: bool) -> dict:
     if n < 1 or not topic.strip():
@@ -804,7 +925,7 @@ def _v6_card_problem(card: object, *, is_v7: bool = False) -> str | None:
     return None
 
 
-def _v8_card_problem(card: object) -> str | None:
+def _v8_card_problem(card: object, *, is_v9: bool = False) -> str | None:
     if not isinstance(card, dict):
         return "card must be an object"
     req_top = ("claim_scope", "factor_or_intervention", "unresolved_problem", "scientific_or_practical_impact")
@@ -828,13 +949,14 @@ def _v8_card_problem(card: object) -> str | None:
     if not isinstance(marked, list) or not marked or any(not isinstance(k, str) or k not in ids for k in marked):
         return "new_contribution.claim_ids must refer to claims in the card"
     test = card.get("decisive_test")
+    step_key = "operational_readiness_and_step_check" if is_v9 else "prerequisite_tool_or_step_check"
     req_test = (
         "system",
         "comparison",
         "measurement",
         "replication_unit_and_precision",
         "controls_and_safeguards",
-        "prerequisite_tool_or_step_check",
+        step_key,
         "null_interpretation",
     )
     if not isinstance(test, dict) or any(
@@ -866,7 +988,12 @@ def _v6_format_problems(kind: str, answer: dict, n: int) -> list[str]:
         elif sum(len(row[k]) for k in _V6_TEXT) > MAX_CHARS:
             problems.append(f"{ident}: claim, rationale and experiment exceed {MAX_CHARS} characters")
         if kind.startswith("bs"):
-            issue = _v8_card_problem(row.get("card")) if kind in V8_ARMS else _v6_card_problem(row.get("card"), is_v7=kind in V7_ARMS)
+            if kind in V9_ARMS:
+                issue = _v8_card_problem(row.get("card"), is_v9=True)
+            elif kind in V8_ARMS:
+                issue = _v8_card_problem(row.get("card"))
+            else:
+                issue = _v6_card_problem(row.get("card"), is_v7=kind in V7_ARMS)
             if issue:
                 problems.append(f"{ident}: {issue}")
     return problems
@@ -1311,7 +1438,12 @@ def main(argv=None) -> None:
             raise SystemExit("a paid run: set ALLOW_PAID=1 after the user's go")
         print(json.dumps(score(a.kind, fake=a.fake), indent=1)); return
     if a.cmd == "build":
-        if a.participant in V8_ARMS:
+        if a.participant in V9_ARMS:
+            if a.no_guard:
+                ap.error("v9 uses the agreed universal safety paragraph")
+            spec = json.loads(a.task_spec.read_text(encoding="utf-8")) if a.task_spec else None
+            t = build_v9(a.participant, a.as_of, task_spec=spec, topic=a.topic or "", n=a.n, scope=a.scope)
+        elif a.participant in V8_ARMS:
             if a.no_guard:
                 ap.error("v8 uses the agreed universal safety paragraph")
             spec = json.loads(a.task_spec.read_text(encoding="utf-8")) if a.task_spec else None
