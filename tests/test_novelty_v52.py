@@ -248,3 +248,81 @@ def test_assess_novelty_v52_end_to_end_with_mock_client():
     assert res["biblio"]["n_xy"] == 1
     assert "system +1" in res["gap_summary"]
     assert res["guards_triggered"] == []
+
+
+def test_registry_precedent_with_posted_results_is_accepted_and_protocol_only_rejected():
+    """H05 regression: pre-cutoff registry results posting without PMID (e.g. NCT05660538) is a valid precedent,
+    whereas a registered protocol without posted results (`has_results=False`) must be dropped."""
+    papers = [
+        {
+            "source_id": "A-NCT05660538",
+            "registry_id": "NCT05660538",
+            "source_type": "registry",
+            "has_results": True,
+            "design": "rct",
+            "species": "human",
+            "system": "human",
+            "text": "Phase 2 trial of suzetrigine (VX-548) vs pregabalin in diabetic peripheral neuropathy; results posted 2025-07-01.",
+        },
+        {
+            "source_id": "NCT09999999",
+            "source_type": "registry",
+            "has_results": False,
+            "design": "rct",
+            "species": "human",
+            "system": "human",
+            "text": "Ongoing registered protocol of suzetrigine in diabetic peripheral neuropathy without posted results.",
+        },
+    ]
+    res_ok = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "pmid": "NCT05660538",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "early_same_level",
+                "precedent_quote": "Phase 2 trial of suzetrigine (VX-548) vs pregabalin in diabetic peripheral neuropathy",
+            },
+        },
+        papers=papers,
+        biblio={"n_xy": 5, "n_xy_rct": 0, "biblio_novelty": 0.8031},
+    )
+    assert res_ok["guards_triggered"] == []
+    assert res_ok["closest_precedent"]["pmid"] is None
+    assert res_ok["closest_precedent"]["source_id"] == "NCT05660538"
+    assert res_ok["closest_precedent"]["source_type"] == "registry"
+    assert res_ok["total_gap"] == 1
+    assert res_ok["main_level"] == "analog"
+    assert 0.167 <= res_ok["novelty_score"] <= 0.327
+
+    res_no_results = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "source_id": "NCT09999999",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "early_same_level",
+                "precedent_quote": "Ongoing registered protocol of suzetrigine in diabetic peripheral neuropathy",
+            },
+        },
+        papers=papers,
+        biblio={"n_xy": 5, "n_xy_rct": 0, "biblio_novelty": 0.8031},
+    )
+    assert "registry_without_posted_results_dropped" in res_no_results["guards_triggered"]
+    assert res_no_results["closest_precedent"]["source_id"] is None
+    assert res_no_results["total_gap"] == 5
+
+    prompt_txt = render(
+        "novelty_signals",
+        "v6_rel_pm",
+        as_of="2026-11-27",
+        claim="Suzetrigine reduces pain in diabetic neuropathy.",
+        rationale="Selective NaV1.8 block.",
+        papers=[{"source_id": "NCT05660538", "source_type": "registry", "slots": ["c2"], "design": "rct", "species": "human", "text": "Phase 2 posted results."}],
+    )
+    assert "- NCT05660538 [" in prompt_txt
+    assert "PMID:NCT05660538" not in prompt_txt

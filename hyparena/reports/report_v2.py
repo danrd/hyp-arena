@@ -138,6 +138,8 @@ def data(rep: dict) -> dict:
         nv52 = x.get("novelty_v52") if isinstance(x.get("novelty_v52"), dict) else None
         base.update({
             "plain": x.get("plain"), "P": x["P"], "support_share": x.get("support_share"), "chain_state": v.get("chain_state"), "N": x.get("N"), "N_pmid": x.get("N_pmid"),
+            "N_source_id": x.get("N_source_id") or x.get("N_pmid"),
+            "N_source_type": x.get("N_source_type") or ("pmid" if x.get("N_pmid") else None),
             "N_score": x.get("N_score"),
             "N_gap": nv52.get("total_gap") if nv52 else None,
             "N_gap_summary": nv52.get("gap_summary") if nv52 else None,

@@ -6,9 +6,9 @@ HYPOTHESIS CLAIM (cutoff {{ as_of }}):
 Claim: {{ claim }}
 Rationale: {{ rationale }}
 
-SUPPLIED PRE-{{ as_of }} PAPERS (across all links and alternatives):
+SUPPLIED PRE-{{ as_of }} INTERVENTIONAL SOURCES (papers and posted registry results across all links and alternatives):
 {% for p in papers %}
-- PMID:{{ p.pmid }} [slots={{ p.slots | join(",") }}, design={{ p.design }}, species={{ p.species }}{% if p.system %}, system={{ p.system }}{% endif %}]: {{ p.text }}
+- {% if p.get("source_type") == "registry" %}{{ p.get("source_id") or p.get("pmid") }}{% elif p.get("pmid") and not (p.get("pmid") | string).upper().startswith(("NCT", "ISRCTN", "EUCT")) %}PMID:{{ p.get("pmid") }}{% else %}{{ p.get("source_id") or p.get("pmid") }}{% endif %} [slots={{ p.slots | join(",") }}, design={{ p.design }}, species={{ p.species }}{% if p.get("system") %}, system={{ p.get("system") }}{% endif %}]: {{ p.text }}
 {% else %}
 (none)
 {% endfor %}
@@ -19,8 +19,8 @@ INSTRUCTIONS:
    - `"animal_in_vivo"`: the claim specifically asserts an effect in an animal model in vivo (e.g., "In aged mice...", "In old rats...").
    - `"cells_or_ex_vivo"`: the claim specifically asserts a cellular, isolated fiber, excised tissue, or in vitro phenomenon WITHOUT claiming an organismal clinical effect in living humans or live animals (e.g., "In cultured human fibroblasts...", "In isolated aged fast skeletal-muscle fibers...", "In aged pancreatic beta cells ex vivo...").
 
-2. `closest_precedent`: Strip the claim to its core factor/class and core condition/organ (ignoring narrow surrogate endpoints, dosing windows, timing tweaks, or sub-strata). Pick the SINGLE closest interventional study (RCT, non-randomised trial, meta-analysis, or animal/cell interventional study; ignore pure observational epidemiology or narrative reviews unless no interventional paper exists) from the supplied papers:
-   - `pmid`: bare PMID string from the list above, or null if no relevant prior interventional study exists in the packet.
+2. `closest_precedent`: Strip the claim to its core factor/class and core condition/organ (ignoring narrow surrogate endpoints, dosing windows, timing tweaks, or sub-strata). Pick the SINGLE closest interventional study (RCT, non-randomised trial, meta-analysis, trial registry record with posted pre-{{ as_of }} results such as an NCT record, or animal/cell interventional study; ignore pure observational epidemiology, narrative reviews, or registered protocols without posted results unless no interventional study exists) from the supplied sources:
+   - `pmid`: bare PMID string or posted-results registry ID (e.g., `"NCT05660538"`) from the list above, or null if no relevant prior interventional study exists in the packet.
    - `prior_system`: What biological level did the CITED PAPER itself test?
      * `"human_in_vivo"`: living human participants (NEVER cell cultures or excised human tissue).
      * `"animal_in_vivo"`: living animals (or whole-animal interventional models).

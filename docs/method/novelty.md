@@ -20,10 +20,10 @@
 
 Из текста `Claim` + `Rationale` и объединённого пакета pre-`T` статей со всех звеньев (`c1+`, `c2+`, `alternatives`, без фонового `c0`) промпт `novelty_signals/v6_rel_pm.j2` извлекает:
 1. `claim_system` — целевой биологический уровень самого утверждения (`human_in_vivo | animal_in_vivo | cells_or_ex_vivo`), строго по `Claim` (не по `decisive_experiment.system`);
-2. `closest_precedent` — единственный ближайший интервенционный прецедент из пакета (`pmid`, `prior_system`, `prior_condition_match`, `prior_factor_match`, `precedent_maturity`, дословная `precedent_quote`);
+2. `closest_precedent` — единственный ближайший интервенционный прецедент из пакета (`pmid` или ID записи клинического реестра с опубликованными до `T` результатами, например `NCT05660538`, сохраняются в `source_id`/`source_type`; `prior_system`, `prior_condition_match`, `prior_factor_match`, `precedent_maturity`, дословная `precedent_quote`);
 3. `canonical_query` — канонические английские термины `(intervention_term, condition_term)` для pre-`T` PubMed-счётчика.
 
-После кодовой верификации (существование `pmid` в пакете, дословность `precedent_quote`, запрет на подмену `cells/animal` бумаги ярлыком `human_in_vivo`) детерминированный код (`novelty_v52.project_v52`) вычисляет четыре целых разрыва:
+После кодовой верификации (существование `pmid`/`source_id` в пакете, запрет на реестровую запись без выложенных результатов `has_results=False`, дословность `precedent_quote`, запрет на подмену `cells/animal` бумаги ярлыком `human_in_vivo`) детерминированный код (`novelty_v52.project_v52`) вычисляет четыре целых разрыва:
 
 | Ось разрыва | Значения | Правило |
 |---|---|---|

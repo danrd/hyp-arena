@@ -81,11 +81,13 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
     by_pmid: dict[str, dict[str, Any]] = {}
 
     def _add(slot: str, rec: dict[str, Any]) -> None:
-        raw_id = str(rec.get("record_id") or "").strip()
-        pmid = raw_id.removeprefix("PMID:").strip()
-        if not pmid:
+        from hyparena.novelty.novelty_v52 import normalize_precedent_source_id
+
+        raw_id = str(rec.get("record_id") or rec.get("source_id") or rec.get("registry_id") or "").strip()
+        norm_id, src_type = normalize_precedent_source_id(raw_id)
+        if not norm_id:
             return
-        entry = by_pmid.get(pmid)
+        entry = by_pmid.get(norm_id)
         quote = str(rec.get("quote") or "").strip()
         meta_bits = [
             str(rec.get(k) or "").strip()
@@ -94,8 +96,11 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
         ]
         snippet = " | ".join([*meta_bits, quote]) if meta_bits and quote else (quote or " | ".join(meta_bits))
         if entry is None:
-            by_pmid[pmid] = {
-                "pmid": pmid,
+            by_pmid[norm_id] = {
+                "pmid": norm_id if src_type == "pmid" else norm_id,
+                "source_id": norm_id,
+                "source_type": src_type,
+                **({"has_results": rec["has_results"]} if "has_results" in rec else {}),
                 "slots": [slot],
                 "design": str(rec.get("design") or "unknown").strip().lower(),
                 "species": str(rec.get("species") or "unknown").strip().lower(),

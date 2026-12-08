@@ -363,7 +363,10 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
         if nv52 is not None and nv52.get("main_level"):
             N = nv52["main_level"]
             N_score = nv52.get("novelty_score")
-            N_pmid = (nv52.get("closest_precedent") or {}).get("pmid")
+            cp = nv52.get("closest_precedent") or {}
+            N_pmid = cp.get("pmid")
+            N_source_id = cp.get("source_id") or N_pmid
+            N_source_type = cp.get("source_type") or ("pmid" if N_pmid else None)
         else:
             N = (
                 rules_v4.cap_novelty_v4(
@@ -379,6 +382,8 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
             )
             N_score = None
             N_pmid = nv.novelty_source(card, novelty_cvs, paper_outcomes=it.get("paper_outcomes"))
+            N_source_id = N_pmid
+            N_source_type = "pmid" if N_pmid else None
         lev, _, bott = nv.leverage(card, cvs, res)
         raise_to, raise_link = None, (bott.split(",")[0] if lev > 0 else None)        # v3.4: support, not P, rises with data
         de = card.decisive_experiment
@@ -415,6 +420,8 @@ def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], met
                    "ai_span": ai_lev_span or card.ai_role_span, "aspid": {p: sc.get(f"aspid_{p}") for p in profiles}, "N": N,
                    "N_score": N_score,
                    "N_pmid": N_pmid,
+                   "N_source_id": N_source_id,
+                   "N_source_type": N_source_type,
                    **({"novelty_v52": nv52} if nv52 is not None else {}),
                    "link_levels": {c["id"]: c["novelty_level"] for c in chain},
                    "flags": res_flags(it),

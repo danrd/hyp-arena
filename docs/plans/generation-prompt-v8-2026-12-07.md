@@ -1,7 +1,15 @@
 # Generation prompt v8 (`A8 / BS8`): universal general-science base + dictionary `task_spec`
 
 Date: 2026-12-07
-Status: implemented in `scripts/argon/generation_tasks.py` (`build_v8`, `render_task_spec`, `V8_ARMS`), wired in `scripts/evolution/generate_sol_pilot.py` (`v5-v8`, `v7-v8`) and `scripts/evolution/generate_api.py`; pilot run pending.
+Status: implemented in `scripts/argon/generation_tasks.py` (`build_v8`, `render_task_spec`, `V8_ARMS`), wired in `scripts/evolution/generate_sol_pilot.py` (`v5-v8`, `v7-v8`) and `scripts/evolution/generate_api.py`; **2026-12-08 Sol pilot completed (negative result on feasibility/readiness — do not promote unchanged)**.
+
+## Pilot result (`longevity-kg/reviews/generation-2026-12-08-v5-vs-v8-sol/`, 2026-12-08)
+
+On 20 bioelectricity/ageing hypotheses (`A5, BS5, A8, BS8`, `T = 2026-11-27`, Method v5.2 at `15dafce`, two blind Codex judges on all 190 pairs):
+- **Method v5.2:** `v5` got `10/10` `direct_rigorous` vs `v8` `2/10` (`8/10` `v8` hit `readiness_zero`); mean ASPID `v5` vs `v8`: `Evidence 0.488 vs 0.308`, `Funding 0.492 vs 0.326`, `Frontier 0.451 vs 0.335`. `A5` led all 4 arms (`Frontier 0.502`, `N = 0.430`, `5/5 direct_rigorous`).
+- **Blind judges (100 cross-version pairs):** `v5` beat `v8` on `testability` (`67–7`, `BS5 vs BS8 19–0`), `grounding` (`57–12`), and `benefit` (`30–13`); `v8` won only on `novelty` (`40–7`, concentrated in `BS8 vs BS5 14–0`; `A5 vs A8` was nearly tied `3–5`, 17 ties).
+- **Root causes:** (1) explicitly inviting unvalidated new tools/methods led `v8` to embed unbuilt controllers or ex vivo prerequisites inside 8/10 in vivo clinical tests; (2) dropping explicit pre-`T` literature verification reduced web searches (`6–7` vs `10/10`) and halved `chain_state` (`0.032 vs 0.069`).
+- **Method v5.2 alignment on this fresh unseen pool:** `novelty_score vs Judge novelty` `ρ = +0.650` (`τ = +0.461`), `feasibility vs Judge testability` `ρ = +0.705`, `chain_state vs Judge grounding` `ρ = +0.551`. One edge case (`H05`, `NCT05660538` posted results without PMID) fixed in `novelty_v52.py`.
 
 ## Rationale (from the 2026-12-06 Sol `v5 vs v7` pilot)
 

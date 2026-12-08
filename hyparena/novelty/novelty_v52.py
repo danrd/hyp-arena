@@ -20,10 +20,31 @@ Design principles (strictly orthogonal to Experiment / Adequacy / Informativenes
 """
 from __future__ import annotations
 
+import re
 from typing import Any, Optional
 
 from hyparena.alternatives.alternatives_v3 import _span_grounded
 from hyparena.alternatives.informativeness import _norm
+
+_REGISTRY_ID_RE = re.compile(
+    r"^(?:NCT\d{6,10}|ISRCTN\d{6,10}|EUCT[\w-]+|\d{4}-\d{6}-\d{2}|CTRI/[\w/-]+|ACTRN\d+|UMIN\d+|ChiCTR[\w-]+|DRKS\d+|JPRN-[\w-]+)$",
+    re.IGNORECASE,
+)
+
+
+def normalize_precedent_source_id(raw: Any) -> tuple[str, str]:
+    """Normalize a precedent identifier to `(canonical_id, source_type)` where `source_type in {'pmid', 'registry', 'other', ''}`."""
+    text = str(raw or "").strip()
+    if not text or text.lower() in ("none", "null"):
+        return "", ""
+    if text.upper().startswith("PMID:"):
+        text = text[5:].strip()
+    if text.isdigit():
+        return text, "pmid"
+    cleaned = re.sub(r"^(?:CT\.?GOV:|CLINICALTRIALS:|REG:|REGISTRY:|A-(?=NCT\d))", "", text, flags=re.IGNORECASE).strip()
+    if _REGISTRY_ID_RE.match(cleaned):
+        return (cleaned.upper() if cleaned.upper().startswith(("NCT", "ISRCTN", "EUCT", "ACTRN", "UMIN", "DRKS")) else cleaned), "registry"
+    return cleaned, "other"
 
 MAIN_LEVELS_V52: tuple[str, ...] = (
     "new_context",
@@ -184,18 +205,32 @@ def verify_and_reduce_novelty_v52(
     papers: list[dict[str, Any]],
     biblio: Optional[dict[str, Any]] = None,
 ) -> dict[str, Any]:
-    """Deterministically verify cited PMID & verbatim quote and compute the unified v5.2 `total_gap` novelty output."""
+    """Deterministically verify cited PMID or pre-cutoff registry results ID & verbatim quote and compute unified v5.2 `total_gap`."""
     guards: list[str] = []
-    paper_by_pmid = {str(p.get("pmid") or "").removeprefix("PMID:").strip(): p for p in (papers or [])}
+    paper_by_id: dict[str, dict[str, Any]] = {}
+    for p in papers or []:
+        if not isinstance(p, dict):
+            continue
+        for key in ("pmid", "source_id", "registry_id", "record_id"):
+            val = p.get(key)
+            if not val:
+                continue
+            raw_k = str(val).strip()
+            norm_k, _ = normalize_precedent_source_id(raw_k)
+            if raw_k:
+                paper_by_id[raw_k] = p
+                paper_by_id[raw_k.upper()] = p
+            if norm_k:
+                paper_by_id[norm_k] = p
+                paper_by_id[norm_k.upper()] = p
 
     claim_sys = str(raw_signals.get("claim_system") or "human_in_vivo").strip().lower()
     if claim_sys not in CLAIM_SYSTEM_VALUES:
         claim_sys = "human_in_vivo"
 
     prec = raw_signals.get("closest_precedent") if isinstance(raw_signals.get("closest_precedent"), dict) else {}
-    raw_pmid = str(prec.get("pmid") or "").removeprefix("PMID:").strip()
-    if raw_pmid.lower() in ("", "none", "null"):
-        raw_pmid = ""
+    raw_input_id = prec.get("source_id") or prec.get("registry_id") or prec.get("pmid") or ""
+    norm_id, src_type = normalize_precedent_source_id(raw_input_id)
 
     p_sys = str(prec.get("prior_system") or "none").strip().lower()
     p_cond = str(prec.get("prior_condition_match") or "none").strip().lower()
@@ -212,24 +247,33 @@ def verify_and_reduce_novelty_v52(
     if mat not in MATURITY_VALUES:
         mat = "none"
 
-    cited = paper_by_pmid.get(raw_pmid) if raw_pmid else None
-    if raw_pmid and cited is None:
-        guards.append("unverified_precedent_pmid_dropped")
-        raw_pmid, p_sys, p_cond, p_fac, mat, p_quote = "", "none", "none", "none", "none", ""
+    cited = (
+        paper_by_id.get(norm_id)
+        or paper_by_id.get(norm_id.upper())
+        or paper_by_id.get(str(raw_input_id).strip())
+    ) if norm_id else None
+
+    if norm_id and cited is None:
+        guards.append("unverified_precedent_pmid_dropped" if src_type == "pmid" else "unverified_precedent_source_dropped")
+        norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
     elif cited is not None:
-        norm_paper = _norm(str(cited.get("text") or ""))
-        if p_quote and norm_paper and not _span_grounded(p_quote, norm_paper):
-            guards.append("ungrounded_precedent_quote_cleared")
-            p_quote = ""
-        des = str(cited.get("design") or "").lower()
-        sys_p = str(cited.get("system") or "").lower()
-        if p_sys == "human_in_vivo":
-            if des == "cells" or sys_p in ("in_vitro", "ex_vivo"):
-                p_sys = "cells_or_ex_vivo"
-                guards.append("paper_design_capped_cells")
-            elif des == "animal":
-                p_sys = "animal_in_vivo"
-                guards.append("paper_design_capped_animal")
+        if src_type == "registry" and (cited.get("has_results") is False or cited.get("results_posted") is False):
+            guards.append("registry_without_posted_results_dropped")
+            norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
+        else:
+            norm_paper = _norm(str(cited.get("text") or ""))
+            if p_quote and norm_paper and not _span_grounded(p_quote, norm_paper):
+                guards.append("ungrounded_precedent_quote_cleared")
+                p_quote = ""
+            des = str(cited.get("design") or "").lower()
+            sys_p = str(cited.get("system") or "").lower()
+            if p_sys == "human_in_vivo":
+                if des == "cells" or sys_p in ("in_vitro", "ex_vivo"):
+                    p_sys = "cells_or_ex_vivo"
+                    guards.append("paper_design_capped_cells")
+                elif des == "animal":
+                    p_sys = "animal_in_vivo"
+                    guards.append("paper_design_capped_animal")
     else:
         if p_sys != "none" or p_cond != "none" or p_fac != "none":
             guards.append("precedent_without_pmid_reset")
@@ -253,7 +297,9 @@ def verify_and_reduce_novelty_v52(
         **proj,
         "claim_system": claim_sys,
         "closest_precedent": {
-            "pmid": raw_pmid or None,
+            "pmid": norm_id if src_type == "pmid" else None,
+            "source_id": norm_id or None,
+            "source_type": src_type or None,
             "prior_system": p_sys,
             "prior_condition_match": p_cond,
             "prior_factor_match": p_fac,
