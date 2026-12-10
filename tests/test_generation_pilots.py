@@ -3,7 +3,8 @@ from itertools import combinations
 
 import pytest
 
-from scripts.argon import generation_tasks as generation
+from scripts.argon import generation_tasks as generation_argon_alias
+from scripts.evolution import generation_tasks as generation
 from scripts.calibration import judge_components as judge
 from scripts.evolution.generate_sol_pilot import request_body
 
@@ -195,6 +196,7 @@ def test_v8_dictionary_task_spec_and_general_science_base():
 def test_v9_smoothed_readiness_search_and_general_science_base():
     from scripts.evolution.generate_sol_pilot import PILOTS
 
+    assert generation_argon_alias is generation
     assert "v5-v9" in PILOTS and "v8-v9" in PILOTS
 
     phys_spec = {
@@ -208,6 +210,7 @@ def test_v9_smoothed_readiness_search_and_general_science_base():
     bs9_phys = generation.build_v9("bs9", task_spec=phys_spec, write=False)
     assert a9_phys["n"] == 1 and a9_phys["T"] == T
     assert "batch_diversity" not in a9_phys["task_spec"]
+    assert "experiment_context" not in a9_phys["task_spec"]
     assert bs9_phys["instructions"][:4] == a9_phys["instructions"][:4]
     assert bs9_phys["instructions"][-1] == a9_phys["instructions"][-1]
     assert "tools" not in request_body(a9_phys)
@@ -215,11 +218,23 @@ def test_v9_smoothed_readiness_search_and_general_science_base():
     assert "pmid" not in request_body(a9_phys, web_search=True)["input"].lower()
 
     base_only = " ".join(a9_phys["instructions"][1:]).lower()
-    for forbidden in ("organ", "molecular target", "older adults", "placebo", "ex vivo", "pmid", "n_per_contrast", "well-established", "across the batch"):
+    for forbidden in ("organ", "molecular target", "older adults", "placebo", "ex vivo", "pmid", "n_per_contrast", "well-established", "across the batch", "at most two"):
         assert forbidden not in base_only
-    assert "already available or credibly demonstrable" in base_only
-    assert "do not embed that unvalidated dependency" in base_only
+    assert "coherent chain of support" in base_only
+    assert "differential data pattern" in base_only
     assert "when external search or literature access is available" in base_only
+
+    # Ageing preset carries experiment_context cleanly inside task_spec
+    bio_spec = {**generation.V9_AGEING_BIOELECTRIC_SPEC, "cutoff": T}
+    a9_bio = generation.build_v9("a9", task_spec=bio_spec, write=False)
+    assert "experiment_context" in a9_bio["task_spec"]
+    assert "Experiment context:" in a9_bio["instructions"][0]
+
+    # BS9 method-explicit instructions and card schema
+    bs_extra = " ".join(bs9_phys["instructions"][4:-1]).lower()
+    assert "supporting" in bs_extra and "critical" in bs_extra
+    assert "empirically plausible" in bs_extra
+    assert "feasibility_and_safety" in bs_extra
 
     card_v9 = {
         "claim_scope": "twisted WSe2/MoSe2 heterobilayer at 4 K",
@@ -227,23 +242,37 @@ def test_v9_smoothed_readiness_search_and_general_science_base():
         "unresolved_problem": "Whether coherence loss is driven by disorder pinning or phonon scattering.",
         "scientific_or_practical_impact": "Establishes the dominant decoherence channel limiting room-temperature excitonic devices.",
         "claims": [
-            {"id": "c1", "statement": "Disorder pinning dominates below 10 K", "role": "premise"},
-            {"id": "c2", "statement": "Electrostatic screening suppresses pinning", "role": "mechanism"},
-            {"id": "c3", "statement": "Interferometric coherence length doubles under screening", "role": "outcome"},
+            {"id": "c1", "statement": "Interlayer excitons form below 10 K in encapsulated heterobilayers", "role": "premise", "importance": "supporting"},
+            {"id": "c2", "statement": "Electrostatic screening suppresses disorder pinning", "role": "mechanism", "importance": "critical"},
+            {"id": "c3", "statement": "Interferometric coherence length doubles under screening", "role": "outcome", "importance": "critical"},
         ],
         "new_contribution": {"known_baseline": "Interlayer excitons form at low temperature", "claim_ids": ["c2", "c3"]},
+        "alternatives": [
+            {
+                "explanation": "Heating-induced exciton density mismatch between gate geometries mimics coherence change",
+                "empirical_basis": "Prior PL studies show linewidth and coherence scale strongly with exciton density above 1e11 cm^-2",
+                "how_test_discriminates": "Density-matched sweeps separate screening-dependent coherence gain at fixed PL energy shift from density-driven broadening",
+            }
+        ],
         "decisive_test": {
             "system": "encapsulated heterobilayer devices across independent fabrications",
-            "comparison": "screened vs unscreened gate geometry at matched exciton density",
-            "measurement": "spatial interferometric fringe visibility",
+            "comparison_and_parameters": "screened vs unscreened dual-gate geometry at matched exciton density (1e10–5e10 cm^-2, 4 K)",
+            "measurement_and_horizon": "spatial interferometric fringe visibility across 0–5 um path delay during steady-state excitation",
             "replication_unit_and_precision": "12 independently fabricated devices per geometry; powered for 30% visibility shift",
             "controls_and_safeguards": "matched gate dielectric thickness, blind automated fringe fitting, temperature sweep baseline",
-            "operational_readiness_and_step_check": "standard hBN-encapsulated dual-gate fabrication and photoluminescence density calibration verified before interferometry",
-            "strongest_alternative": "heating-induced density mismatch between gate geometries",
+            "key_step_and_specificity_check": "independent density calibration via PL energy shift plus control dielectric without screening layer",
             "null_interpretation": "if density is matched and visibility is unchanged, rules out electrostatic pinning as primary bottleneck",
+        },
+        "feasibility_and_safety": {
+            "resources_and_scale": "24 exfoliated hBN-encapsulated devices; standard 4 K optical cryostat and Mach-Zehnder interferometer over 3 months",
+            "operational_readiness_by_T": "all fabrication, dual-gate biasing, and PL-calibrated interferometry steps are standard in existing TMD labs by T",
+            "risks_and_safeguards": "low-power CW laser (<10 uW) with enclosed beam path and standard laser/cryogen lab safety",
         },
     }
     row_v9 = {"id": "BS91", "claim": "example", "rationale": "example", "experiment": "example", "card": card_v9}
     assert not generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)
-    card_v9["decisive_test"]["operational_readiness_and_step_check"] = ""
-    assert "operational_readiness_and_step_check" in generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)[0]
+    card_v9["feasibility_and_safety"]["risks_and_safeguards"] = ""
+    assert "risks_and_safeguards" in generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)[0]
+    card_v9["feasibility_and_safety"]["risks_and_safeguards"] = "standard laser safety"
+    card_v9["alternatives"] = []
+    assert "alternatives" in generation._v6_format_problems("bs9", {"hypotheses": [row_v9]}, 1)[0]

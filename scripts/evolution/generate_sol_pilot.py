@@ -8,7 +8,7 @@ import sys
 import time
 
 import httpx
-from scripts.argon import generation_tasks
+from scripts.evolution import generation_tasks
 from scripts.evolution.generate_api import allows_literature_search, billing, prompt, URL
 
 MODEL = "gpt-6.2-sol"

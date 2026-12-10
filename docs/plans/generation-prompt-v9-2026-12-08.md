@@ -1,30 +1,33 @@
-# Generation prompt v9 (`A9 / BS9`): smoothed general-science base + dictionary `task_spec`
+# Generation prompt v9 (`A9 / BS9`): general-science base + `experiment_context` + method-explicit `BS9` card
 
-Date: 2026-12-08
-Status: implemented in `scripts/argon/generation_tasks.py` (`build_v9`, `V9_ARMS`, `_V9_GUIDANCE`, `_V9_BS`, `_CARD_V9`), wired in `scripts/evolution/generate_sol_pilot.py` (`v5-v9`, `v8-v9`, `--web-search`) and `scripts/evolution/generate_api.py`; pilot run pending.
+Date: 2026-12-10 (initial draft 2026-12-08)
+Status: implemented in `scripts/evolution/generation_tasks.py` (`build_v9`, `V9_ARMS`, `V9_AGEING_BIOELECTRIC_SPEC`, `_V9_GUIDANCE`, `_V9_BS`, `_CARD_V9`, `_v9_card_problem`; backward-compatibility alias preserved at `scripts/argon/generation_tasks.py`), wired in `scripts/evolution/generate_sol_pilot.py` (`v5-v9`, `v8-v9`, `--web-search`) and `scripts/evolution/generate_api.py`; pilot run pending.
 
-## Rationale (from the 2026-12-08 Sol `v5 vs v8` pilot)
+## Rationale (from the 2026-12-08 Sol `v5 vs v8` and 2026-12-06 `v5 vs v7` pilots)
 
-In the blinded 20-hypothesis Sol pilot (`longevity-kg/reviews/generation-2026-12-08-v5-vs-v8-sol/ANALYSIS.md`), `v8` lost sharply to `v5` on both Method v5.2 (`direct_rigorous` 2/10 vs 10/10; `Evidence` 0.308 vs 0.488; `Frontier` 0.335 vs 0.451) and blind judges (`testability` 7 vs 67; `grounding` 12 vs 57; `benefit` 13 vs 30), while winning only on `novelty` (40 vs 7, driven by `BS8 vs BS5` 14–0).
+In the blinded 20-hypothesis Sol pilot (`longevity-kg/reviews/generation-2026-12-08-v5-vs-v8-sol/ANALYSIS.md`), `v8` lost to `v5` on both Method v5.2 (`direct_rigorous` 2/10 vs 10/10; `Evidence` 0.308 vs 0.488; `Frontier` 0.335 vs 0.451) and blind judges (`testability` 7 vs 67; `grounding` 12 vs 57; `benefit` 13 vs 30), while winning on `novelty` (40 vs 7, concentrated in `BS8 vs BS5` 14–0). Moreover, `BS8` trailed `A8` on grounding, benefit, testability, and all three ASPID profiles because its instructions largely restated `A8` while its `prerequisite_tool_or_step_check` field invited unbuilt dependencies.
 
-Crucially, `v5` is partially adapted to biomedical/Method-v5 conventions; the goal of `v9` is **not** to overfit to `v5`, but to keep `v8`'s truly domain-agnostic general-science base and dictionary `task_spec` while smoothly fixing the two concrete failure modes that caused `v8` to underperform:
+The goal of `v9` is **not** to overfit to `v5` (which is partially tailored to biomedical / Method-v5 conventions), but to stay strictly domain-agnostic while closing the real scientific weaknesses seen across both Method v5.2 and blind judges:
 
-1. **Unvalidated tool/prerequisite embedding (8/10 `readiness_zero` in `v8`):** `v8` explicitly invited unvalidated tools/methods (*"if the test depends on a new or unvalidated tool, state clearly what must be built or qualified first"*), and `BS8` added a required card field `prerequisite_tool_or_step_check`. Sol followed this literally and embedded unbuilt controllers or unvalidated ex vivo prerequisites inside 8/10 in vivo human clinical tests—hurting both Method v5.2 feasibility and blind judge testability (`BS5 vs BS8` 19–0).
-2. **Under-use of available search (`6–7` vs `10/10` calls; `chain_state` 0.032 vs 0.069):** `v8` said nothing about using available literature search to check premises and operational constraints before finalizing.
+## Key changes in v9
 
-## Targeted changes in v9 (preserving full general-science universality)
-
-1. **Smooth operational readiness without banning new-tool hypotheses (`_V9_GUIDANCE`):**
-   - Base the decisive test on concrete, actionable means whose critical operations are already available or credibly demonstrable in the chosen system by `{T}`.
-   - Do **not** embed an unbuilt/unvalidated tool, device, assay, or prerequisite protocol inside a larger downstream test: either use an already available operational analog, or narrow the hypothesis and test setting so that qualifying the new tool/step is itself the explicit primary test (where allowed by `task_spec`).
-2. **Gentle, tool-agnostic literature verification (`_V9_GUIDANCE`):**
-   - *"When external search or literature access is available, actively verify key premises, closest prior studies, and known operational limits up to `{T}` before finalizing, so the proposed step is grounded rather than speculative."*
-   - Remains strictly free of PubMed/PMID or biomedical lock-in; works offline or with matched `--web-search` in `generate_sol_pilot.py`.
-3. **Balanced `BS9` card (`_V9_BS` & `_CARD_V9`):**
-   - Replaces the provocative `prerequisite_tool_or_step_check` field with neutral `operational_readiness_and_step_check`.
-   - Explicitly instructs the model to fix operational gaps *without retreating to a trivial or already-settled repeat* (guarding against `BS5`'s novelty collapse while avoiding `BS8`'s unbuilt-tool trap).
+1. **Moved `generation_tasks.py` to `scripts/evolution/generation_tasks.py`** (next to `generate_api.py`, `generate_sol_pilot.py`, and `generation_compare.py`), keeping a `sys.modules` alias shim at `scripts/argon/generation_tasks.py` so existing references and tests stay intact.
+2. **Optional `experiment_context` key in `task_spec`:**
+   - Captures setting-specific operational expectations (e.g., in `V9_AGEING_BIOELECTRIC_SPEC`: *"critical interventions, devices, and assays must already be available and qualified for the stated human setting by the cutoff date"*) while leaving the base prompt 100% universal for exploratory physical, computational, or preclinical domains where `experiment_context` is omitted.
+3. **Refined general-science base (`A9`, `_V9_GUIDANCE`):**
+   - **Coherent support chain (no numeric quota):** isolate the untested claim on a coherent chain of support rather than burying it inside a stack of simultaneous unverified assumptions whose failure cannot be localized.
+   - **Outcome-to-stakes alignment:** match primary outcome and observation horizon directly to the claimed significance (or narrow the claim honestly for intermediate/short-term readouts).
+   - **Concrete operational parameters & non-duplicative tool scope:** specify magnitude/regime, horizon, and primary comparison criterion suited to the chosen system by `{T}`; if a new tool is unproven, make qualifying it the explicit scope rather than assuming it works inside a larger study.
+   - **Differential fork against the strongest competing explanation:** specify a concrete data pattern where the main and competing hypotheses make distinct predictions (not merely effect vs. no effect).
+   - **Gentle tool-agnostic source verification:** when external search or literature access is available, actively verify key premises, closest prior studies, and known operational limits up to `{T}` before finalizing.
+4. **Method-explicit `BS9` (`_V9_BS` & `_CARD_V9`):**
+   - Instead of repeating generic science advice from `A9`, `BS9` explains the structured review method concretely to an outside scientist in four explicit components:
+     - `claims` with both `role` (`premise | mechanism | outcome`) and `importance` (`supporting | critical`), paired with `new_contribution` (`known_baseline` + `claim_ids`);
+     - `alternatives`: dedicated list of empirically plausible competing explanations up to `{T}` (`explanation`, `empirical_basis`, `how_test_discriminates`);
+     - `decisive_test`: concrete adequacy, operational parameters, controls, key-step/specificity check, and null interpretation;
+     - `feasibility_and_safety`: explicit `resources_and_scale`, `operational_readiness_by_T`, and `risks_and_safeguards` — with a guard against retreating to a trivial or already-settled repeat when fixing weak spots.
 
 ## Planned validation (`v5-v9` Sol pilot)
 
-- Compare `A9 / BS9` against `A5 / BS5` under identical cutoff `T`, `V8_AGEING_BIOELECTRIC_SPEC`, and matched `--web-search` (`max_tool_calls=10`) with Method v5.2 (including registry-results precedent support) + two blind judges.
-- Target success criterion: `v9` remains fully domain-agnostic, eliminates the `8/10 readiness_zero` collapse (`direct_rigorous` close to `v5`), closes most of the `grounding`/`testability` gap to `v5`, and preserves `A5`-level or better novelty without `BS5`'s conservative `gap = 0` drift.
+- Compare `A9 / BS9` (`V9_AGEING_BIOELECTRIC_SPEC`) against `A5 / BS5` under identical cutoff `T` and matched `--web-search` (`max_tool_calls=10`), evaluated with Method v5.2 (including registry-results precedent support) + two blind judges.
+- Target: preserve full domain-agnosticism, eliminate the `8/10 readiness_zero` collapse, close most of the `grounding`/`testability`/`benefit` gap to `v5`, and verify whether the method-explicit `BS9` card improves over `A9` without `BS5`'s conservative novelty collapse.
