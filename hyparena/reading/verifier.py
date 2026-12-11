@@ -505,9 +505,9 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
     elif search == "two_stage":                            # Method v4: 2 canonical mechanism queries + 2 novel contribution queries within CAP
         from hyparena.search.search import retrieve_two_stage
         pmids, stage_provenance = retrieve_two_stage(claim, card, as_of=as_of, retmax=retmax, log=log, sources=sources)
-    elif search == "filtered":                             # 2026-11-14: wider candidates, BM25, citations, cheap relevance filter
+    elif search == "filtered":                             # 2026-11-14 + 2026-12-11: wider candidates, BM25, citations, ExternalSources/CT.gov, cheap relevance filter
         from hyparena.search.search import retrieve_filtered
-        pmids = retrieve_filtered(client, family, avoid, claim, card, as_of, log=log)
+        pmids = retrieve_filtered(client, family, avoid, claim, card, as_of, log=log, sources=sources)
     elif search in ("model", "model_population"):           # model-written queries, light guard, citation expansion (search.py)
         from hyparena.search.search import retrieve
         pmids = retrieve(client, family, avoid, claim, card, as_of, retmax, log=log, population_first=search == "model_population")

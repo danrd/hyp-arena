@@ -203,15 +203,94 @@ def relevance(client, avoid, claim, card, queries: list[str], ids: list[str], re
     return out
 
 
+def _collect_external_leads(
+    claim,
+    card,
+    seed_query: str,
+    as_of: Optional[str],
+    sources,
+    source_trace: list[dict],
+    *,
+    search_fn=None,
+    query_limit: int = 5,
+    mech_as_curated: bool = False,
+) -> tuple[dict[str, list[str]], dict[str, list[str]]]:
+    """Collect structured pre-cutoff external leads from `ExternalSources` without raising on provider errors.
+
+    Returns `(curated_opt, backfill_opt)` where each dict maps `source_name -> list[pmid]`:
+      - `curated_opt`: exact intervention / prior-trial leads (`ctgov`, `drugage`, plus `open_targets`/`reactome` when `mech_as_curated=True`)
+      - `backfill_opt`: broader gene/pathway/co-occurrence leads (`open_targets`, `reactome`, `open_genes`, `pubtator3`).
+    """
+    curated_opt: dict[str, list[str]] = {}
+    backfill_opt: dict[str, list[str]] = {}
+    if sources is None:
+        return curated_opt, backfill_opt
+    if search_fn is None:
+        from hyparena.tools import pubmed
+        search_fn = lambda q, r, d: pubmed.search(q, retmax=r, as_of=d)
+    mech_bucket = curated_opt if mech_as_curated else backfill_opt
+
+    if card is not None and hasattr(sources, "ctgov_trial_leads"):
+        try:
+            ct_pmids = sources.ctgov_trial_leads(claim, card, source_trace, limit=10) or []
+            if ct_pmids:
+                curated_opt["ctgov"] = [str(p) for p in ct_pmids]
+        except Exception:  # noqa: BLE001 - external API trouble never fails retrieval
+            source_trace.append({"source": "ctgov", "status": "unavailable"})
+
+    if seed_query and hasattr(sources, "search_leads"):
+        try:
+            leads = sources.search_leads(claim, card, seed_query, source_trace)
+            if leads.pmids:
+                mech_bucket["open_targets"] = [str(p) for p in leads.pmids]
+            for origin, query in leads.queries:
+                try:
+                    mech_bucket[origin] = [str(p) for p in (search_fn(query, query_limit, as_of) or [])]
+                    source_trace.append({"source": origin, "query": query, "candidates": mech_bucket[origin]})
+                except (httpx.HTTPError, RuntimeError):
+                    source_trace.append({"source": origin, "status": "search_unavailable"})
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "search_leads", "status": "unavailable"})
+
+    if card is not None and hasattr(sources, "drugage_leads"):
+        try:
+            da_pmids = sources.drugage_leads(card, source_trace, limit=5).get("pmids") or []
+            if da_pmids:
+                curated_opt["drugage"] = [str(p) for p in da_pmids]
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "drugage", "status": "unavailable"})
+
+    if hasattr(sources, "opengenes_leads"):
+        try:
+            og_pmids = sources.opengenes_leads(claim, card, source_trace, limit=5) or []
+            if og_pmids:
+                backfill_opt["open_genes"] = [str(p) for p in og_pmids]
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "open_genes", "status": "unavailable"})
+
+    if hasattr(sources, "pubtator_leads"):
+        try:
+            pt_pmids = sources.pubtator_leads(claim, card, source_trace, limit=5) or []
+            if pt_pmids:
+                backfill_opt["pubtator3"] = [str(p) for p in pt_pmids]
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "pubtator3", "status": "unavailable"})
+
+    return curated_opt, backfill_opt
+
+
 def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[str], log: Optional[list] = None,
-                      population_first: bool = True) -> list[str]:
-    """Search mode "filtered" (search benchmark 2026-11-14, docs/plans/search-2026-11-14.md):
-    1. the model-written queries (and the exact-population query for an outcome claim), each up to 200 papers before T;
-    2. the candidates ordered by BM25 of the query terms against title and abstract;
-    3. the references and citing papers of the first 5 join (dated before T), and BM25 orders all again;
-    4. a cheap model rates the first 100 from title and abstract (0-3);
-    5. read: every paper rated 3, filled up to 10 with papers rated 2, at most 20.
-    With no candidates the keyword queries of the verifier are used as before."""
+                      population_first: bool = True, sources=None) -> list[str]:
+    """Unified search mode "filtered" (search benchmark 2026-11-14 + ExternalSources/CT.gov 2026-12-11):
+    1. model-written queries (and the exact-population query for an outcome claim), each up to 200 papers before T;
+    2. structured external leads (ClinicalTrials.gov prior-trial RESULT/DERIVED PMIDs, DrugAge, Open Targets,
+       Reactome, Open Genes, PubTator3), strictly dated before T;
+    3. candidates ordered by BM25 of the query terms against title and abstract;
+    4. references and citing papers of the first 5 seeds join (dated before T), and BM25 orders all again;
+    5. cheap model rates up to 100 candidates from title and abstract (0-3), guaranteeing curated external leads
+       (CT.gov prior trials, DrugAge) slots in the rated pool so BM25 token bias cannot hide them;
+    6. read: every paper rated 3, filled up to 10 with papers rated 2, at most 20.
+    With no PubMed or external candidates, the keyword queries of the verifier are used as before."""
     from hyparena.search import search_rank as rank
     from hyparena.reading.verifier import queries as keyword_queries
     from hyparena.tools import pubmed
@@ -223,6 +302,43 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
     for q in qs:
         cand += [p for p in pubmed.search(q, retmax=PER_QUERY, as_of=as_of) if p not in cand]
     cand = _dated(cand, as_of)
+
+    source_trace: list[dict] = []
+    curated_dated: list[str] = []
+    ext_origin: dict[str, str] = {}
+    if sources is not None:
+        seed_q = (two_stage_queries(claim, card).get("stage_1_mechanism") or [""])[0]
+        curated_opt, backfill_opt = _collect_external_leads(
+            claim, card, seed_q, as_of, sources, source_trace,
+            search_fn=lambda q, r, d: pubmed.search(q, retmax=r, as_of=d),
+            query_limit=5, mech_as_curated=False,
+        )
+        curated_raw: list[str] = []
+        for origin, hits in curated_opt.items():
+            for h in hits:
+                if h and h.isascii() and h.isdigit():
+                    ext_origin.setdefault(h, origin)
+                    if h not in curated_raw:
+                        curated_raw.append(h)
+        backfill_raw: list[str] = []
+        for origin, hits in backfill_opt.items():
+            for h in hits:
+                if h and h.isascii() and h.isdigit():
+                    ext_origin.setdefault(h, origin)
+                    if h not in curated_raw and h not in backfill_raw:
+                        backfill_raw.append(h)
+        all_ext_raw = curated_raw + backfill_raw
+        if all_ext_raw:
+            try:
+                ext_dated_set = set(_dated(all_ext_raw, as_of))
+            except (httpx.HTTPError, RuntimeError):
+                ext_dated_set = set()
+                source_trace.append({"source": "pubmed", "status": "lead_date_check_unavailable"})
+            curated_dated = [p for p in curated_raw if p in ext_dated_set]
+            for p in all_ext_raw:
+                if p in ext_dated_set and p not in cand:
+                    cand.append(p)
+
     if not cand:
         out: list[str] = []
         for q in keyword_queries(claim, card):
@@ -230,7 +346,9 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
             if len(out) >= CAP:
                 break
         if log is not None:
-            log.append({"kind": "search_filter", "claim": claim.id, "candidates": 0, "fallback": "keywords", "selected": out[:CAP]})
+            log.append({"kind": "search_filter", "claim": claim.id, "candidates": 0, "fallback": "keywords",
+                        "selected": out[:CAP],
+                        **({"external_sources": source_trace} if source_trace else {})})
         return out[:CAP]
     terms = rank.query_terms(qs)
     recs = pubmed.fetch(cand)
@@ -244,12 +362,26 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
     if new:
         recs.update(pubmed.fetch(new))
         order = rank.bm25(terms, {p: doc(p) for p in cand + new})
-    top = order[:RATED]
+    # Guarantee curated external leads (CT.gov prior trials, DrugAge) enter the rated top-RATED pool
+    # so BM25 token bias cannot bury them before the 0-3 relevance filter evaluates them.
+    top = list(order[:RATED])
+    must_rate = [p for p in curated_dated if p in recs and p not in top][:15]
+    if must_rate:
+        keep_n = max(0, RATED - len(must_rate))
+        top = top[:keep_n] + must_rate
     scores = relevance(client, avoid, claim, card, qs, top, recs, log=log)
     chosen = rank.select(top, scores, fill=FILL, cap=CAP)
     if log is not None:
+        ext_selected = {p: ext_origin[p] for p in chosen if p in ext_origin}
+        extra_log = {}
+        if source_trace:
+            extra_log["external_sources"] = source_trace
+        if sources is not None:
+            extra_log["external_leads_rated"] = len(must_rate)
+            extra_log["external_selected"] = ext_selected
         log.append({"kind": "search_filter", "claim": claim.id, "candidates": len(cand), "linked": len(new),
-                    "rated": len(scores), "ratings": dict(Counter(scores.values())), "selected": chosen})
+                    "rated": len(scores), "ratings": dict(Counter(scores.values())), "selected": chosen,
+                    **extra_log})
     return chosen
 
 
@@ -353,43 +485,14 @@ def retrieve_two_stage(
 
     source_trace: list[dict] = []
     if sources is not None:
-        # At production CAP (>= 10), only exact-match curated intervention tables (DrugAge) may replace up to 2
+        # At production CAP (>= 10), only exact-match curated intervention/trial leads (CT.gov, DrugAge) may replace up to 2
         # uncorroborated tail PubMed slots; broader gene/pathway/co-occurrence leads (Open Targets, Reactome,
         # Open Genes, PubTator3) backfill unused CAP slots with zero displacement of baseline PubMed hits.
-        curated_opt: dict[str, list[str]] = {}
-        backfill_opt: dict[str, list[str]] = {}
-        mech_bucket = curated_opt if retmax < 10 else backfill_opt
-        if plan["stage_1_mechanism"] and hasattr(sources, "search_leads"):
-            leads = sources.search_leads(claim, card, plan["stage_1_mechanism"][0], source_trace)
-            if leads.pmids:
-                mech_bucket["open_targets"] = list(leads.pmids)
-            for origin, query in leads.queries:
-                try:
-                    mech_bucket[origin] = [str(p) for p in (search_fn(query, min(5, retmax), as_of) or [])]
-                    source_trace.append({"source": origin, "query": query, "candidates": mech_bucket[origin]})
-                except (httpx.HTTPError, RuntimeError):
-                    source_trace.append({"source": origin, "status": "search_unavailable"})
-        if card is not None and hasattr(sources, "drugage_leads"):
-            try:
-                da_pmids = sources.drugage_leads(card, source_trace, limit=5).get("pmids") or []
-                if da_pmids:
-                    curated_opt["drugage"] = da_pmids
-            except Exception:
-                source_trace.append({"source": "drugage", "status": "unavailable"})
-        if hasattr(sources, "opengenes_leads"):
-            try:
-                og_pmids = sources.opengenes_leads(claim, card, source_trace, limit=5) or []
-                if og_pmids:
-                    backfill_opt["open_genes"] = og_pmids
-            except Exception:
-                source_trace.append({"source": "open_genes", "status": "unavailable"})
-        if hasattr(sources, "pubtator_leads"):
-            try:
-                pt_pmids = sources.pubtator_leads(claim, card, source_trace, limit=5) or []
-                if pt_pmids:
-                    backfill_opt["pubtator3"] = pt_pmids
-            except Exception:
-                source_trace.append({"source": "pubtator3", "status": "unavailable"})
+        seed_q = plan["stage_1_mechanism"][0] if plan["stage_1_mechanism"] else ""
+        curated_opt, backfill_opt = _collect_external_leads(
+            claim, card, seed_q, as_of, sources, source_trace,
+            search_fn=search_fn, query_limit=min(5, retmax), mech_as_curated=(retmax < 10),
+        )
 
         # Any baseline PubMed hit corroborated by an external source is protected from tail displacement
         corroborated: set[str] = set()

@@ -1,0 +1,83 @@
+# Specialized Reader & KG-Annotator Model Plan (2026-12-11)
+
+Status: **design / ready to gate on existing benchmarks** (no training or paid distillation run yet).
+Tracks backlog item: `docs/backlog.md` (2026-11-09, *A specialised reader*).
+
+## 1. Goal: One Small Open Model, Two Narrow Roles
+
+Can we train/distill a compact open model (`4B–8B` parameters, e.g., Qwen3-4B/8B or Llama-3.1-8B-Instruct with QLoRA/LoRA) that handles **both**:
+
+1. **Pipeline Reader (Mode A — claim-conditioned verification):** replaces or pre-filters `verify_claim/v24` on `(claim, card_context, paper_abstract_or_excerpt)` → structured `EvidenceRecord` (`stance`, `relation_to_claim`, `quote`, `quote_role`, `design`, `n_total`, `effect_reported`, `qualifiers_match`, `outcome_match`, `flags`).
+2. **KG First-Pass Extractor (Mode B — paper-only extraction):** parses `corpus/<pmid>.md` (or `corpus_full/<pmid>.md` section/table chunks) → `longevity-kg` observation JSONL rows (`intervention`, `organism`, `outcome`, `result`, `by_metric`, `design`, verbatim `quote`) verified by `validate.py`.
+
+**Verdict: Yes, realistically feasible and high-leverage — provided we keep it strictly narrow and code-verified.**
+- Both tasks are **extractive + constrained classification** (structured JSON + verbatim quote copying + context matching), NOT open-ended scientific reasoning or hypothesis generation.
+- Small 4B–8B models fine-tuned on high-signal structured extraction routinely match or beat frontier general-purpose API models on schema compliance, calibration, and extraction precision — while eliminating three chronic pain points of the current pipeline:
+  1. **Run-to-run reader noise:** frozen local weights at `temperature=0` remove API drift and model-version silently changing (currently two runs of the same API reader correlate at `rho ~ 0.81`).
+  2. **Marginal cost at scale:** `\$0` per paper after training enables reading 20–50 abstracts/claim, full-text excerpts, cross-link checks, and processing thousands of `longevity-kg` papers without API bills.
+  3. **Strict cutoff & anti-hallucination behavior:** fine-tuning directly enforces "never infer missing fields from background knowledge; output `null` and verbatim quotes only" (combined with existing deterministic code guards).
+
+## 2. Why Two Modes in One Model Works (and Where the Boundary Is)
+
+| Dimension | Mode A: Pipeline Reader (`verify_claim`) | Mode B: KG Annotator (`longevity-kg`) |
+|---|---|---|
+| Input | Claim + PICO qualifiers + 1 paper (title + abstract / excerpt) | 1 paper (`corpus/<pmid>.md` or full-text section) |
+| Output | Single-claim `EvidenceRecord` JSON (`stance`, `relation_to_claim`, `qualifiers_match`, `outcome_match`, verbatim `quote`) | All structured observations in the paper (per sex/dose/strain/metric) + verbatim `quote` |
+| Shared skills | Verbatim span extraction, study design / sample size / endpoint / direction / significance parsing, separating `finding` vs `background` vs `speculation`, recognizing null/subgroup results | Same core biomedical parsing skills |
+| Distinct skill | Judging `intervention_match` (`exact/class/category/other`), `outcome_match` (`same/narrower/other`), and `actual_contrast` relative to a target claim | Exhaustive multi-arm / multi-stratum decomposition (`by_metric`, signed `effect_size`) |
+| Risk | Over-generalizing or missing subtle cross-class interventions | Splitting/merging table rows on long full texts |
+
+**Design choice:** Train a **single multi-task LoRA** with an explicit task prefix (`[TASK:VERIFY_CLAIM]` vs `[TASK:EXTRACT_KG]`) — or two lightweight task adapters on the same base weights so one task's schema never bleeds into the other.
+
+## 3. Training Data & Strict Anti-Leakage Split
+
+Every training and evaluation dataset must stay cleanly separated:
+
+### Allowed Training Sources (Private `longevity-kg` + Public Biomedical Datasets)
+1. **Verified `longevity-kg/extracted/*.jsonl`** (validated with `validate.py`, `0` errors; currently ~6.2k+ abstract observations and growing full-text rows via the Hydrogen/Sol pipeline in `docs/plans/kg-fulltext-annotation-plan-2026-12-10.md`).
+2. **Existing `hyp-arena` / `longevity-kg` verified reader traces** (`verify_claim/v21–v24` outputs that passed verbatim quote checks + code consistency checks, **strictly excluding** any PMID or trial unit appearing in holdout benchmarks).
+3. **Hard negative / mutation synthesis (free, deterministic):** following `specs/reading/known-facts-test-2026-11-09.yaml` and `verify_claim/v24` rules, generate mutated `(claim, abstract)` pairs from real validated observations:
+   - flipped direction (`increase` ↔ `decrease`),
+   - wrong species / strain / sex / dose / population,
+   - neighboring outcome construct (strength vs muscle mass, biomarker vs clinical event),
+   - `within_group` change masquerading as `between_groups` contrast,
+   - `background` / `speculation` sentence vs `finding`.
+4. **Public biomedical claim-verification transfer data:** `SciFact` (`SUPPORTS`/`CONTRADICTS`/`NEI` + rationale sentences) and `EvidenceInference` (ICO prompt → `significantly increased/decreased/no significant difference` + evidence span), mapped into the `[TASK:VERIFY_CLAIM]` format.
+5. **CT.gov structured results (`longevity-kg` frozen corpus):** primary outcome tables paired with structured labels (positive/null/negative, n, arms, design) for pre-training/auxiliary supervision.
+
+### Strictly Frozen Holdouts (NEVER in Training or Prompt Examples)
+- **`longevity-kg/gold/`** — strictly forbidden for training, tuning, or inspection (`longevity-kg/AGENTS.md` Rule 8). Reserved solely for Mode B blind scoring.
+- **`hyp-arena` reading holdouts:**
+  - `holdout_200` (existing `verify_claim/v24` evaluation set: positive exact, mutation catch, forbidden errors),
+  - **Argon Pack 16** (20 links, 400 link-paper pairs, 94 gold findings) and **Argon Pack 25** (20 fresh outcome links, 111 gold findings) — zero PMID overlap with training!
+- **Time/entity hygiene:** deduplicate by `pmid` and `nct_id` across train vs holdout before training.
+
+## 4. Phased Roadmap & Go/No-Go Gates
+
+### Phase 0 — Zero-Training Baselines & Dataset Export (Free, Local)
+1. Export clean train/val JSONL from `longevity-kg/extracted/` + deduplicated historical traces (asserting `0` overlap with `gold/`, `holdout_200`, Pack 16, Pack 25).
+2. Measure an **off-the-shelf baseline** (e.g., existing `SciFact` / DeBERTa NLI or zero-shot `Qwen3-4B/8B` quantized) on Pack 16 / Pack 25 / `holdout_200` to establish the floor.
+
+### Phase 1 — Mode A Pilot: Specialized Pipeline Reader (`4B–8B` QLoRA)
+- Train single-paper `[TASK:VERIFY_CLAIM]` adapter (input: claim + 1 paper, not 10-paper batches — smaller context = higher accuracy and trivial parallelism).
+- Post-process with **all existing deterministic code checks** in `hyparena/reading/verifier.py` (`_norm(quote) in _norm(text)`, `enforce_relation_to_claim`, `_context_match`, `verify_risk_domains`).
+- **Go/No-Go gate (must beat or match current `verify_claim/v24` & `v21`):**
+  - On `holdout_200`: `positive_exact >= 93%`, `mutation_catch >= 93%`, `forbidden_error <= 5%`, `quote_verbatim = 100%`.
+  - On Argon Pack 16 & Pack 25 (zero-overlap): `recall >= 0.60`, `precision >= 0.85`, `side >= 0.94` (matching `v21` at `\$0` marginal cost and `0` run-to-run variance).
+  - **Fallback hybrid option if recall/edge cases lag:** use the local 4B–8B model as **Stage-1 filter + structured extractor** (dropping 70–85% obvious non-matches at `\$0`), and route only ambiguous/high-stakes papers (`15–30%`) to the frontier API reader.
+
+### Phase 2 — Mode B Pilot: KG First-Pass Annotator
+- Once the full-text KG gold/audit set from `docs/plans/kg-fulltext-annotation-plan-2026-12-10.md` reaches 500–1,000 clean full-text + abstract papers, train the `[TASK:EXTRACT_KG]` adapter.
+- Use it in a **Generate → `validate.py` → Frontier-Audit** loop:
+  - Local model generates candidate JSONL rows at `\$0`;
+  - `validate.py` checks schema, signed effects, and verbatim quotes deterministically;
+  - Only rows failing `validate.py` or a 10% random audit sample go to a frontier model (Sol/Claude/Gemini) for correction → active-learning flywheel.
+- **Go/No-Go gate:** `validate.py` first-pass pass rate `>= 90%`, critical error rate `0%` and total field error rate `<= 5%` on a blind 100-row audit (same bar as `docs/plans/kg-fulltext-annotation-plan-2026-12-10.md`).
+
+## 5. Compute & Deployment Footprint
+
+- **Training:** `Qwen3-4B` or `Qwen3-8B` QLoRA (rank 16–32, 3 epochs on ~15k–40k examples) runs in **1–3 hours on a single 24 GB GPU** (RTX 3090/4090 or rented A10G/L4 for `~\$2–\$5`).
+- **Inference:** 4-bit GGUF / AWQ or vLLM locally or on a cheap GPU instance: ~50–100 papers/sec batched (10× faster than external API calls, deterministic, offline-capable).
+- **Risk & Limitations:**
+  - Must NOT be used as a standalone hypothesis generator or novelty judge (those require broad world/domain reasoning).
+  - Requires periodic re-checking whenever `verify_claim` schema changes (e.g., adding a new `relation_to_claim` or RoB domain requires regenerating synthetic/distilled targets for that field).

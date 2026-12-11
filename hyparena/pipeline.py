@@ -317,22 +317,6 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                     implementation=x.get("implementation_readiness"),
                     as_of=as_of or "", experiment_text=x["text"],
                 ).as_dict()
-                if not fake and novelty_version and novelty_version != "v34":
-                    from hyparena.novelty import novelty_v52 as _nv52
-                    vfam = (verifiers or families)[0] if (verifiers or families) else None
-                    x["novelty_v52"] = _nv52.assess_novelty_v52(
-                        client,
-                        card,
-                        x["verification"].claims,
-                        alt_ver,
-                        claim_text=card.claim_plain,
-                        rationale_text="",
-                        as_of=as_of or "",
-                        family=vfam,
-                        avoid=frozenset({writer}),
-                        log=log,
-                        version=novelty_version,
-                    )
         if sources is not None and hasattr(sources, "intervention_dossier"):
             dossier_trace: list[dict] = []
             try:
@@ -341,6 +325,24 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                 x["external_dossier"] = dossier
             except Exception as exc:                      # noqa: BLE001 - external API trouble never fails a card
                 x["external_dossier"] = {"status": "error", "error": str(exc), "provenance": dossier_trace}
+        if v3_like and method == "v5" and not fake and novelty_version and novelty_version != "v34":
+            from hyparena.novelty import novelty_v52 as _nv52
+            vfam = (verifiers or families)[0] if (verifiers or families) else None
+            ct_posted = ((x.get("external_dossier") or {}).get("ctgov") or {}).get("posted_trials") or None
+            x["novelty_v52"] = _nv52.assess_novelty_v52(
+                client,
+                card,
+                x["verification"].claims,
+                alt_ver,
+                claim_text=card.claim_plain,
+                rationale_text="",
+                as_of=as_of or "",
+                family=vfam,
+                avoid=frozenset({writer}),
+                log=log,
+                version=novelty_version,
+                posted_trials=ct_posted,
+            )
         if check_alternatives and legacy and x["verification"].evidence_profile.gate == "pass":
             alternatives.check(client, checker, card, x["verification"], avoid=frozenset({writer}), log=log)
         x["extra"] = _extra(card, as_of)

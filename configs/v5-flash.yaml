@@ -18,7 +18,8 @@ models:
   - {family: deepseek, provider: cometapi, model: "deepseek-v4.1-flash-1017", tier: paid, api_key_env: COMET_API_KEY,
      generation: {max_tokens: 4000, extra_body: {thinking: {type: disabled}}}}
 
-search: two_stage
+search: filtered
+cross_link: true
 external_sources: true
 admission: graded
 method: v5

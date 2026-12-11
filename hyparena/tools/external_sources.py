@@ -453,12 +453,15 @@ class ExternalSources:
             return {"posted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
 
         posted: list[dict] = []
+        result_pmids: list[str] = []
+        derived_pmids: list[str] = []
         silent_n = 0
         prior_n = 0
         card_id = str(getattr(card, "id", "") or "").upper()
         for study in (resp.json().get("studies") or []):
             proto = study.get("protocolSection") or {}
-            nct = (proto.get("identificationModule") or {}).get("nctId", "")
+            id_mod = proto.get("identificationModule") or {}
+            nct = id_mod.get("nctId", "")
             if not nct or nct.upper() == card_id:
                 continue
             st_mod = proto.get("statusModule") or {}
@@ -469,12 +472,27 @@ class ExternalSources:
             prior_n += 1
             res_post = (st_mod.get("resultsFirstPostDateStruct") or {}).get("date") or ""
             refs = (proto.get("referencesModule") or {}).get("references") or []
-            has_res_pub = any(rf.get("type") in ("RESULT", "DERIVED") for rf in refs)
+            has_res_pub = False
+            for rf in refs:
+                if not isinstance(rf, dict):
+                    continue
+                rtype = rf.get("type")
+                if rtype in ("RESULT", "DERIVED"):
+                    has_res_pub = True
+                    pmid = str(rf.get("pmid") or "").strip()
+                    if pmid.isdigit():
+                        bucket = result_pmids if rtype == "RESULT" else derived_pmids
+                        if pmid not in bucket:
+                            bucket.append(pmid)
             if study.get("hasResults") and res_post and res_post[:10] <= cutoff.isoformat():
                 snap = trials.outcome_snapshot(study, cutoff)
                 if snap.get("status") == "posted_results":
+                    title = str(id_mod.get("briefTitle") or id_mod.get("officialTitle") or "").strip()
+                    conds = [str(c).strip() for c in ((proto.get("conditionsModule") or {}).get("conditions") or []) if c]
                     posted.append({
                         "nct_id": nct,
+                        "brief_title": title,
+                        "conditions": conds[:5],
                         "overall_status": st_mod.get("overallStatus", ""),
                         "primary_completion": comp[:10],
                         "results_posted": res_post[:10],
@@ -482,12 +500,23 @@ class ExternalSources:
                     })
             elif not study.get("hasResults") and not has_res_pub:
                 silent_n += 1
-        diag.update(total_prior_completed=prior_n, posted_count=len(posted), silent_prior_count=silent_n)
+        all_result_pmids = list(dict.fromkeys(result_pmids + derived_pmids))
+        diag.update(total_prior_completed=prior_n, posted_count=len(posted),
+                    result_pmid_count=len(all_result_pmids), silent_prior_count=silent_n)
         return {
             "posted_trials": posted[:limit],
+            "result_pmids": all_result_pmids[: max(limit, 10)],
             "silent_prior_count": silent_n,
             "total_prior_completed": prior_n,
         }
+
+    def ctgov_trial_leads(self, claim, card, trace: list[dict], *, limit: int = 10) -> list[str]:
+        """Return pre-cutoff `RESULT` / `DERIVED` PubMed IDs linked to prior completed/terminated ClinicalTrials.gov
+        studies for this card's intervention (reusing the cached `ctgov_posted_results` lookup)."""
+        if card is None:
+            return []
+        res = self.ctgov_posted_results(card, trace, limit=limit)
+        return list(res.get("result_pmids") or [])[:limit]
 
     def chembl_target_activity(
         self, compound_label: str, target_symbol: str, trace: list[dict], *, limit: int = 10

@@ -6,13 +6,15 @@
 поиск и чтение — [`foundations.md`](foundations.md#этапы-34-поиск-и-чтение). Подробный план работы над этапом и все опыты —
 [`docs/plans/search-2026-11-14.md`](../plans/search-2026-11-14.md).
 
-Код: [`hyparena/search/search.py`](../../hyparena/search/search.py) (`retrieve_two_stage` в Method v4.0 и `retrieve_filtered` в прежних прогонах v3),
+Код: [`hyparena/search/search.py`](../../hyparena/search/search.py) (`retrieve_filtered` — объединённый поиск в Method v5 с `ExternalSources` и `ClinicalTrials.gov`; `retrieve_two_stage` оставлен для совместимости с v4),
 [`hyparena/search/search_rank.py`](../../hyparena/search/search_rank.py) (упорядочение и отбор),
 [`hyparena/search/search_vocab.py`](../../hyparena/search/search_vocab.py) (словарь запросов). Промпты:
-`search_queries/v1` и `v2` (запросы), `search_relevance/v1` (оценка кандидатов). Режим в рабочем конфиге Method v4.0
-[`configs/v4-flash.yaml`](../../configs/v4-flash.yaml): `search: two_stage` (в конфигах v3 [`configs/v3-flash-n10.yaml`](../../configs/v3-flash-n10.yaml): `search: filtered`).
+`search_queries/v1` и `v2` (запросы), `search_relevance/v1` (оценка кандидатов). Режим в рабочем конфиге Method v5
+[`configs/v5-flash.yaml`](../../configs/v5-flash.yaml): `search: filtered`, `cross_link: true`, `external_sources: true`.
 
-> **Обновление Method v4.0 (2026-11-27):** режим `two_stage` (`retrieve_two_stage`, лимит `CAP = 20`) строит по фасетам механизма 2 канонических запроса на уровне класса вмешательства, мишени и фенотипа (со снятием торговых названий и фамилий — инвариант `M1`) и 2 запроса по точному заявленному вкладу и решающему сравнению, сохраняя этап происхождения каждого PMID (`pmid_provenance`: `stage_1_mechanism | stage_2_contribution`).
+> **Обновление 2026-12-11 (устранение разрыва `two_stage` vs `filtered` + интеграция ClinicalTrials.gov):**
+> 1. Рабочий конфиг [`configs/v5-flash.yaml`](../../configs/v5-flash.yaml) возвращён на `search: filtered` + `cross_link: true`, а `retrieve_filtered` напрямую подключён к `ExternalSources` (`CT.gov` `RESULT`/`DERIVED` PMIDs завершённых до T испытаний, `DrugAge`, `Open Targets`, `Reactome`, `Open Genes`, `PubTator3`). Курируемые внешние лиды (`CT.gov`, `DrugAge`) после проверки даты гарантированно попадают в пул `top-100` перед оценкой релевантности `0–3`, чтобы BM25 не отсеивал их до проверки.
+> 2. В [`pipeline.py`](../../hyparena/pipeline.py) сбор `external_dossier` (`ctgov_posted_results`) перенесён **до** `assess_novelty_v52`, а завершённые испытания с опубликованными до `T` результатами (`hasResults == True`, даже без журнальной статьи/PMID) напрямую передаются в пакет прецедентов новизны v5.2.
 
 ## Пример, на котором объясняется мануал
 
