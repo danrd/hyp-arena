@@ -213,12 +213,37 @@ def _context_keywords(card: HypothesisCard) -> list[str]:
     return kws[:2]
 
 
+_NON_MOLECULAR_TARGETS = {
+    "frailty", "sarcopenia", "aging", "ageing", "longevity", "mortality", "disability",
+    "mobility", "strength", "balance", "falls", "cognition", "memory", "sleep", "pain",
+    "quality of life", "physical function", "physical performance", "muscle mass",
+    "muscle strength", "muscle weakening", "body composition", "healthspan", "lifespan",
+    "intervention", "placebo", "usual care", "standard care", "hospitalization",
+}
+
+
 def _target_entities(card: HypothesisCard) -> list[str]:
-    """Extract molecular/channel/pathway target names from engagement/pathway claims."""
+    """Extract molecular/channel/pathway target names from engagement/pathway claims.
+    Never returns generic clinical syndromes/outcomes (e.g. `frailty`, `sarcopenia`) so
+    behavioral/hospital programmes do not inherit disease-level PubMed growth."""
+    # Behavioral / exercise / procedure / diet programmes without explicit molecular targets
+    # must not fall back to generic outcome/condition terms.
+    iv_types = {str(getattr(i, "type", "") or "").lower() for i in (card.pico.intervention or [])}
     out: list[str] = []
     seen: set[str] = set()
     intr_keys = {clean_label(i.label).lower() for i in card.pico.intervention if i.label}
     for cl in card.claims:
+        # Prefer explicit `mechanism_facets.target` first
+        mf_target = clean_label(str((getattr(cl, "mechanism_facets", None) or {}).get("target") or ""))
+        if mf_target and mf_target.lower() not in intr_keys and mf_target.lower() not in _NON_MOLECULAR_TARGETS:
+            ws = words(mf_target)
+            if 1 <= len(ws) <= 3 and not is_broad_umbrella(mf_target):
+                key = " ".join(ws).lower()
+                if key not in seen and key not in _NON_MOLECULAR_TARGETS:
+                    seen.add(key)
+                    out.append(" ".join(ws))
+        if iv_types and iv_types <= {"procedure", "behavioural", "exercise", "diet", "other"}:
+            continue
         if cl.link in ("engagement", "pathway", "step") or cl.role == "mechanism":
             for ent in (cl.object, cl.subject):
                 lab = clean_label(ent.label)
@@ -227,7 +252,7 @@ def _target_entities(card: HypothesisCard) -> list[str]:
                 ws = words(lab)
                 if 1 <= len(ws) <= 3 and not is_broad_umbrella(lab):
                     key = " ".join(ws).lower()
-                    if key not in seen and key not in {"intervention", "placebo", "aging", "ageing"}:
+                    if key not in seen and key not in _NON_MOLECULAR_TARGETS:
                         seen.add(key)
                         out.append(" ".join(ws))
     return out[:3]
@@ -396,6 +421,323 @@ def attention_momentum(card: HypothesisCard, as_of: str, *, include_preprints: b
         "trials_counts": list(ct_counts),
         "trials_growth": g_ct,
         "industry_share": ind_share,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3-pillar pre-cutoff Hype Momentum (2026-12-11):
+#   1/3 Fresh Science (`attention_momentum`: PubMed + EuropePMC preprints + CT.gov)
+#   1/3 Grants / Money (`NIH RePORTER` + SBIR/STTR commercial share)
+#   1/3 Community & Public (`HN Algolia` with Laplace smoothing + `Wikimedia Pageviews` with rename guard)
+# Equal 1/3 weights, clamped to [-1.5, +1.5], zero-fill for missing pillars when >=1 pillar has data.
+# ---------------------------------------------------------------------------
+NIH_REPORTER = "https://api.reporter.nih.gov/v2/projects/search"
+HN_ALGOLIA = "https://hn.algolia.com/api/v1/search"
+WIKI_API = "https://en.wikipedia.org/w/api.php"
+WIKI_PAGEVIEWS = "https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user"
+HYPE_USER_AGENT = "hyp-arena-hype/1.0 (research evaluation; non-commercial)"
+MIN_NIH_BASE = 6
+MIN_HN_BASE = 6
+MIN_WIKI_BASELINE = 1000
+MIN_WIKI_TOTAL = 5000
+HYPE_CLAMP = 1.5
+
+_SALT_PREFIX = re.compile(r"^(?:calcium|sodium|potassium|magnesium|zinc|oral|topical|intravenous|subcutaneous|high-definition|supervised|multimodal|low-intensity|moderate-intensity|high-intensity|progressive|tailored)\s+", re.I)
+_SALT_SUFFIX = re.compile(
+    r"\s+(?:monohydrate|dihydrate|hydrochloride|hcl|sodium|calcium|potassium|sulfate|citrate|tartrate|acetate|succinate|fumarate|maleate|phosphate|chloride|oxide|supplement|supplementation|therapy|program|programme|intervention|training)$",
+    re.I,
+)
+_GREEK_LATIN = {"α": "alpha", "β": "beta", "γ": "gamma", "δ": "delta", "ω": "omega"}
+
+
+def _normalize_hype_term(term: str) -> str:
+    s = (term or "").strip()
+    for g, lat in _GREEK_LATIN.items():
+        s = s.replace(g, lat).replace(g.upper(), lat)
+    for _ in range(2):
+        s2 = _SALT_PREFIX.sub("", s).strip()
+        s2 = _SALT_SUFFIX.sub("", s2).strip()
+        if s2 == s or len(s2) < 3:
+            break
+        s = s2
+    return s
+
+
+def hype_entity_aliases(card: HypothesisCard) -> tuple[str, list[str], str]:
+    """Return `(primary_term, up_to_3_clean_aliases, context_anchor)` using salt/Greek normalization
+    and offline `compounds.cached_synonyms` (zero extra network calls)."""
+    from hyparena.tools import compounds
+
+    iv = ""
+    for item in card.pico.intervention:
+        lab = clean_label(item.label or "")
+        if lab:
+            iv = lab
+            break
+    ctx = _context_keywords(card)
+    aliases: list[str] = []
+    seen: set[str] = set()
+    if iv:
+        norm_iv = _normalize_hype_term(iv)
+        cands = [iv, norm_iv, *compounds.cached_synonyms(iv, limit=3), *compounds.cached_synonyms(norm_iv, limit=2)]
+        for cand in cands:
+            c = (cand or "").strip()
+            if c and 3 <= len(c) <= 50 and len(c.split()) <= 5 and c.casefold() not in seen:
+                seen.add(c.casefold())
+                aliases.append(c)
+    return iv, aliases[:3], (ctx[0] if ctx else "")
+
+
+def _fy_windows(as_of: str) -> tuple[list[int], list[int]]:
+    y = int(as_of[:4])
+    return [y - 2, y - 1, y], [y - 5, y - 4, y - 3]
+
+
+def nih_reporter_count(query_text: str, fiscal_years: list[int]) -> tuple[int, float]:
+    """Cached NIH RePORTER API v2 project count and SBIR/STTR share in top-50 sample. Returns `(-1, 0.0)` on error."""
+    fy_key = ",".join(str(y) for y in sorted(fiscal_years))
+    k = f"nih|{query_text}|{fy_key}"
+    c = _cache()
+    if k not in c:
+        criteria: dict = {"fiscal_years": fiscal_years}
+        if query_text:
+            criteria["advanced_text_search"] = {"operator": "advanced", "search_field": "all", "search_text": query_text}
+        payload = {
+            "criteria": criteria,
+            "limit": 50 if query_text else 1,
+            "offset": 0,
+            "include_fields": ["ProjectNum", "ActivityCode"],
+        }
+        try:
+            r = httpx.post(NIH_REPORTER, json=payload, headers={"User-Agent": HYPE_USER_AGENT}, timeout=12)
+            if r.status_code != 200:
+                c[k] = [-1, 0.0]
+            else:
+                d = r.json() or {}
+                total = int((d.get("meta") or {}).get("total") or 0)
+                res = d.get("results") or []
+                sbir = sum(1 for x in res if str(x.get("activity_code") or "").startswith(("R41", "R42", "R43", "R44", "U44")))
+                c[k] = [total, round(sbir / len(res), 4) if res else 0.0]
+        except (httpx.HTTPError, ValueError, KeyError):
+            c[k] = [-1, 0.0]
+        _save()
+    val = c[k]
+    return int(val[0]), float(val[1])
+
+
+def hn_algolia_count(query_term: str, lo_date: str, hi_date: str) -> int:
+    """Cached Hacker News story count via Algolia API in `[lo_date, hi_date]`. Returns `-1` on error."""
+    from datetime import datetime, timezone
+    k = f"hn|{query_term}|{lo_date}|{hi_date}"
+    c = _cache()
+    if k not in c:
+        ts0 = int(datetime.fromisoformat(lo_date[:10]).replace(tzinfo=timezone.utc).timestamp())
+        ts1 = int(datetime.fromisoformat(hi_date[:10]).replace(tzinfo=timezone.utc).timestamp()) + 86400
+        params = {"tags": "story", "numericFilters": f"created_at_i>={ts0},created_at_i<{ts1}", "hitsPerPage": 1}
+        if query_term:
+            params["query"] = f'"{query_term}"'
+        try:
+            r = httpx.get(HN_ALGOLIA, params=params, headers={"User-Agent": HYPE_USER_AGENT}, timeout=10)
+            c[k] = int(((r.json() or {}).get("nbHits")) or 0) if r.status_code == 200 else -1
+        except (httpx.HTTPError, ValueError, KeyError):
+            c[k] = -1
+        _save()
+    return int(c[k])
+
+
+def wiki_resolve_title(aliases: list[str]) -> str:
+    """Cached exact/redirect English Wikipedia title lookup for `aliases` (rejects disambiguations & broad terms)."""
+    c = _cache()
+    for term in aliases:
+        if not term or len(term) < 3 or len(term.split()) > 5 or is_broad_umbrella(term):
+            continue
+        k = f"wiki_title|{term.lower()}"
+        if k not in c:
+            found = ""
+            try:
+                r = httpx.get(
+                    WIKI_API,
+                    params={"action": "query", "titles": term, "redirects": 1, "format": "json"},
+                    headers={"User-Agent": HYPE_USER_AGENT},
+                    timeout=8,
+                )
+                if r.status_code == 200:
+                    pages = ((r.json() or {}).get("query") or {}).get("pages") or {}
+                    for pid, p in pages.items():
+                        title = str(p.get("title") or "")
+                        if str(pid) != "-1" and title and "(disambiguation)" not in title.lower():
+                            found = title
+                            break
+                if not found:
+                    r2 = httpx.get(
+                        WIKI_API,
+                        params={"action": "query", "list": "search", "srsearch": f'intitle:"{term}"', "srlimit": 3, "format": "json"},
+                        headers={"User-Agent": HYPE_USER_AGENT},
+                        timeout=8,
+                    )
+                    if r2.status_code == 200:
+                        t_low = term.lower()
+                        for h in ((r2.json() or {}).get("query") or {}).get("search") or []:
+                            title = str(h.get("title") or "")
+                            if (title.lower() == t_low or title.lower().startswith(t_low + " (")) and "(disambiguation)" not in title.lower():
+                                found = title
+                                break
+            except (httpx.HTTPError, ValueError, KeyError):
+                found = ""
+            c[k] = found
+            _save()
+        if c[k]:
+            return str(c[k])
+    return ""
+
+
+def wiki_pageviews_sum(title: str, lo_date: str, hi_date: str) -> int:
+    """Cached Wikimedia REST monthly user pageviews sum for `title` in `[lo_date, hi_date]` (available from 2015-07)."""
+    if not title or hi_date[:7] < "2015-07":
+        return -1
+    s0 = lo_date[:7].replace("-", "") + "01"
+    s1 = hi_date[:7].replace("-", "") + "28"
+    k = f"wiki_views|{title}|{s0}|{s1}"
+    c = _cache()
+    if k not in c:
+        import urllib.parse
+        enc = urllib.parse.quote(title.replace(" ", "_"), safe="")
+        url = f"{WIKI_PAGEVIEWS}/{enc}/monthly/{s0}/{s1}"
+        try:
+            r = httpx.get(url, headers={"User-Agent": HYPE_USER_AGENT}, timeout=10)
+            if r.status_code != 200:
+                c[k] = -1
+            else:
+                items = (r.json() or {}).get("items") or []
+                c[k] = sum(int(x.get("views") or 0) for x in items)
+        except (httpx.HTTPError, ValueError, KeyError):
+            c[k] = -1
+        _save()
+    return int(c[k])
+
+
+def _clamp_hype(v: float) -> float:
+    return max(-HYPE_CLAMP, min(HYPE_CLAMP, float(v)))
+
+
+def hype_momentum(
+    card: HypothesisCard,
+    as_of: str,
+    *,
+    include_preprints: bool = True,
+    include_grants: bool = True,
+    include_community: bool = True,
+) -> tuple[Optional[float], dict]:
+    """3-pillar equal-weight (`1/3 + 1/3 + 1/3`) pre-cutoff Hype Momentum (`[T-6y, T-3y)` -> `[T-3y, T)`):
+      - Pillar 1 (`1/3`): Fresh Science (`attention_momentum` — PubMed + EuropePMC preprints + CT.gov)
+      - Pillar 2 (`1/3`): Grants & Commercialization (`NIH RePORTER` + SBIR/STTR bonus)
+      - Pillar 3 (`1/3`): Community & Public (`HN Algolia` with Laplace +5 smoothing + `Wikimedia Pageviews` with rename guard)
+    Each pillar is clamped to `[-1.5, +1.5]`; missing pillars receive `0.0` (neutral) when at least 1 pillar has data.
+    Returns `(raw_hype_or_None, diagnostic_dict)` with `hype_01` in `[0, 1]` (`0.5` = neutral background)."""
+    if not as_of:
+        return None, {"reason": "missing_as_of"}
+
+    (a0, a1), (b0, b1) = _windows(as_of)
+    term, aliases, ctx = hype_entity_aliases(card)
+
+    # Pillar 1: Fresh Science
+    p1_raw, p1_diag = attention_momentum(card, as_of, include_preprints=include_preprints)
+
+    # Pillar 2: NIH RePORTER Grants
+    p2_raw: Optional[float] = None
+    nih_diag: dict = {"status": "skipped"}
+    if include_grants and term:
+        broad = is_broad_umbrella(term) or len(term.split()) > 4
+        if not broad or ctx:
+            fy_a, fy_b = _fy_windows(as_of)
+            norm_aliases = [a for a in aliases if len(a.split()) <= 4] or [term]
+            if len(norm_aliases) > 1 and not broad:
+                term_q = "(" + " OR ".join(f'"{a}"' for a in norm_aliases[:2]) + ")"
+            else:
+                term_q = f'"{norm_aliases[0]}"'
+            nih_q = f'{term_q} AND "{ctx}"' if (broad and ctx) else term_q
+            base_a, _ = nih_reporter_count("", fy_a)
+            base_b, _ = nih_reporter_count("", fy_b)
+            na, sbir_a = nih_reporter_count(nih_q, fy_a)
+            nb, _ = nih_reporter_count(nih_q, fy_b)
+            nih_diag = {"query": nih_q, "counts": [na, nb], "sbir_share": sbir_a}
+            if na >= 0 and nb >= 0 and base_a > 0 and base_b > 0 and (na + nb) >= MIN_NIH_BASE:
+                p2_raw = round(
+                    math.log((na + 1) / (nb + 1)) - math.log((base_a + 1) / (base_b + 1)) + 0.25 * sbir_a,
+                    4,
+                )
+                nih_diag["growth"] = p2_raw
+
+    # Pillar 3: Community & Public (HN Algolia + Wikimedia Pageviews)
+    p3_raw: Optional[float] = None
+    g_hn: Optional[float] = None
+    g_wiki: Optional[float] = None
+    hn_diag: dict = {"status": "skipped"}
+    wiki_diag: dict = {"status": "skipped"}
+    if include_community and aliases:
+        hn_terms = [a for a in aliases if 3 <= len(a) <= 40 and len(a.split()) <= 4 and not is_broad_umbrella(a)]
+        if hn_terms:
+            hn_base_a = hn_algolia_count("", a0, a1)
+            hn_base_b = hn_algolia_count("", b0, b1)
+            best_a, best_b, best_t = -1, -1, ""
+            for ht in hn_terms[:2]:
+                ca = hn_algolia_count(ht, a0, a1)
+                cb = hn_algolia_count(ht, b0, b1)
+                if ca >= 0 and cb >= 0 and (ca + cb) > (best_a + best_b):
+                    best_a, best_b, best_t = ca, cb, ht
+            hn_diag = {"term": best_t, "counts": [best_a, best_b]}
+            if best_a >= 0 and best_b >= 0 and hn_base_a > 0 and hn_base_b > 0 and (best_a + best_b) >= MIN_HN_BASE:
+                g_hn = round(
+                    math.log((best_a + 5) / (best_b + 5)) - math.log((hn_base_a + 1) / (hn_base_b + 1)),
+                    4,
+                )
+                hn_diag["growth"] = g_hn
+
+        wtitle = wiki_resolve_title(aliases)
+        if wtitle:
+            wa = wiki_pageviews_sum(wtitle, a0, a1)
+            wb = wiki_pageviews_sum(wtitle, b0, b1)
+            wiki_diag = {"title": wtitle, "views": [wa, wb]}
+            if wa >= 0 and wb >= 0:
+                if wb < MIN_WIKI_BASELINE and wa >= MIN_WIKI_TOTAL:
+                    wiki_diag["flag"] = "rename_or_new_page_blocked"
+                elif wb >= MIN_WIKI_BASELINE and (wa + wb) >= MIN_WIKI_TOTAL:
+                    g_wiki = round(math.log((wa + 1) / (wb + 1)), 4)
+                    wiki_diag["growth"] = g_wiki
+        else:
+            wiki_diag = {"title": ""}
+
+        p3_parts = [x for x in (g_hn, g_wiki) if x is not None]
+        if p3_parts:
+            p3_raw = round(sum(p3_parts) / len(p3_parts), 4)
+
+    present = [x for x in (p1_raw, p2_raw, p3_raw) if x is not None]
+    if not present:
+        return None, {
+            "reason": "no_pillar_signal",
+            "term": term,
+            "aliases": aliases,
+            "science": p1_diag,
+            "grants": nih_diag,
+            "community": {"hn": hn_diag, "wiki": wiki_diag},
+        }
+
+    # Equal 1/3 weights, clamped to [-1.5, +1.5], zero-fill for missing pillars
+    c1 = _clamp_hype(p1_raw) if p1_raw is not None else 0.0
+    c2 = _clamp_hype(p2_raw) if p2_raw is not None else 0.0
+    c3 = _clamp_hype(p3_raw) if p3_raw is not None else 0.0
+    raw_score = round((c1 + c2 + c3) / 3.0, 4)
+    hype_01 = round(0.5 + _clamp_hype(raw_score) / (2.0 * HYPE_CLAMP), 4)
+    return raw_score, {
+        "score": raw_score,
+        "hype_01": hype_01,
+        "n_pillars": len(present),
+        "term": term,
+        "aliases": aliases,
+        "pillars": {"science": p1_raw, "grants": p2_raw, "community": p3_raw},
+        "science": p1_diag,
+        "grants": nih_diag,
+        "community": {"hn": hn_diag, "wiki": wiki_diag},
     }
 
 
