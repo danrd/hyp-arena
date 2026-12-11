@@ -39,7 +39,7 @@ EVIDENCE_QUERY = """
 query Evidence($target: String!, $disease: String!) {
   target(ensemblId: $target) {
     id
-    evidences(efoIds: [$disease], size: 10) {
+    evidences(efoIds: [$disease], size: 25) {
       rows { id datasourceId datatypeId literature }
     }
   }
@@ -164,7 +164,7 @@ class ExternalSources:
             return []
         rows = (target.get("evidences") or {}).get("rows", [])
         return list(dict.fromkeys(str(p) for row in rows for p in (row.get("literature") or [])
-                                  if re.fullmatch(r"[0-9]+", str(p))))[:5]
+                                  if re.fullmatch(r"[0-9]+", str(p))))[:15]
 
     def article_context(self, pmid: str, abstract: str, *, full_text: bool = True,
                         registry: bool = True) -> ArticleContext:
@@ -237,13 +237,8 @@ class ExternalSources:
     # (DrugAge, Open Genes, PubTator3) — all strictly cached & provenance-logged
     # ------------------------------------------------------------------
     def _compound_aliases(self, name: str) -> list[str]:
-        """Return canonical candidate names for `name`: itself and local `compounds.resolve_alias`."""
-        out: list[str] = []
-        for cand in (name, compounds.resolve_alias(name)):
-            c = (cand or "").strip()
-            if c and c.casefold() not in {x.casefold() for x in out}:
-                out.append(c)
-        return out
+        """Return canonical candidate names for `name`: itself, `compounds.resolve_alias`, and any cached PubChem/ChEMBL synonyms."""
+        return compounds.cached_synonyms(name) or ([name.strip()] if (name or "").strip() else [])
 
     def _chembl_pref_name(self, comp: str) -> str:
         """Resolve an alias/synonym (e.g. 'dimethylbiguanide' -> 'metformin') via cached ChEMBL search."""
@@ -281,9 +276,33 @@ class ExternalSources:
         except Exception:
             all_rows = []
 
+        target_species = (
+            getattr(getattr(getattr(card, "pico", None), "population", None), "taxon", "")
+            or getattr(getattr(getattr(card, "pico", None), "population", None), "species", "")
+            or getattr(getattr(getattr(card, "pico", None), "population", None), "who", "")
+            or ""
+        ).lower()
+        want_mammal = any(w in target_species for w in ("human", "9606", "adult", "elder", "mouse", "mice", "mus", "rat", "mammal"))
+
+        def _row_priority(row: dict) -> tuple[int, int, int]:
+            sp = str(row.get("species") or "").lower()
+            strain = str(row.get("strain") or "")
+            bib = str(row.get("bibliographic_details") or "")
+            is_mammal = any(m in sp for m in ("mus musculus", "rattus", "mouse", "rat"))
+            exact_sp = 1 if (target_species and sp and (
+                ("mouse" in target_species and "mus" in sp)
+                or ("rat" in target_species and "rattus" in sp)
+                or ("worm" in target_species or "elegans" in target_species) and "elegans" in sp
+                or ("fly" in target_species or "drosophila" in target_species) and "drosophila" in sp
+                or ("yeast" in target_species or "cerevisiae" in target_species) and "cerevisiae" in sp
+            )) else 0
+            sp_rank = 2 if exact_sp else (1 if (want_mammal and is_mammal) else 0)
+            is_itp = 1 if ("UM-HET3" in strain or re.search(r"\b(?:Miller|Harrison|Strong|Nadon)\b", bib)) else 0
+            has_sig = 1 if str(row.get("significance") or "").strip().upper() in ("S", "NS") else 0
+            return (sp_rank, is_itp, has_sig)
+
         def _scan(match_keys: set[str]) -> tuple[list[str], list[dict]]:
-            matched_r: list[dict] = []
-            pmids_r: list[str] = []
+            matched_pairs: list[tuple[tuple[int, int, int], dict]] = []
             cutoff_yr = self.cutoff.year if self.cutoff else None
             for row in all_rows:
                 cname = re.sub(r"[^a-z0-9]+", "", str(row.get("compound_name") or "").lower())
@@ -294,9 +313,7 @@ class ExternalSources:
                 if cutoff_yr is not None and yr is not None and yr > cutoff_yr:
                     continue
                 pmid = str(row.get("pubmed_id") or row.get("pmid") or "").strip()
-                if pmid.isdigit() and pmid not in pmids_r:
-                    pmids_r.append(pmid)
-                matched_r.append({
+                rec = {
                     "compound": row.get("compound_name"),
                     "species": row.get("species"),
                     "strain": row.get("strain"),
@@ -305,7 +322,15 @@ class ExternalSources:
                     "significance": row.get("significance"),
                     "pmid": pmid if pmid.isdigit() else "",
                     "bibliographic_details": row.get("bibliographic_details", ""),
-                })
+                }
+                matched_pairs.append((_row_priority(row), rec))
+            matched_pairs.sort(key=lambda x: x[0], reverse=True)
+            matched_r = [rec for _, rec in matched_pairs]
+            pmids_r: list[str] = []
+            for rec in matched_r:
+                p = rec["pmid"]
+                if p and p not in pmids_r:
+                    pmids_r.append(p)
             return pmids_r, matched_r
 
         pmids, matched = _scan(keys)
@@ -400,20 +425,67 @@ class ExternalSources:
                             break
         return pmids[:limit]
 
-    def pubtator_leads(self, claim, card, trace: list[dict], *, limit: int = 5) -> list[str]:
-        """Query PubTator3 normalized biomedical entity search for co-occurring primary PMIDs."""
+    def pubtator_leads(self, claim, card, trace: list[dict], *, limit: int = 5, max_pages: int = 3) -> list[str]:
+        """Query PubTator3 normalized biomedical entity search for co-occurring primary PMIDs,
+        filtering result dates against `self.cutoff` and paginating up to `max_pages` when needed."""
         subj = getattr(getattr(claim, "subject", None), "label", "") or ""
         obj = getattr(getattr(claim, "object", None), "label", "") or ""
         q = f"{subj} {obj}".strip()
         if len(q) < 4:
             return []
-        resp = self.cache.get("pubtator3", PUBTATOR3, params={"text": q, "page": 1},
-                              cutoff=self.cutoff, allow_newer_snapshot=True)
+        cutoff_iso = self.cutoff.isoformat() if self.cutoff else None
+        pmids: list[str] = []
+        pages = max(1, max_pages) if cutoff_iso else 1
+        for page in range(1, pages + 1):
+            resp = self.cache.get("pubtator3", PUBTATOR3, params={"text": q, "page": page},
+                                  cutoff=self.cutoff, allow_newer_snapshot=True)
+            trace.append({**resp.provenance(), "query": q, "page": page})
+            if resp.status != "ok":
+                break
+            payload = resp.json()
+            rows = payload.get("results") or []
+            if not rows:
+                break
+            for row in rows:
+                rdate = str(row.get("date") or "").strip()
+                if cutoff_iso and rdate:
+                    rdate_cmp = rdate[:10] if len(rdate) >= 10 else (f"{rdate[:4]}-01-01" if rdate[:4].isdigit() else "")
+                    if rdate_cmp and rdate_cmp > cutoff_iso:
+                        continue
+                p = str(row.get("pmid") or "").strip()
+                if p.isdigit() and p not in pmids:
+                    pmids.append(p)
+                if len(pmids) >= limit:
+                    break
+            total_pages = int(payload.get("total_pages") or 1)
+            if len(pmids) >= limit or page >= total_pages:
+                break
+        return pmids
+
+    def europe_pmc_leads(self, claim, card, trace: list[dict], *, limit: int = 8) -> list[str]:
+        """Full-text & abstract search via Europe PMC with native server-side date cutoff (`FIRST_PDATE`)
+        so findings buried in Methods/Results tables (doses, secondary/null outcomes) enter the candidate pool."""
+        subj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "subject", None), "label", "") or "").strip()
+        obj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "object", None), "label", "") or "").strip()
+        measure = re.sub(r"[\"'()\[\]/]+", " ", (getattr(claim, "qualifiers", None) or {}).get("measure", "") or "").strip()
+        outcome = measure if (obj.lower() in ("human", "humans", "mouse", "mice", "rat", "rats", "worm", "fly") and measure) else obj
+        if len(subj) < 3 or len(outcome) < 3 or outcome.lower() == "unknown":
+            return []
+        cutoff_iso = (self.cutoff or self.cache.today).isoformat()
+        q = f'SRC:MED AND "{subj}" AND "{outcome}" AND FIRST_PDATE:[1800-01-01 TO {cutoff_iso}]'
+        resp = self.cache.get(
+            "europe_pmc_search", f"{EUROPE_PMC}/search",
+            params={"query": q, "format": "json", "resultType": "lite", "pageSize": max(limit, 10), "sort": "CITED desc"},
+            cutoff=self.cutoff, allow_newer_snapshot=True,
+        )
         trace.append({**resp.provenance(), "query": q})
         if resp.status != "ok":
             return []
         pmids: list[str] = []
-        for row in (resp.json().get("results") or []):
+        for row in (resp.json().get("resultList") or {}).get("result") or []:
+            fpub = str(row.get("firstPublicationDate") or "")
+            if self.cutoff and fpub and fpub[:10] > self.cutoff.isoformat():
+                continue
             p = str(row.get("pmid") or "").strip()
             if p.isdigit() and p not in pmids:
                 pmids.append(p)
@@ -683,18 +755,22 @@ class ExternalSources:
 
     def mpd_itp_lookup(self, compound_label: str, trace: list[dict]) -> dict:
         """Retrieve curated NIA Interventions Testing Program (ITP) sex-stratified mouse lifespan results
-        (positive and null) respecting `self.cutoff` — combining local curated DrugAge ITP entries with
-        cached MPD API metadata when available."""
+        (positive and null) respecting `self.cutoff` — matching via compound aliases and ChEMBL `pref_name`."""
         comp = (compound_label or "").strip()
         if not comp or comp.lower() == "unknown":
-            return {"status": "not_applicable", "cohorts": []}
-        key = re.sub(r"[^a-z0-9]+", "", comp.lower())
+            return {"status": "not_applicable", "cohorts": [], "pmids": []}
+        keys = {re.sub(r"[^a-z0-9]+", "", cand.lower()) for cand in self._compound_aliases(comp)}
         cutoff_yr = self.cutoff.year if self.cutoff else None
-        cohorts: list[dict] = []
         try:
-            for row in drugage.rows():
+            all_rows = drugage.rows()
+        except Exception:
+            all_rows = []
+
+        def _scan_itp(match_keys: set[str]) -> list[dict]:
+            found: list[dict] = []
+            for row in all_rows:
                 cname = re.sub(r"[^a-z0-9]+", "", str(row.get("compound_name") or "").lower())
-                if cname != key:
+                if not cname or cname not in match_keys:
                     continue
                 bib = str(row.get("bibliographic_details") or "")
                 strain = str(row.get("strain") or "")
@@ -704,7 +780,7 @@ class ExternalSources:
                 yr = int(yr_m.group()) if yr_m else None
                 if cutoff_yr is not None and yr is not None and yr > cutoff_yr:
                     continue
-                cohorts.append({
+                found.append({
                     "compound": row.get("compound_name"),
                     "strain": strain,
                     "sex": row.get("gender"),
@@ -714,11 +790,19 @@ class ExternalSources:
                     "year": yr,
                     "pmid": str(row.get("pubmed_id") or "").strip(),
                 })
-        except Exception:
-            pass
+            return found
+
+        cohorts = _scan_itp(keys)
+        if not cohorts and self.cache.client is not None:
+            pref = self._chembl_pref_name(comp)
+            if pref:
+                extra = keys | {re.sub(r"[^a-z0-9]+", "", pref)}
+                if extra != keys:
+                    cohorts = _scan_itp(extra)
+        pmids = list(dict.fromkeys(c["pmid"] for c in cohorts if c["pmid"].isdigit()))
         trace.append({"source": "mpd_itp", "status": "ok" if cohorts else "no_match",
-                      "compound": comp, "n_cohorts": len(cohorts)})
-        return {"status": "ok" if cohorts else "no_match", "cohorts": cohorts}
+                      "compound": comp, "n_cohorts": len(cohorts), "n_pmids": len(pmids)})
+        return {"status": "ok" if cohorts else "no_match", "cohorts": cohorts, "pmids": pmids}
 
     def intervention_dossier(self, card, trace: list[dict]) -> dict:
         """One-call structured external dossier for a card (CT.gov posted results + ROB-ME,

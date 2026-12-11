@@ -84,6 +84,37 @@ def resolve_alias(name: str) -> str:
     return full
 
 
+def cached_synonyms(name: str, *, limit: int = 6) -> list[str]:
+    """Offline-only canonical aliases for `name`: `resolve_alias` plus any PubChem/ChEMBL name & short
+    synonyms already saved in the local disk cache (`data/cache/compounds.json`), with zero network calls."""
+    out: list[str] = []
+    seen: set[str] = set()
+
+    def _push(val: str) -> None:
+        s = (val or "").strip()
+        if not s or len(s) < 3 or len(s) > 45 or re.fullmatch(r"[\d\-\s]+", s):
+            return
+        k = s.casefold()
+        if k not in seen:
+            seen.add(k)
+            out.append(s)
+
+    _push(name)
+    alias = resolve_alias(name)
+    _push(alias)
+    with _lock:
+        cache = _load()
+        entry = cache.get(key(name)) or cache.get(key(alias))
+    if isinstance(entry, dict):
+        _push(str(entry.get("name") or ""))
+        for syn in entry.get("synonyms") or []:
+            if len(out) >= limit + 1:
+                break
+            if isinstance(syn, str) and not re.search(r"^(?:CID|CHEBI|CHEMBL|UNII|DTXSID|EINECS|NSC|BRN|MFCD|SCHEMBL|AKOS|ZINC)\b", syn, re.I):
+                _push(syn)
+    return out[: limit + 1]
+
+
 def _get(url: str) -> Optional[dict]:
     """JSON or None for "not found"; raises LookupError_ on network trouble."""
     for attempt in range(4):

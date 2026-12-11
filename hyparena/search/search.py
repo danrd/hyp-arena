@@ -35,17 +35,39 @@ ORGANISM_RELATIONS = ("improves_healthspan_in", "extends_lifespan_in", "shortens
                       "no_lifespan_effect_in")
 
 
-def _synonyms(card, claim) -> str:
-    """MeSH headings and entry terms of the card's entities this claim names (intervention, population, its outcome)."""
-    if not getattr(card, "identifiers", None):
-        return ""
-    from hyparena.tools import mesh
+def _synonyms(card, claim, sources=None) -> str:
+    """MeSH headings/entry terms plus resolved compound aliases/ChEMBL preferred names for the card's entities."""
+    from hyparena.tools import compounds, mesh
     names = [i.label for i in card.pico.intervention] + [card.pico.population.who, link_outcome(claim), claim.object.label]
-    lines = []
-    for lab in dict.fromkeys(n for n in names if n in card.identifiers):
-        syn = mesh.synonyms(lab)
-        if syn:
-            lines.append(f"{lab}: " + "; ".join(syn) + f" (MeSH heading: {card.identifiers[lab]['name']})")
+    lines: list[str] = []
+    seen_labels: set[str] = set()
+    identifiers = getattr(card, "identifiers", None) or {}
+    for lab in dict.fromkeys(n for n in names if n and n != "unknown"):
+        syn_list: list[str] = []
+        mesh_head = ""
+        if lab in identifiers:
+            syn_list.extend(mesh.synonyms(lab) or [])
+            mesh_head = identifiers[lab].get("name", "")
+        # Add local compound aliases/cached PubChem synonyms and cached ChEMBL preferred name for intervention terms
+        is_iv = any(lab == i.label for i in card.pico.intervention) or lab == claim.subject.label
+        if is_iv:
+            for alias in compounds.cached_synonyms(lab, limit=4):
+                if alias.casefold() != lab.casefold():
+                    syn_list.append(alias)
+            if sources is not None and hasattr(sources, "_chembl_pref_name"):
+                cache = getattr(sources, "cache", None)
+                if cache is not None and getattr(cache, "client", None) is not None:
+                    try:
+                        pref = sources._chembl_pref_name(lab)
+                        if pref and pref.casefold() != lab.casefold():
+                            syn_list.append(pref)
+                    except Exception:  # noqa: BLE001
+                        pass
+        dedup = list(dict.fromkeys(s for s in syn_list if s and s.casefold() != lab.casefold()))
+        if dedup and lab.casefold() not in seen_labels:
+            seen_labels.add(lab.casefold())
+            suffix = f" (MeSH heading: {mesh_head})" if mesh_head else ""
+            lines.append(f"{lab}: " + "; ".join(dedup) + suffix)
     return "\n".join(lines)
 
 
@@ -58,14 +80,15 @@ def link_outcome(claim) -> str:
     return claim.object.label
 
 
-def model_queries(client, family: str, avoid, claim, card, as_of: Optional[str], log: Optional[list] = None) -> list[str]:
+def model_queries(client, family: str, avoid, claim, card, as_of: Optional[str], log: Optional[list] = None,
+                  sources=None) -> list[str]:
     from hyparena.card.llm import ask
     from hyparena.search.search_vocab import filter_query, vocabulary
     p = card.pico
     variables = {"as_of": as_of or "today", "claim_plain": card.claim_plain, "claim": claim,
                  "qualifiers": ", ".join(f"{k}: {v}" for k, v in claim.qualifiers.items() if v and v != "unknown"),
                  "intervention": "; ".join(i.label for i in p.intervention) or claim.subject.label,
-                 "population": p.population.who, "outcome": link_outcome(claim), "synonyms": _synonyms(card, claim)}
+                 "population": p.population.who, "outcome": link_outcome(claim), "synonyms": _synonyms(card, claim, sources=sources)}
     if claim.note == ALTERNATIVE_NOTE:      # a competing explanation is searched on its own terms, not the hypothesis's
         variables.update({"claim_plain": f"a competing explanation of the hypothesis's result: {claim.subject.label} — "
                                          f"{claim.relation} — {claim.object.label}",
@@ -141,12 +164,12 @@ EXERCISE_WORDS = {"exercise", "exercises", "training", "squat", "squats", "resis
 
 
 def retrieve(client, family: str, avoid, claim, card, as_of: Optional[str], retmax: int, log: Optional[list] = None,
-             population_first: bool = False) -> list[str]:
+             population_first: bool = False, sources=None) -> list[str]:
     """`population_first` (search mode "model_population", configs/v3-flash-n11.yaml): the exact-population query runs first
     and its hits lead the merge."""
     from hyparena.reading.verifier import queries
     from hyparena.tools import pubmed
-    qs = model_queries(client, family, avoid, claim, card, as_of, log)
+    qs = model_queries(client, family, avoid, claim, card, as_of, log, sources=sources)
     pq = population_query(claim, card) if population_first else None
     if pq:
         qs = [pq] + qs
@@ -276,6 +299,14 @@ def _collect_external_leads(
         except Exception:  # noqa: BLE001
             source_trace.append({"source": "pubtator3", "status": "unavailable"})
 
+    if hasattr(sources, "europe_pmc_leads"):
+        try:
+            ep_pmids = sources.europe_pmc_leads(claim, card, source_trace, limit=8) or []
+            if ep_pmids:
+                backfill_opt["europe_pmc"] = [str(p) for p in ep_pmids]
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "europe_pmc", "status": "unavailable"})
+
     return curated_opt, backfill_opt
 
 
@@ -294,7 +325,7 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
     from hyparena.search import search_rank as rank
     from hyparena.reading.verifier import queries as keyword_queries
     from hyparena.tools import pubmed
-    qs = model_queries(client, family, avoid, claim, card, as_of, log)
+    qs = model_queries(client, family, avoid, claim, card, as_of, log, sources=sources)
     pq = population_query(claim, card) if population_first else None
     if pq:
         qs = [pq] + qs

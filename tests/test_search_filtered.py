@@ -174,3 +174,88 @@ def test_ctgov_posted_results_extracts_result_pmids_and_feeds_novelty_v52(tmp_pa
     assert out["closest_precedent"]["source_id"] == "NCT05660538"
     assert out["total_gap"] == 1
     assert not out["guards_triggered"]
+
+
+def test_pubtator_cutoff_pagination_europe_pmc_and_drugage_priority(tmp_path, monkeypatch):
+    """Verify:
+    1. `pubtator_leads` skips post-cutoff hits and paginates to page 2 instead of returning [] on historical T;
+    2. `europe_pmc_leads` embeds native `FIRST_PDATE:[1800-01-01 TO T]` and filters post-cutoff rows;
+    3. `drugage_leads` prioritizes mammalian/ITP cohorts over invertebrate rows on human/mouse cards;
+    4. `mpd_itp_lookup` resolves compound aliases (e.g. sirolimus -> rapamycin) and exposes `pmids`;
+    5. `search._synonyms` surfaces local compound aliases without MeSH identifiers."""
+    import httpx
+    from hyparena.tools import drugage
+    from hyparena.tools.external_sources import ExternalSources
+    from hyparena.tools.source_cache import SourceCache
+
+    def respond(request):
+        host = request.url.host
+        path = request.url.path
+        if "pubtator3" in path:
+            page = request.url.params.get("page", "1")
+            if page == "1":
+                return httpx.Response(200, json={
+                    "total_pages": 2,
+                    "results": [
+                        {"pmid": 900001, "date": "2025-02-01T00:00:00Z"},
+                        {"pmid": 900002, "date": "2024-06-15T00:00:00Z"},
+                    ],
+                })
+            return httpx.Response(200, json={
+                "total_pages": 2,
+                "results": [
+                    {"pmid": 310001, "date": "2019-03-10T00:00:00Z"},
+                    {"pmid": 310002, "date": "2020-01-05T00:00:00Z"},
+                ],
+            })
+        if "ebi.ac.uk" in host and "europepmc" in path:
+            q = request.url.params.get("query", "")
+            assert "FIRST_PDATE:[1800-01-01 TO 2021-01-01]" in q
+            return httpx.Response(200, json={"resultList": {"result": [
+                {"pmid": "290001", "firstPublicationDate": "2018-04-01"},
+                {"pmid": "999999", "firstPublicationDate": "2023-05-01"},
+            ]}})
+        if "ebi.ac.uk" in host and "molecule/search" in path:
+            return httpx.Response(200, json={"molecules": [{"pref_name": "RAPAMYCIN", "max_phase": 4}]})
+        return httpx.Response(404)
+
+    fake_rows = [
+        {"compound_name": "Rapamycin", "species": "Caenorhabditis elegans", "strain": "N2", "gender": "Hermaphrodites",
+         "avg_lifespan_change": "15", "significance": "S", "pubmed_id": "11111111", "bibliographic_details": "Worm 2012", "year": "2012"},
+        {"compound_name": "Rapamycin", "species": "Mus musculus", "strain": "UM-HET3", "gender": "Female",
+         "avg_lifespan_change": "14", "significance": "S", "pubmed_id": "19587680", "bibliographic_details": "Harrison et al. 2009", "year": "2009"},
+    ]
+    monkeypatch.setattr(drugage, "rows", lambda: fake_rows)
+
+    card = HypothesisCard.model_validate({
+        "id": "H_EXT2", "hypothesis_type": "interventional", "claim_plain": "Sirolimus improves frailty in older adults",
+        "pico": {"population": {"who": "older adults", "taxon": "human"}, "intervention": [{"label": "sirolimus"}]},
+        "claims": [{"id": "c1", "subject": {"label": "sirolimus"}, "relation": "improves_healthspan_in",
+                    "object": {"label": "human"}, "qualifiers": {"measure": "frailty"}, "source_span": "x", "role": "outcome"}],
+    })
+    trace: list[dict] = []
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        src = ExternalSources(SourceCache(tmp_path, client), as_of="2021-01-01")
+        pt = src.pubtator_leads(card.claims[0], card, trace, limit=2)
+        assert pt == ["310001", "310002"]
+
+        ep = src.europe_pmc_leads(card.claims[0], card, trace, limit=5)
+        assert ep == ["290001"]
+
+        da = src.drugage_leads(card, trace, limit=1)
+        assert da["pmids"] == ["19587680"]  # Mouse ITP prioritized ahead of C. elegans row!
+
+        itp = src.mpd_itp_lookup("sirolimus", trace)
+        assert itp["status"] == "ok" and itp["pmids"] == ["19587680"]
+
+        syn_txt = search._synonyms(card, card.claims[0], sources=src)
+        assert "rapamycin" in syn_txt.lower()
+
+    # Offline alias expansion from configs/compound_aliases.yaml works without any client
+    card_alias = HypothesisCard.model_validate({
+        "id": "H_AL", "hypothesis_type": "interventional", "claim_plain": "17α-E2 extends lifespan",
+        "pico": {"intervention": [{"label": "17α-E2"}]},
+        "claims": [{"id": "c1", "subject": {"label": "17α-E2"}, "relation": "extends_lifespan_in",
+                    "object": {"label": "mouse"}, "source_span": "x", "role": "outcome"}],
+    })
+    assert "17-alpha-estradiol" in search._synonyms(card_alias, card_alias.claims[0]).lower()
