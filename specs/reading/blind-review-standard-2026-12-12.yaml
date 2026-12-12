@@ -1,0 +1,112 @@
+# Blind reference reviews of full-text papers for the knowledge graph, and how readings are scored against them.
+# Plan: docs/plans/kg-fulltext-annotation-plan-2026-12-10.md (section 2, quality). Code:
+# scripts/validation/kg_review_compare.py (score, agree); tests: tests/test_kg_review_compare.py.
+# The reviews themselves and every report quoting papers live in private longevity-kg
+# (reviews/blind-reference-<date>/<pmid>/), never here.
+id: blind-review-standard
+version: 1
+date: 2026-12-12
+status: draft, set on the first blind review (PMID 40522955); revised after the next reviews
+
+why: >
+  The ten manual reviews of batch 2 (reviews/full-paper-batch-02-2026-11-21/*-article-review.json) are corrected
+  versions of one model's reply (they carry original_result_count and reviewed_field_drops). A result that model
+  missed rarely enters such a review, so recall measured against it is inflated for that model and unfair to others.
+  A reference for recall must be written blind.
+
+blind_conditions:
+  source: the task snapshot only (task.json field `text`); the reviewer reads all of it, methods and tables included
+  not_seen_before_freeze: [model replies for the paper, earlier reviews or audits of the paper, validator warnings on
+                           other readings of the paper, gold/]
+  freeze: the review is committed to longevity-kg (with its SHA-256 in the commit) before any comparison is run
+  after_freeze: >
+    corrections found during adjudication go into a new numbered version (claude-review.02 ...) with the reason;
+    the frozen version stays and both are reported
+  files_per_paper:
+    reply: <task_id>.<reviewer>.<nn>.reply.json   # the same reply format as any reading (task schema), so the
+                                                  # standard validator and the comparer apply unchanged
+    notes: <task_id>.<reviewer>.<nn>.notes.json   # per-row notes: inconsistencies inside the paper, scope decisions
+    builder: build_reference.py                   # optional script that wrote the reply (verbatim quotes are located
+                                                  # in the snapshot by code, so none is retyped)
+
+unit_of_result:
+  row: one outcome x contrast (index arm vs comparator arm) x time point x stratum
+  separate_rows:
+    - each time point, sex, dose or subgroup with its own value or test
+    - each statistic the paper reports for the same contrast when they can disagree (e.g. log-rank of the curves and
+      a t-test of the means; in 40522955 Day 3 thermotolerance is not significant by log-rank, significant by t-test)
+    - an effect of the perturbation alone (knockdown vs control) and of the drug within that background
+  not_separate_rows:
+    - "the same contrast written in the text and in a table: one row, quote from the place that carries the test"
+    - a text summary over time points that the table gives one by one (one row per table row instead)
+    - abstract and discussion sentences restating a results row (link them in abstract_vs_results instead)
+  not_rows:
+    - "a single arm's value with no contrast (mean lifespan of one group): arm statistics; scored as `descriptive`"
+    - results of earlier work cited by the paper (background)
+  included_with_care:
+    - "a contrast the authors state without a test: a row with significance not_tested"
+    - "a result stated only in the discussion: a row with location full_text"
+    - "a result whose data are only in a supplement or an image not supplied: a row from the sentence, with a note"
+    - "a summary over figure-only time points (\"from Day 6 to late life\"): one row with that time range"
+
+fields:
+  outcome: what was measured (assay, reporter, endpoint), not the authors' interpretation of it; e.g. hsp-4::GFP
+           fluorescence, even where a sentence calls it UPRmt
+  index_arm: the treated or perturbed arm
+  comparator: its own control in the same background and assay
+  direction: >
+    in the outcome's own terms; no_effect when the test is not significant or the authors report no change, whatever
+    the sign of the point estimate (the estimate goes to effect_reported); increase/decrease without a test only when
+    the authors state it as a finding
+  significance: significant / not_significant from a printed test, p value, CI or explicit wording; otherwise
+                not_tested
+  effect_reported: numbers as printed (means with SD/SE, medians, ratios), never recomputed
+  time_point: as printed; stratum and stratum_value when the row is one sex, dose, age group or subgroup
+  notes: every inconsistency inside the paper (text vs table, mislabelled reporter, a discussion sentence contradicted
+         by a table) is written down, and the row follows the most specific source (the table over the text)
+
+scoring:
+  pairing: >
+    rows pair by quoted-span overlap, outcome name, contrast (arms matched across readings by label, dose and
+    co-interventions), time point and stratum; another time point or stratum never pairs; one-to-one, greedy by score
+  categories:
+    paired: compared field by field
+    duplicate: a further candidate row restating a paired reference row (text and table, or a summary without time)
+    merged: a reference row covered only by a candidate row already paired with another reference row (coarser
+            granularity, e.g. two statistics in one row); counted in recall_with_merged, not in recall
+    descriptive: a candidate row with no contrast and no direction; listed, not scored
+    unpaired_candidate: to adjudication, never counted as false positive before it
+  error_classes:
+    critical: [direction_opposite, effect_vs_null (effect against null with opposite significance), significance_flip,
+               arms_swapped, number_not_in_source]
+    minor: [direction_missing, direction_given_for_null, direction_other, significance_missing, not_tested_vs_test,
+            time_point, stratum, comparison_type]
+  metrics:
+    recall: paired reference rows / reference rows, overall and by location (table, results, full_text), result type
+            (effect, null) and endpoint
+    recall_with_merged: (paired + merged) / reference rows
+    precision_upper: paired / (candidate rows - duplicates - descriptive), before adjudication
+    precision: after adjudication of unpaired candidate rows (a true result the reference missed raises the reference
+               version, not the candidate's error count)
+    critical_error_rate: paired rows with any critical error / paired rows
+  acceptance: >
+    the plan's zones apply on paired rows: 0 critical errors and <= 1% real errors green, <= 5% yellow (second reader),
+    above red; recall has no threshold until three blind references exist
+
+adjudication:
+  unpaired_candidate_rows: each is a true result missed by the reference, a restatement the pairing did not see, or a
+                           false row; the decision and reason are recorded next to the comparison report
+  disagreement_of_two_blind_reviewers: >
+    `agree` gives the share of each review found by the other and Cohen's kappa on direction and significance;
+    critical disagreements go to a third reader; the agreed rows form the reference
+
+tiers:
+  full_blind_review: all rows of the paper, the reference for recall and errors (this standard)
+  result_inventory: >
+    cheaper: the list of places in the paper that report a result (section or table row and quote), without coding
+    the fields; scored by span overlap only, it gives recall of any reading by location
+  row_audit: 100 random rows per batch checked for errors (precision), as in the plan
+
+results: >
+  comparison reports and their numbers are private (they quote readings): longevity-kg
+  reviews/blind-reference-2026-12-12/README.md
