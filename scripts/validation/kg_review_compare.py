@@ -270,10 +270,25 @@ def pair(ref: Reading, cand: Reading):
         if cid not in used_c and rid in used_r and (rs or s >= PAIR_THRESHOLD + 0.2):
             used_c.add(cid); dup.append((rid, cid, s))
     merged = []   # a reference row covered only by a candidate row already paired with another reference row
+    rows_r, rows_c = {r["id"]: r for r in R}, {c["id"]: c for c in C}
     for s, rid, cid, sw, rs in scored:
-        if rid not in used_r and cid in used_c and rid not in {m[0] for m in merged}:
+        if rid not in used_r and cid in used_c and rid not in {m[0] for m in merged} \
+                and merge_ok(rows_r[rid], rows_c[cid], amap, sw):
             merged.append((rid, cid, s))
     return pairs, dup, merged, amap
+
+
+def merge_ok(r, c, amap, swapped) -> bool:
+    """A coarser candidate row covers a reference row only if it names no other comparator and does not contradict
+    its direction: a row 'combination vs control, decrease' does not cover 'combination vs drug alone, increase'."""
+    if c["comparator"] and r["comparator"]:
+        cc, ci = amap.get(c["comparator"], (None, 0))[0], amap.get(c["index"], (None, 0))[0]
+        if cc != r["comparator"] and not (swapped and ci == r["comparator"]):
+            return False
+    rd, cd = r["direction"], c["direction"]
+    if swapped:
+        cd = {"increase": "decrease", "decrease": "increase"}.get(cd, cd)
+    return not (rd and cd and rd != cd and "unclear" not in (rd, cd))
 
 
 def strata(row) -> dict:

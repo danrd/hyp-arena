@@ -6,7 +6,8 @@
 id: blind-review-standard
 version: 1
 date: 2026-12-12
-status: draft, set on two blind reviews (PMID 40522955 worms; 24244361 cells and worms); revised after the next reviews
+status: draft, set on three blind reviews (worms; cells and worms; flies in a 2 x 3 factorial design over three
+  generations); revised after the next reviews
 
 why: >
   The ten manual reviews of batch 2 (reviews/full-paper-batch-02-2026-11-21/*-article-review.json) are corrected
@@ -53,6 +54,12 @@ unit_of_result:
     - "a statement over a concentration range (\"CA (5–100 µM) ... concentration-dependent increase\"): one row with an arm
       for the range, unless the text gives values per concentration"
     - "a contrast inducing the disease or stress model (high glucose vs control): a row like any other"
+    - "a generation of a multigenerational design (F0, F1, F2): time_point, since the stratum list has no generation;
+      a comparison of two generations of one arm is not a row"
+    - "a combination arm (A + B): against B alone when the text speaks of B's effect modified by A, against A alone when
+      it says 'compared with the individual effects of A', against control otherwise; both rows when the text gives both"
+    - "a discussion or abstract sentence that contradicts the Results: a row only when the Results do not cover that
+      contrast (location full_text), with a note; otherwise only a note"
 
 fields:
   outcome: what was measured (assay, reporter, endpoint), not the authors' interpretation of it; e.g. hsp-4::GFP
@@ -81,7 +88,9 @@ scoring:
     paired: compared field by field
     duplicate: a further candidate row restating a paired reference row (text and table, or a summary without time)
     merged: a reference row covered only by a candidate row already paired with another reference row (coarser
-            granularity, e.g. two statistics in one row); counted in recall_with_merged, not in recall
+            granularity, e.g. two statistics in one row, or one row for 'neither alone nor combined'), provided the
+            candidate row names no other comparator and does not contradict the direction; counted in
+            recall_with_merged, not in recall
     descriptive: a candidate row with no contrast and no direction; listed, not scored
     unpaired_candidate: to adjudication, never counted as false positive before it
   error_classes:
@@ -100,7 +109,8 @@ scoring:
     critical_error_rate: paired rows with any critical error / paired rows
   acceptance: >
     the plan's zones apply on paired rows: 0 critical errors and <= 1% real errors green, <= 5% yellow (second reader),
-    above red; recall has no threshold until three blind references exist
+    above red; recall has no threshold yet: three blind references exist, the threshold is set before the fourth
+    comparison
 
 adjudication:
   unpaired_candidate_rows: each is a true result missed by the reference, a restatement the pairing did not see, or a

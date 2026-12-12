@@ -124,3 +124,21 @@ def test_agreement_is_symmetric_and_gives_kappa():
 def test_quotes_with_thin_spaces_are_located():
     text = "mean 14.89 ± 0.27 days"
     assert k.span(text, "mean 14.89 ± 0.27 days") == (0, len(text))
+
+
+def test_a_coarse_row_merges_only_rows_with_its_comparator_and_direction():
+    text = ("Combination with 0.5 mM gave a significant decline across all durations in comparison with the control. "
+            "Relative to the drug alone, there was a slight improvement under the combined treatment.")
+    arms = [{"id": "a1", "study_id": "s1", "intervention": {"label": "control"}},
+            {"id": "a2", "study_id": "s1", "intervention": {"label": "drug Z"}, "dose": "0.5 mM"},
+            {"id": "a3", "study_id": "s1", "intervention": {"label": "drug Z + field 10 min"}, "dose": "0.5 mM"},
+            {"id": "a4", "study_id": "s1", "intervention": {"label": "drug Z + field 20 min"}, "dose": "0.5 mM"}]
+    q1, q2 = text.split(". ")[0] + ".", text.split(". ")[1]
+    ref = reading([row("r1", "o2", q1, "decrease", "significant", arms=("a3", "a1"), index="a3"),
+                   row("r2", "o2", q1, "decrease", "significant", arms=("a4", "a1"), index="a4"),
+                   row("r3", "o2", q2, "increase", "not_tested", arms=("a3", "a2"), index="a3")], arms)
+    cand = reading([row("c1", "o2", q1, "decrease", "significant", arms=("a3", "a1"), index="a3")], arms)
+    rep = k.score(text, k.Reading(ref, text, "ref"), k.Reading(cand, text, "cand"))
+    assert rep["paired"] == 1 and rep["merged"] == 1
+    assert [m["ref"] for m in rep["merged_detail"]] == ["r2"]
+    assert [m["id"] for m in rep["missed_reference_rows"]] == ["r3"]
