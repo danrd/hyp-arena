@@ -235,6 +235,9 @@ def wayback_targets(nct: str, before: dt.date) -> list[str]:
     return [f"https://clinicaltrials.gov/api/v2/studies/{nct}"] + legacy + [f"https://clinicaltrials.gov/study/{nct}"]
 
 
+COOLDOWN = 600   # seconds to wait out a block of the availability index before up to three more rounds of tries
+
+
 def wayback_lookup(nct: str, before: dt.date, pause=1.0) -> dict:
     """Closest Internet Archive capture of the record (API v2 JSON, then the legacy page) to the day before disclosure.
     Only a capture strictly before disclosure counts; the index may return a later one even when an earlier exists."""
@@ -243,7 +246,11 @@ def wayback_lookup(nct: str, before: dt.date, pause=1.0) -> dict:
     for target in wayback_targets(nct, before):
         q = urllib.parse.urlencode({"url": target, "timestamp": stamp})
         c, err = None, None
-        for attempt in range(4):   # the index throttles: back off on 429 and 5xx, give up on other errors
+        for attempt in range(4 + 3 * 4):   # the index throttles: back off on 429 and 5xx, give up on other errors
+            if attempt and attempt % 4 == 0:
+                if err != "HTTP429":
+                    break
+                time.sleep(COOLDOWN)   # a long block on the index: wait it out instead of recording errors
             try:
                 req = urllib.request.Request(f"{WAYBACK}?{q}", headers={"User-Agent": UA})
                 with urllib.request.urlopen(req, timeout=60) as r:
@@ -254,10 +261,10 @@ def wayback_lookup(nct: str, before: dt.date, pause=1.0) -> dict:
                 err = f"HTTP{ex.code}"
                 if ex.code != 429 and ex.code < 500:
                     break
-                time.sleep(10 * 2 ** attempt)
+                time.sleep(10 * 2 ** (attempt % 4))
             except Exception as ex:
                 err = type(ex).__name__
-                time.sleep(5 * 2 ** attempt)
+                time.sleep(5 * 2 ** (attempt % 4))
         if err:   # recorded, the run goes on; such a trial is looked up again by --retry-errors
             res["captures"].append({"target": target, "error": err})
             time.sleep(pause)

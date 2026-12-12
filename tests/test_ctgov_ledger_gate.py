@@ -207,3 +207,34 @@ def test_snapshot_from_capture_keeps_the_capture_day_as_public_date():
 def test_wayback_targets_skip_pages_that_did_not_exist_yet():
     assert G.wayback_targets("NCT1", G.day("2015-01-01")) == ["https://clinicaltrials.gov/ct2/show/NCT1"]
     assert len(G.wayback_targets("NCT1", G.day("2024-01-01"))) == 3
+
+
+def test_wayback_lookup_waits_out_a_long_block_instead_of_recording_errors(monkeypatch):
+    import io
+    import urllib.error
+    calls, slept = [], []
+
+    def fake_urlopen(req, timeout=None):
+        calls.append(req.full_url)
+        if len(calls) <= 8:   # two full rounds of 429
+            raise urllib.error.HTTPError(req.full_url, 429, "Too Many Requests", {}, None)
+        return io.BytesIO(json.dumps({"archived_snapshots": {"closest": {
+            "available": True, "status": "200", "timestamp": "20140101000000", "url": "http://x"}}}).encode())
+
+    monkeypatch.setattr(G.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(G.time, "sleep", slept.append)
+    res = G.wayback_lookup("NCT1", G.day("2015-01-01"), pause=0)
+    assert res["capture_before_disclosure"] and not any("error" in c for c in res["captures"])
+    assert slept.count(G.COOLDOWN) == 2
+
+
+def test_wayback_lookup_gives_up_at_once_on_a_client_error(monkeypatch):
+    import urllib.error
+
+    def fake_urlopen(req, timeout=None):
+        raise urllib.error.HTTPError(req.full_url, 404, "Not Found", {}, None)
+
+    monkeypatch.setattr(G.urllib.request, "urlopen", fake_urlopen)
+    monkeypatch.setattr(G.time, "sleep", lambda s: None)
+    res = G.wayback_lookup("NCT1", G.day("2015-01-01"), pause=0)
+    assert res["captures"] == [{"target": "https://clinicaltrials.gov/ct2/show/NCT1", "error": "HTTP404"}]
