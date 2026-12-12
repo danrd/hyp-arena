@@ -82,14 +82,18 @@ scoring:
   pairing: >
     rows pair by quoted-span overlap, outcome name (with a short synonym list: log-rank / Kaplan-Meier / survival
     curves; median / 50th percentile; maximal / max), contrast (studies matched by design and context, then arms within
-    the study by label, dose and co-interventions), time point and stratum; the same contrast and endpoint count as a
-    weak outcome match; another time point or stratum never pairs; one-to-one, greedy by score
+    the study by label, dose and co-interventions, by the index arms of rows quoting the same passage when labels are
+    weak, an arm named a control only onto a control arm), time point and stratum; the same contrast and endpoint count
+    as a weak outcome match; another time point or stratum never pairs; one-to-one, greedy by score. A reading that
+    splits one group into arms (FUdR at day 2 and at day 10) maps both onto that group, and its row between them is
+    the group's within-group change
   categories:
     paired: compared field by field
     duplicate: a further candidate row restating a paired reference row (text and table, or a summary without time)
     merged: a reference row covered only by a candidate row already paired with another reference row (coarser
             granularity, e.g. two statistics in one row, or one row for 'neither alone nor combined'), provided the
-            candidate row names no other comparator and does not contradict the direction; counted in
+            candidate row names no other comparator, does not contradict the direction, and quotes the same
+            passage or names the same outcome (Akt phosphorylation does not cover LKB1 phosphorylation); counted in
             recall_with_merged, not in recall
     descriptive: a candidate row with no contrast and no direction; listed, not scored
     unpaired_candidate: to adjudication, never counted as false positive before it

@@ -194,3 +194,35 @@ def test_another_comparator_for_the_same_index_arm_is_a_minor_error():
     cand = reading([row("c1", "o1", Q1, "increase", "significant", arms=("a2", "a3"))], arms)
     rep = k.score(TEXT, k.Reading(ref, TEXT, "ref"), k.Reading(cand, TEXT, "cand"))
     assert rep["paired"] == 1 and rep["errors"] == {"minor:comparator_other": 1}
+
+
+T3 = ("FUdR moved faster at day 2 (p = 0.02), whereas aged FUdR worms slowed down (p < 0.001). "
+      "Drug X did not change Akt phosphorylation. Drug X did not stimulate LKB1 phosphorylation.")
+F1, A1, L1 = T3.split(". ")[0] + ".", T3.split(". ")[1] + ".", T3.split(". ")[2]
+
+
+def test_an_arm_split_by_age_maps_onto_one_arm_and_its_age_contrast_is_within_group():
+    ref = _multi([{"id": "a1", "study_id": "s1", "intervention": {"label": "N2, untreated (M9 control)"}},
+                  {"id": "a2", "study_id": "s1", "intervention": {"label": "N2, FUdR"}, "dose": "100 μM"}],
+                 [row("r1", "o1", F1, "increase", "significant", "day 2", arms=("a2", "a1"), index="a2"),
+                  dict(row("r2", "o1", F1, "decrease", "significant", "day 10 vs day 2", arms=("a2",), index="a2"),
+                       comparison="within_group")])
+    cand = _multi([{"id": "x1", "study_id": "s1", "intervention": {"label": "untreated N2"}},
+                   {"id": "x2", "study_id": "s1", "intervention": {"label": "FUdR"}, "dose": "100 μM", "regimen": "2-day"},
+                   {"id": "x3", "study_id": "s1", "intervention": {"label": "FUdR"}, "dose": "100 μM", "regimen": "10-day"}],
+                  [row("c1", "o1", F1, "decrease", "significant", arms=("x3", "x2"), index="x3"),
+                   row("c2", "o1", F1, "increase", "significant", arms=("x2", "x1"), index="x2")])
+    rep = k.score(T3, k.Reading(ref, T3, "r"), k.Reading(cand, T3, "c"))
+    assert rep["paired"] == 2 and rep["rows_with_critical_error"] == 0
+    assert not any(e.startswith(("critical", "minor:comparison_type")) for e in rep["errors"])
+
+
+def test_a_row_about_another_outcome_in_another_passage_does_not_cover_a_reference_row():
+    arms = [{"id": "a1", "study_id": "s1", "intervention": {"label": "untreated control"}},
+            {"id": "a2", "study_id": "s1", "intervention": {"label": "drug X"}}]
+    outs = [{"id": "o1", "study_id": "s1", "name": "Akt phosphorylation"},
+            {"id": "o2", "study_id": "s1", "name": "LKB1 phosphorylation"}]
+    ref = reading([row("r1", "o1", A1, "no_effect", "not_tested"), row("r2", "o2", L1, "no_effect", "not_tested")], arms, outs)
+    cand = reading([row("c1", "o1", A1, "no_effect", "not_tested")], arms, outs)
+    rep = k.score(T3, k.Reading(ref, T3, "r"), k.Reading(cand, T3, "c"))
+    assert rep["paired"] == 1 and rep["merged"] == 0

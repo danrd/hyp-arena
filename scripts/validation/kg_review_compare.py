@@ -136,7 +136,8 @@ class Reading:
 
 def arm_tokens(text: str) -> set[str]:
     """Arm description tokens; a word negated by no/without/untreated/vehicle is dropped ('no metformin' = control)."""
-    text = re.sub(r"\b(no|without|untreated|non-treated|vehicle)\s+[\w\-]+", " ", norm(text))
+    text = re.sub(r"\b(no|without)\s+[^,;|+()]+", " ", norm(text))   # 'no chicoric acid', 'no ZnO NPs': the whole phrase
+    text = re.sub(r"\b(untreated|non-treated|vehicle)\s+[\w\-]+", " ", text)
     text = re.sub(r"[()\[\]]|::|[Δδ]", " ", text)   # daf-16(mu86), DAF-16::GFP and Δdaf-16 all share daf-16
     return tokens(text) - {"rnai", "activated", "uprmt", "uprer", "wild", "type", "wild-type", "fed"}
 
@@ -179,7 +180,7 @@ def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
             # only the index arm votes: two readings of one sentence often pick different comparators (combination
             # vs control in one, vs a single agent in the other), but rarely a different treated arm
             ci, cc, ri, rc = c["index"], c["comparator"], r["index"], r["comparator"]
-            if cc and rc and j(ci, rc) + j(cc, ri) > j(ci, ri) + j(cc, rc):   # reversed contrast
+            if cc and rc and j(ci, rc) + j(cc, ri) > j(ci, ri) + j(cc, rc) + 0.3:   # clearly reversed contrast
                 ri, rc = rc, ri
             if ci and ri:
                 votes[ci][ri] += w
@@ -212,12 +213,13 @@ def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
     sims = sorted(((sim(c, r), c, r) for c in ct for r in rt if allowed(c, r)),
                   key=lambda x: (-x[0], x[1], x[2]))
     out, used = {}, set()
-    for s, c, r in sims:
-        if c not in out and r not in used and s > 0:
-            out[c] = (r, s); used.add(r)
     best = defaultdict(float)
     for s, c, r in sims:
         best[c] = max(best[c], s)
+    for s, c, r in sims:   # one-to-one, but not onto an arm much worse than the best one: a reading that splits an
+        # arm (FUdR at day 2 and FUdR at day 10 as two arms) maps both parts onto it below
+        if c not in out and r not in used and s > 0 and s >= 0.5 * best[c]:
+            out[c] = (r, s); used.add(r)
     for c in sorted(ct):   # an arm without any shared word or vote: where it stands as comparator in the same rows
         if c not in out and best[c] == 0:
             rs = [r for r in comp_votes[c] if allowed(c, r)]
@@ -235,10 +237,16 @@ def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
     return out
 
 
+def collapsed(c, amap) -> bool:
+    """Both arms of a candidate row map onto one reference arm: the candidate split one group into arms (e.g. by age)
+    and the row is that group's change over time, a within-group row in the reference's terms."""
+    return bool(c["comparator"]) and amap.get(c["comparator"], (None, 0))[0] == amap.get(c["index"], (None, 1))[0]
+
+
 def contrast_score(r, c, amap) -> tuple[float, bool]:
     """1 when both arms map onto the reference contrast, 0.5 for one arm; second value: index/comparator swapped."""
     ci = amap.get(c["index"], (None, 0))[0]
-    cc = amap.get(c["comparator"], (None, 0))[0] if c["comparator"] else None
+    cc = amap.get(c["comparator"], (None, 0))[0] if c["comparator"] and not collapsed(c, amap) else None
     if ci == r["index"] and (cc == r["comparator"] or (cc is None and r["comparator"] is None)):
         return 1.0, False
     if r["comparator"] and ci == r["comparator"] and cc == r["index"]:
@@ -269,7 +277,7 @@ def pair_score(r, c, amap) -> tuple[float, bool, bool]:
 
 def field_errors(r, c, swapped, text, amap=None) -> list[dict]:
     errs = []
-    if amap is not None and not swapped and r["comparator"] and c["comparator"] \
+    if amap is not None and not swapped and r["comparator"] and c["comparator"] and not collapsed(c, amap) \
             and amap.get(c["index"], (None, 0))[0] == r["index"] and amap.get(c["comparator"], (None, 0))[0] != r["comparator"]:
         errs.append({"class": "minor", "type": "comparator_other", "ref": r["comparator"], "cand": c["comparator"]})
     rd, cd, rs, cs = r["direction"], c["direction"], r["significance"], c["significance"]
@@ -304,7 +312,8 @@ def field_errors(r, c, swapped, text, amap=None) -> list[dict]:
         errs.append({"class": "minor", "type": "time_point", "ref": r["time_raw"], "cand": c["time_raw"]})
     if r["stratum"] != c["stratum"]:
         errs.append({"class": "minor", "type": "stratum", "ref": list(r["stratum"]), "cand": list(c["stratum"])})
-    if r["comparison"] and c["comparison"] and r["comparison"] != c["comparison"]:
+    if r["comparison"] and c["comparison"] and r["comparison"] != c["comparison"] \
+            and not (amap is not None and collapsed(c, amap) and r["comparison"] == "within_group"):
         errs.append({"class": "minor", "type": "comparison_type", "ref": r["comparison"], "cand": c["comparison"]})
     return errs
 
@@ -346,7 +355,11 @@ def pair(ref: Reading, cand: Reading):
 
 def merge_ok(r, c, amap, swapped) -> bool:
     """A coarser candidate row covers a reference row only if it names no other comparator and does not contradict
-    its direction: a row 'combination vs control, decrease' does not cover 'combination vs drug alone, increase'."""
+    its direction: a row 'combination vs control, decrease' does not cover 'combination vs drug alone, increase'; nor
+    a row from another passage about another outcome (Akt phosphorylation does not cover LKB1 phosphorylation)."""
+    if overlap(r["span"], c["span"]) == 0 and max(name_sim(tokens(r["outcome"]), tokens(c["outcome"])),
+                                                  name_sim(tokens(r["outcome_name"]), tokens(c["outcome_name"]))) < 0.5:
+        return False
     if c["comparator"] and r["comparator"]:
         cc, ci = amap.get(c["comparator"], (None, 0))[0], amap.get(c["index"], (None, 0))[0]
         if cc != r["comparator"] and not (swapped and ci == r["comparator"]):
