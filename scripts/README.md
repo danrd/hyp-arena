@@ -20,6 +20,8 @@ A script of a finished check stays: its spec names it as the calculation of its 
 |---|---|
 | [`anzctr_outcomes`](data/anzctr_outcomes.py) | Outcome labels for ANZCTR hypotheses (specs/data/anzctr-outcomes-2026-11-01.yaml), from record pages saved by the user (MHTML). |
 | [`calibration_leak`](data/calibration_leak.py) | Leak check of the calibration texts (74 trials with known outcomes). Free, no model call. |
+| [`ctgov_ledger`](data/ctgov_ledger.py) | One ledger row per ClinicalTrials.gov trial for the registry benchmark: which estimates exist, how far each recovery step got, and what to do next (specs/data/ctgov-ledger-2026-12-12.yaml). |
+| [`ctgov_plan_gate`](data/ctgov_plan_gate.py) | Plan-and-chronology gate for ClinicalTrials.gov estimates: dates from API v2, rules G0–G3, Internet Archive captures before disclosure, comparison of dated record versions with the target outcome (specs/data/ctgov-ledger-2026-12-12.yaml). |
 | [`ctgov_flags`](data/ctgov_flags.py) | Flag candidates for ClinicalTrials.gov trials whose registry text may have been edited after the result (specs/data/ctgov-outcomes-2026-10-30.yaml: flags, flag_rules). |
 | [`ctgov_outcomes`](data/ctgov_outcomes.py) | Outcome labels for the ClinicalTrials.gov hypotheses (specs/data/ctgov-outcomes-2026-10-30.yaml). |
 | [`ctgov_recompute`](data/ctgov_recompute.py) | Tests computed from posted group values for ClinicalTrials.gov trials labelled not_reported (specs/data/ctgov-outcomes-2026-10-30.yaml: recompute_rules). |
