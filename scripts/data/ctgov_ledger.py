@@ -229,6 +229,9 @@ def load(src: Path) -> Ledger:
         for e in L.row(r["nct_id"])["estimates"]:
             if e["pool"] == "recheck_verified":
                 e["hold"] = r["decision"]
+                e.setdefault("outcome", None)
+                e["outcome"] = e["outcome"] or r.get("target_outcome") or None
+                e["timeframe"] = e.get("timeframe") or r.get("planned_time") or None
         if r["origin"] == "recovered_alternative":
             L.row(r["nct_id"])["estimates"].append(_est("recheck_alternative", None, None, None, None, r["target_outcome"],
                                                         r["planned_time"], hold=r["decision"]))

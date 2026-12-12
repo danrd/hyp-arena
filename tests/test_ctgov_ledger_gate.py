@@ -138,6 +138,9 @@ def test_targets_resolve_an_index_through_current_outcomes():
     d = {"primary_outcomes": [{"measure": "Pain", "timeFrame": "Week 6"}, {"measure": "Death", "timeFrame": "1 year"}]}
     t = G.targets(row, d)
     assert [x["outcome"] for x in t] == ["Death", "Pain"]
+    bare = G.targets({"estimates": [{"pool": "recheck_verified"}]}, d)
+    assert [x["pool"] for x in bare] == ["current_primary", "current_primary"]
+    assert G.targets({"estimates": []}, d) == []
 
 
 def test_outcome_match_levels():
@@ -159,9 +162,12 @@ def test_version_check_uses_the_last_version_before_disclosure(tmp_path):
             {"nct_id": "NCT2", "gate": "G3_prospective", "disclosure": "2013-01-10", "targets": []},
             {"nct_id": "NCT3", "gate": "G1_plan_not_before_disclosure", "disclosure": "2013-01-10", "targets": []}]
     out = list(G.check_versions(gate, G.load_snapshots(tmp_path)))
+    assert len(out) == 1   # NCT2 has no dated version at all, NCT3 failed the date rules
     assert out[0]["version_check"] == "plan_names_target" and out[0]["version_date"] == "2012-01-01"
-    assert out[1]["version_check"] == "no_version_before_disclosure"
-    assert len(out) == 2
+    early = gate[0] | {"disclosure": "2010-01-10"}
+    assert list(G.check_versions([early], G.load_snapshots(tmp_path)))[0]["version_check"] == "no_version_before_disclosure"
+    bare = gate[0] | {"targets": []}
+    assert list(G.check_versions([bare], G.load_snapshots(tmp_path)))[0]["version_check"] == "no_target"
 
 
 def test_parse_study_reads_the_api_fields():

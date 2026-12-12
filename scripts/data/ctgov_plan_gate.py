@@ -198,6 +198,8 @@ def targets(row: dict, d: dict) -> list[dict]:
         if t and key not in seen:
             seen.add(key)
             out.append({"outcome": t, "timeframe": tf, "pool": e["pool"]})
+    if not out and row.get("estimates"):   # estimates without a named outcome: the registry primary outcomes stand in
+        out = [{"outcome": o.get("measure"), "timeframe": o.get("timeFrame"), "pool": "current_primary"} for o in prim]
     return out
 
 
@@ -287,7 +289,7 @@ def load_snapshots(folder: Path) -> dict[str, list[dict]]:
 
 def check_versions(gate_rows, snaps: dict[str, list[dict]]):
     for g in gate_rows:
-        if g["gate"] != "G3_prospective":
+        if g["gate"] != "G3_prospective" or g["nct_id"] not in snaps:   # only trials that have some dated version
             continue
         disc = day(g["disclosure"])
         vs = [v for v in snaps.get(g["nct_id"], []) if day(v["public_date"]) and day(v["public_date"]) < disc]
@@ -297,10 +299,11 @@ def check_versions(gate_rows, snaps: dict[str, list[dict]]):
         v = max(vs, key=lambda v: day(v["public_date"]))
         m = [{"outcome": t["outcome"], "timeframe": t["timeframe"], "match": outcome_match(t, v["primary_outcomes"])}
              for t in g.get("targets", [])]
-        verdict = ("plan_names_target" if any(x["match"] == "exact" for x in m) else
+        verdict = ("no_target" if not m else
+                   "plan_names_target" if any(x["match"] == "exact" for x in m) else
                    "time_frame_differs" if any(x["match"] == "title_only" for x in m) else "plan_differs")
         yield {"nct_id": g["nct_id"], "version_check": verdict, "version_date": v["public_date"],
-               "version_source": v["source"], "targets": m}
+               "version_source": v["source"], "targets": m, "planned_primary": v["primary_outcomes"]}
 
 
 # ---------- fetch captures (needs access to web.archive.org) ----------
