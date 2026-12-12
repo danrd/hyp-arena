@@ -6,7 +6,7 @@
 id: blind-review-standard
 version: 1
 date: 2026-12-12
-status: draft, set on the first blind review (PMID 40522955); revised after the next reviews
+status: draft, set on two blind reviews (PMID 40522955 worms; 24244361 cells and worms); revised after the next reviews
 
 why: >
   The ten manual reviews of batch 2 (reviews/full-paper-batch-02-2026-11-21/*-article-review.json) are corrected
@@ -48,18 +48,24 @@ unit_of_result:
     - "a result stated only in the discussion: a row with location full_text"
     - "a result whose data are only in a supplement or an image not supplied: a row from the sentence, with a note"
     - "a summary over figure-only time points (\"from Day 6 to late life\"): one row with that time range"
+    - "a result stated with data not shown or not illustrated: a row from the sentence, with a note"
+    - "one sentence about several arms (\"neither insulin nor CA modified ...\"): one row per arm"
+    - "a statement over a concentration range (\"CA (5–100 µM) ... concentration-dependent increase\"): one row with an arm
+      for the range, unless the text gives values per concentration"
+    - "a contrast inducing the disease or stress model (high glucose vs control): a row like any other"
 
 fields:
   outcome: what was measured (assay, reporter, endpoint), not the authors' interpretation of it; e.g. hsp-4::GFP
            fluorescence, even where a sentence calls it UPRmt
-  index_arm: the treated or perturbed arm
+  index_arm: the treated or perturbed arm; in a dose-vs-dose contrast the higher dose
   comparator: its own control in the same background and assay
   direction: >
     in the outcome's own terms; no_effect when the test is not significant or the authors report no change, whatever
     the sign of the point estimate (the estimate goes to effect_reported); increase/decrease without a test only when
     the authors state it as a finding
-  significance: significant / not_significant from a printed test, p value, CI or explicit wording; otherwise
-                not_tested
+  significance: >
+    significant / not_significant from a printed test, p value, CI or explicit wording tied to this contrast;
+    otherwise not_tested, including when stars in a figure legend cannot be attributed to the contrast from the text
   effect_reported: numbers as printed (means with SD/SE, medians, ratios), never recomputed
   time_point: as printed; stratum and stratum_value when the row is one sex, dose, age group or subgroup
   notes: every inconsistency inside the paper (text vs table, mislabelled reporter, a discussion sentence contradicted
@@ -67,8 +73,10 @@ fields:
 
 scoring:
   pairing: >
-    rows pair by quoted-span overlap, outcome name, contrast (arms matched across readings by label, dose and
-    co-interventions), time point and stratum; another time point or stratum never pairs; one-to-one, greedy by score
+    rows pair by quoted-span overlap, outcome name (with a short synonym list: log-rank / Kaplan-Meier / survival
+    curves; median / 50th percentile; maximal / max), contrast (studies matched by design and context, then arms within
+    the study by label, dose and co-interventions), time point and stratum; the same contrast and endpoint count as a
+    weak outcome match; another time point or stratum never pairs; one-to-one, greedy by score
   categories:
     paired: compared field by field
     duplicate: a further candidate row restating a paired reference row (text and table, or a summary without time)
@@ -78,8 +86,9 @@ scoring:
     unpaired_candidate: to adjudication, never counted as false positive before it
   error_classes:
     critical: [direction_opposite, effect_vs_null (effect against null with opposite significance), significance_flip,
-               arms_swapped, number_not_in_source]
+               arms_swapped (contrast reversed but the direction not reversed with it), number_not_in_source]
     minor: [direction_missing, direction_given_for_null, direction_other, significance_missing, not_tested_vs_test,
+            contrast_reversed (the other orientation with the direction reversed accordingly, or a null result),
             time_point, stratum, comparison_type]
   metrics:
     recall: paired reference rows / reference rows, overall and by location (table, results, full_text), result type

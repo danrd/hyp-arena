@@ -50,12 +50,36 @@ def test_arms_are_matched_by_label_not_by_id():
 
 def test_critical_errors_are_classified():
     rep = run([row("c1", "o1", Q1, "decrease", "significant"),
-               row("c2", "o2", Q3, "decrease", "not_significant", "Day 9"),
-               row("c3", "o2", Q2, "no_effect", "not_tested", "Day 3", arms=("a1", "a2"), index="a1")])
+               row("c2", "o2", Q3, "decrease", "not_significant", "Day 9")])
     assert rep["errors"]["critical:direction_opposite"] == 1
     assert rep["errors"]["critical:significance_flip"] == 1
-    assert rep["errors"]["critical:arms_swapped"] == 1
-    assert rep["rows_with_critical_error"] == 3
+    assert rep["rows_with_critical_error"] == 2
+
+
+def test_reversed_contrast_is_an_error_only_when_the_direction_does_not_flip_with_it():
+    wrong = run([row("c1", "o1", Q1, "increase", "significant", arms=("a1", "a2"), index="a1")])
+    assert wrong["errors"] == {"critical:arms_swapped": 1}
+    consistent = run([row("c1", "o1", Q1, "decrease", "significant", arms=("a1", "a2"), index="a1")])
+    assert consistent["errors"] == {"minor:contrast_reversed": 1}
+    null = run([row("c1", "o2", Q2, "no_effect", "not_tested", "Day 3", arms=("a1", "a2"), index="a1")])
+    assert null["rows_with_critical_error"] == 0
+
+
+def test_arms_are_matched_within_the_same_study():
+    two = {"skeleton": {
+        "studies": [{"id": "s1", "design": "cells"}, {"id": "s2", "design": "animal"}],
+        "arms": [{"id": "c0", "study_id": "s1", "intervention": {"label": "control"}},
+                 {"id": "c5", "study_id": "s1", "intervention": {"label": "drug X"}, "dose": "5 uM"},
+                 {"id": "w0", "study_id": "s2", "intervention": {"label": "control"}},
+                 {"id": "w5", "study_id": "s2", "intervention": {"label": "drug X"}, "dose": "5 uM"}],
+        "outcomes": [], "results": []}}
+    cand = {"skeleton": {
+        "studies": [{"id": "x", "design": "animal"}, {"id": "y", "design": "cells"}],
+        "arms": [{"id": "k5", "study_id": "x", "intervention": {"label": "drug X 5 uM"}},
+                 {"id": "m5", "study_id": "y", "intervention": {"label": "drug X 5 uM"}}],
+        "outcomes": [], "results": []}}
+    amap = k.arm_map(k.Reading(two, TEXT, "r"), k.Reading(cand, TEXT, "c"))
+    assert amap["k5"][0] == "w5" and amap["m5"][0] == "c5"
 
 
 def test_number_absent_from_source_is_critical():

@@ -40,8 +40,15 @@ def norm(s) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip().lower()
 
 
+SYNONYMS = {"log-rank": "survival", "logrank": "survival", "kaplan-meier": "survival", "kaplan": "survival",
+            "meier": "survival", "curves": "survival", "curve": "survival", "km": "survival",
+            "median": "median", "50th": "median", "percentile": "median",
+            "maximal": "max", "maximum": "max", "max": "max"}
+
+
 def tokens(s) -> set[str]:
-    return {t for t in re.findall(r"[a-z0-9][a-z0-9\-\.]*", norm(s).replace("μ", "u")) if t not in STOP}
+    raw = re.findall(r"[a-z0-9][a-z0-9\-\.]*", norm(s).replace("μ", "u"))
+    return {SYNONYMS.get(t, t) for t in raw if t not in STOP}
 
 
 def jaccard(a: set, b: set) -> float:
@@ -91,6 +98,7 @@ class Reading:
         sk = reply.get("skeleton", reply)
         self.label = label
         self.arms = {a["id"]: a for a in sk.get("arms", [])}
+        self.studies = {st["id"]: st for st in sk.get("studies", [])}
         self.outcomes = {o["id"]: o for o in sk.get("outcomes", [])}
         self.rows = []
         for r in sk.get("results", []):
@@ -128,11 +136,32 @@ def arm_tokens(text: str) -> set[str]:
     return tokens(text) - {"rnai", "activated", "uprmt", "uprer", "wild", "type", "wild-type", "fed"}
 
 
+def study_map(ref: Reading, cand: Reading) -> dict:
+    """Candidate study -> reference study by design, then context words (species, strain, population, system)."""
+    def ctx(st):
+        c = st.get("context") or {}
+        return tokens(" ".join(str(c.get(k) or "") for k in ("species", "strain", "population", "system")))
+    out = {}
+    for cid, cs in cand.studies.items():
+        best = max(((float(cs.get("design") == rs.get("design")) + jaccard(ctx(cs), ctx(rs)), rid)
+                    for rid, rs in ref.studies.items()), default=(0.0, None))
+        out[cid] = best[1]
+    return out
+
+
 def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
-    """Candidate arm -> reference arm: one-to-one greedy by token similarity, then leftovers to their best match."""
+    """Candidate arm -> reference arm within the mapped study: one-to-one greedy by token similarity, then leftovers
+    to their best match."""
+    smap = study_map(ref, cand)
     rt = {rid: arm_tokens(ref.arm_text(rid)) for rid in ref.arms}
     ct = {cid: arm_tokens(cand.arm_text(cid)) for cid in cand.arms}
-    sims = sorted(((jaccard(ct[c], rt[r]), c, r) for c in ct for r in rt), key=lambda x: (-x[0], x[1], x[2]))
+
+    def same_study(c, r):
+        cs, rs = cand.arms[c].get("study_id"), ref.arms[r].get("study_id")
+        return not smap or cs not in smap or smap[cs] is None or smap[cs] == rs
+
+    sims = sorted(((jaccard(ct[c], rt[r]), c, r) for c in ct for r in rt if same_study(c, r)),
+                  key=lambda x: (-x[0], x[1], x[2]))
     out, used = {}, set()
     for s, c, r in sims:
         if c not in out and r not in used and s > 0:
@@ -162,6 +191,8 @@ def pair_score(r, c, amap) -> tuple[float, bool, bool]:
     ov = overlap(r["span"], c["span"])
     os_ = max(name_sim(tokens(r["outcome"]), tokens(c["outcome"])), name_sim(tokens(r["outcome_name"]), tokens(c["outcome_name"])))
     cs, swapped = contrast_score(r, c, amap)
+    if cs == 1.0 and r["endpoint"] == c["endpoint"] != "unknown":   # same contrast and endpoint, other wording
+        os_ = max(os_, 0.5)
     tm = 1.0 if r["time"] == c["time"] else (0.5 if (not r["time"] or not c["time"]) else 0.0)
     st = 1.0 if r["stratum"] == c["stratum"] else (0.5 if "all" in (r["stratum"][0], c["stratum"][0]) else 0.0)
     if (ov == 0 and os_ < 0.2) or tm == 0.0 or st == 0.0:   # another time point or stratum is another result row
@@ -192,8 +223,13 @@ def field_errors(r, c, swapped, text) -> list[dict]:
         errs.append({"class": "minor", "type": "significance_missing", "ref": rs})
     elif rs != cs:
         errs.append({"class": "minor", "type": "not_tested_vs_test", "ref": rs, "cand": cs})
-    if swapped:
-        errs.append({"class": "critical", "type": "arms_swapped"})
+    if swapped:   # the candidate wrote the contrast the other way round
+        flip = {"increase": "decrease", "decrease": "increase"}
+        errs = [e for e in errs if e["type"] not in ("direction_opposite", "direction_other")]
+        if rd in EFFECT and cd in EFFECT and cd == rd:
+            errs.append({"class": "critical", "type": "arms_swapped", "ref": rd, "cand": cd})
+        else:
+            errs.append({"class": "minor", "type": "contrast_reversed", "ref": rd, "cand": flip.get(cd, cd)})
     flat = re.sub(r"[\s   ]", "", text)
     bad = [n for n in numbers(c["effect"]) if n not in flat]
     if bad:
