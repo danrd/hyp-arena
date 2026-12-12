@@ -8,14 +8,16 @@ Spec: specs/reading/blind-review-standard-2026-12-12.yaml. Free and deterministi
 
 A result row is one outcome x contrast (index arm vs comparator arm) x time point x stratum. Rows of two readings are
 paired by a score over: overlap of the quoted source spans, outcome name, the contrast (arms are matched by their
-labels and doses, since each reading numbers arms on its own), time point and stratum. Pairing is one-to-one and
+labels and doses, and by the rows of both readings that quote the same passage, since each reading numbers arms
+on its own), time point and stratum. Pairing is one-to-one and
 greedy by score; a candidate row that pairs with an already paired reference row as well as its partner is a duplicate,
 not a false positive. Unpaired candidate rows are not errors yet: they go to adjudication, because a blind reference
 can miss results too.
 
 Field errors on paired rows (spec `error_classes`): critical = opposite direction, effect vs null with the opposite
 significance, significant vs not significant, index and comparator swapped, a number in effect_reported that is absent
-from the source text; minor = time point, stratum, comparison type, not_tested vs a test result, outcome naming.
+from the source text; minor = time point, stratum, comparison type, another comparator for the same index arm, not_tested vs a test
+result, outcome naming.
 The report never prints source text beyond the quotes the readings themselves contain; it belongs with the private
 data (longevity-kg), not in this repository.
 """
@@ -32,6 +34,8 @@ STOP = {"the", "of", "in", "and", "a", "an", "to", "at", "on", "for", "by", "wit
         "groups", "worms", "mice", "rats", "flies", "animals", "treated", "treatment", "control", "mean", "rate"}
 EFFECT = {"increase", "decrease"}
 PAIR_THRESHOLD = 0.45
+CONTROL = re.compile(r"\b(control|untreated|vehicle|placebo|sham|alone)\b")
+VOTE_BELOW = 0.34   # arms whose best label similarity is below this are mapped with row votes as well
 
 
 # ---------- normalisation ----------
@@ -123,7 +127,7 @@ class Reading:
     def arm_text(self, arm_id) -> str:
         a = self.arms.get(arm_id) or {}
         dose = a.get("dose") or ""
-        if re.match(r"^\s*0(\.0+)?\b", dose):   # a zero dose is the control, not a dose
+        if re.match(r"^\s*0(\.0+)?(?![\d.,])", dose):   # a zero dose is the control, not a dose (0.5 mM is a dose)
             dose = ""
         parts = [(a.get("intervention") or {}).get("label"), a.get("name"), dose, a.get("regimen"),
                  " ".join(a.get("co_interventions") or [])]
@@ -133,6 +137,7 @@ class Reading:
 def arm_tokens(text: str) -> set[str]:
     """Arm description tokens; a word negated by no/without/untreated/vehicle is dropped ('no metformin' = control)."""
     text = re.sub(r"\b(no|without|untreated|non-treated|vehicle)\s+[\w\-]+", " ", norm(text))
+    text = re.sub(r"[()\[\]]|::|[Δδ]", " ", text)   # daf-16(mu86), DAF-16::GFP and Δdaf-16 all share daf-16
     return tokens(text) - {"rnai", "activated", "uprmt", "uprer", "wild", "type", "wild-type", "fed"}
 
 
@@ -150,8 +155,8 @@ def study_map(ref: Reading, cand: Reading) -> dict:
 
 
 def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
-    """Candidate arm -> reference arm within the mapped study: one-to-one greedy by token similarity, then leftovers
-    to their best match."""
+    """Candidate arm -> reference arm within the mapped study: one-to-one greedy by token similarity plus votes of rows
+    quoting the same passage, then leftovers to a free reference arm, then to their best match."""
     smap = study_map(ref, cand)
     rt = {rid: arm_tokens(ref.arm_text(rid)) for rid in ref.arms}
     ct = {cid: arm_tokens(cand.arm_text(cid)) for cid in cand.arms}
@@ -160,12 +165,70 @@ def arm_map(ref: Reading, cand: Reading) -> dict[str, tuple[str, float]]:
         cs, rs = cand.arms[c].get("study_id"), ref.arms[r].get("study_id")
         return not smap or cs not in smap or smap[cs] is None or smap[cs] == rs
 
-    sims = sorted(((jaccard(ct[c], rt[r]), c, r) for c in ct for r in rt if same_study(c, r)),
+    # rows of both readings that quote the same passage about a similar outcome vote for their arms being the same
+    # arms: labels alone fail when one reading names an arm "PM 30 mg/mL" and the other "N2, OP50 plus paramylon".
+    # A candidate row that matches k reference rows (one sentence about several groups) gives each a 1/k vote.
+    votes: dict[str, Counter] = defaultdict(Counter)
+    comp_votes: dict[str, Counter] = defaultdict(Counter)
+    j = lambda x, y: jaccard(ct.get(x, set()), rt.get(y, set()))
+    for c in cand.rows:
+        hits = [r for r in ref.rows if overlap(r["span"], c["span"]) >= 0.5
+                and name_sim(tokens(r["outcome_name"]), tokens(c["outcome_name"])) >= 0.3]
+        for r in hits:
+            w = 1.0 / len(hits)
+            # only the index arm votes: two readings of one sentence often pick different comparators (combination
+            # vs control in one, vs a single agent in the other), but rarely a different treated arm
+            ci, cc, ri, rc = c["index"], c["comparator"], r["index"], r["comparator"]
+            if cc and rc and j(ci, rc) + j(cc, ri) > j(ci, ri) + j(cc, rc):   # reversed contrast
+                ri, rc = rc, ri
+            if ci and ri:
+                votes[ci][ri] += w
+            if cc and rc:   # used only for an arm nothing else places (a control labelled just "control")
+                comp_votes[cc][rc] += w
+    label_best = {c: max((j(c, r) for r in rt), default=0.0) for c in ct}
+
+    def sim(c, r):
+        # votes only settle arms without a clear label match: a clear label is not overruled by noisy votes
+        total, ctotal = sum(votes[c].values()), sum(comp_votes[c].values())
+        tie = 0.01 * comp_votes[c][r] / ctotal if ctotal else 0.0   # comparator votes only break ties
+        if label_best[c] >= VOTE_BELOW or not total:
+            return j(c, r) + tie
+        return j(c, r) + 0.5 * votes[c][r] / total + tie
+
+    def is_ctl(reading, a):
+        """Named a control by its own label (not by a co-intervention), and not a combination ('control RNAi + PM')."""
+        arm = reading.arms.get(a) or {}
+        label = norm(" ".join(filter(None, [(arm.get("intervention") or {}).get("label"), arm.get("name")])))
+        return bool(CONTROL.search(label)) and not re.search(r"\+|\bplus\b", label)
+    ctl_studies = {ref.arms[r].get("study_id") for r in rt if is_ctl(ref, r)}
+
+    def allowed(c, r):   # an arm named a control maps only onto a control arm, when its study has one
+        if not same_study(c, r):
+            return False
+        if is_ctl(cand, c) and ref.arms[r].get("study_id") in ctl_studies:
+            return is_ctl(ref, r)
+        return True
+
+    sims = sorted(((sim(c, r), c, r) for c in ct for r in rt if allowed(c, r)),
                   key=lambda x: (-x[0], x[1], x[2]))
     out, used = {}, set()
     for s, c, r in sims:
         if c not in out and r not in used and s > 0:
             out[c] = (r, s); used.add(r)
+    best = defaultdict(float)
+    for s, c, r in sims:
+        best[c] = max(best[c], s)
+    for c in sorted(ct):   # an arm without any shared word or vote: where it stands as comparator in the same rows
+        if c not in out and best[c] == 0:
+            rs = [r for r in comp_votes[c] if allowed(c, r)]
+            if rs:
+                r = max(rs, key=lambda x: (comp_votes[c][x], x))
+                out[c] = (r, 0.0); used.add(r)
+    for c in sorted(ct):   # otherwise a free arm first (a control arm to a free control arm)
+        if c not in out and best[c] == 0:
+            rs = [r for r in sorted(rt) if r not in used and allowed(c, r)]
+            if rs:
+                out[c] = (rs[0], 0.0); used.add(rs[0])
     for s, c, r in sims:
         if c not in out:
             out[c] = (r, s)
@@ -204,8 +267,11 @@ def pair_score(r, c, amap) -> tuple[float, bool, bool]:
 
 # ---------- field comparison ----------
 
-def field_errors(r, c, swapped, text) -> list[dict]:
+def field_errors(r, c, swapped, text, amap=None) -> list[dict]:
     errs = []
+    if amap is not None and not swapped and r["comparator"] and c["comparator"] \
+            and amap.get(c["index"], (None, 0))[0] == r["index"] and amap.get(c["comparator"], (None, 0))[0] != r["comparator"]:
+        errs.append({"class": "minor", "type": "comparator_other", "ref": r["comparator"], "cand": c["comparator"]})
     rd, cd, rs, cs = r["direction"], c["direction"], r["significance"], c["significance"]
     if rd in EFFECT and cd in EFFECT and rd != cd:
         errs.append({"class": "critical", "type": "direction_opposite", "ref": rd, "cand": cd})
@@ -306,7 +372,7 @@ def score(text: str, ref: Reading, cand: Reading) -> dict:
     paired_c = {p[1] for p in pairs} | {d[1] for d in dup}
     details, err_count, rows_with_critical = [], Counter(), 0
     for rid, cid, s, sw in pairs:
-        errs = field_errors(R[rid], C[cid], sw, text)
+        errs = field_errors(R[rid], C[cid], sw, text, amap)
         err_count.update(f"{e['class']}:{e['type']}" for e in errs)
         rows_with_critical += any(e["class"] == "critical" for e in errs)
         details.append({"ref": rid, "cand": cid, "score": round(s, 3), "errors": errs})

@@ -98,7 +98,9 @@ scoring:
                arms_swapped (contrast reversed but the direction not reversed with it), number_not_in_source]
     minor: [direction_missing, direction_given_for_null, direction_other, significance_missing, not_tested_vs_test,
             contrast_reversed (the other orientation with the direction reversed accordingly, or a null result),
-            time_point, stratum, comparison_type]
+            time_point, stratum, comparison_type,
+            comparator_other (the same index arm against another comparator, e.g. knockdown + drug vs knockdown alone
+            in the reference and vs control RNAi + drug in the candidate, both readings of one sentence)]
   metrics:
     recall: paired reference rows / reference rows, overall and by location (table, results, full_text), result type
             (effect, null) and endpoint

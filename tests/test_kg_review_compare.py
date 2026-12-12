@@ -142,3 +142,55 @@ def test_a_coarse_row_merges_only_rows_with_its_comparator_and_direction():
     assert rep["paired"] == 1 and rep["merged"] == 1
     assert [m["ref"] for m in rep["merged_detail"]] == ["r2"]
     assert [m["id"] for m in rep["missed_reference_rows"]] == ["r3"]
+
+
+def test_a_dose_below_one_is_a_dose_not_a_zero_control():
+    rd = {"skeleton": {"arms": [{"id": "z", "study_id": "s1", "intervention": {"label": "drug"}, "dose": "0 mM"},
+                                {"id": "h", "study_id": "s1", "intervention": {"label": "drug"}, "dose": "0.5 mM"}],
+                       "outcomes": [], "results": []}}
+    r = k.Reading(rd, TEXT, "r")
+    assert r.arm_text("z") == "drug" and r.arm_text("h") == "drug 0.5 mM"
+
+
+def _multi(arms, rows):
+    return {"skeleton": {"studies": [{"id": "s1", "design": "animal"}], "arms": arms,
+                         "outcomes": [{"id": "o1", "study_id": "s1", "name": "lifespan"}], "results": rows}}
+
+
+T2 = ("In control worms, PM extended the lifespan by 10%. In contrast, this effect was not found in knockdown worms. "
+      "The lifespan of mutant worms fed PM was comparable to that of mutant worms fed OP50 alone.")
+S1, S2, S3 = T2.split(". ")[0] + ".", T2.split(". ")[1] + ".", T2.split(". ")[2]
+
+
+def test_weak_labels_are_mapped_by_rows_quoting_the_same_passage_and_controls_onto_controls():
+    ref = _multi([{"id": "a1", "study_id": "s1", "intervention": {"label": "NL2099, control RNAi (empty vector)"}},
+                  {"id": "a2", "study_id": "s1", "intervention": {"label": "NL2099, control RNAi + paramylon"}, "dose": "30 mg/mL"},
+                  {"id": "a3", "study_id": "s1", "intervention": {"label": "NL2099, clec-196 RNAi"}},
+                  {"id": "a4", "study_id": "s1", "intervention": {"label": "NL2099, clec-196 RNAi + paramylon"}, "dose": "30 mg/mL"},
+                  {"id": "a5", "study_id": "s1", "intervention": {"label": "CF1038 daf-16(mu86), OP50 alone"}},
+                  {"id": "a6", "study_id": "s1", "intervention": {"label": "CF1038 daf-16(mu86), OP50 plus paramylon"}},
+                  {"id": "a7", "study_id": "s1", "intervention": {"label": "TJ356 DAF-16::GFP, OP50 alone"}}],
+                 [row("r1", "o1", S1, "increase", "not_tested", arms=("a2", "a1"), index="a2"),
+                  row("r2", "o1", S2, "no_effect", "not_tested", arms=("a4", "a3"), index="a4"),
+                  row("r3", "o1", S3, "no_effect", "not_tested", arms=("a6", "a5"), index="a6")])
+    cand = _multi([{"id": "x1", "study_id": "s1", "intervention": {"label": "Control RNAi"}},
+                   {"id": "x2", "study_id": "s1", "intervention": {"label": "Control RNAi + PM"}},
+                   {"id": "x3", "study_id": "s1", "intervention": {"label": "clec-196 RNAi"}},
+                   {"id": "x4", "study_id": "s1", "intervention": {"label": "clec-196 RNAi + PM"}},
+                   {"id": "x5", "study_id": "s1", "intervention": {"label": "Δdaf-16"}},
+                   {"id": "x6", "study_id": "s1", "intervention": {"label": "Δdaf-16 + PM"}}],
+                  [row("c1", "o1", S1, "increase", "not_tested", arms=("x2", "x1"), index="x2"),
+                   row("c2", "o1", S2, "no_effect", "not_tested", arms=("x4", "x3"), index="x4"),
+                   row("c3", "o1", S3, "no_effect", "not_tested", arms=("x6", "x5"), index="x6")])
+    amap = k.arm_map(k.Reading(ref, T2, "r"), k.Reading(cand, T2, "c"))
+    assert {c: r for c, (r, _) in amap.items()} == {"x1": "a1", "x2": "a2", "x3": "a3", "x4": "a4", "x5": "a5", "x6": "a6"}
+
+
+def test_another_comparator_for_the_same_index_arm_is_a_minor_error():
+    arms = [{"id": "a1", "study_id": "s1", "intervention": {"label": "untreated control"}},
+            {"id": "a2", "study_id": "s1", "intervention": {"label": "drug X"}, "dose": "50 mM"},
+            {"id": "a3", "study_id": "s1", "intervention": {"label": "drug Y"}, "dose": "5 mM"}]
+    ref = reading([row("r1", "o1", Q1, "increase", "significant")], arms)
+    cand = reading([row("c1", "o1", Q1, "increase", "significant", arms=("a2", "a3"))], arms)
+    rep = k.score(TEXT, k.Reading(ref, TEXT, "ref"), k.Reading(cand, TEXT, "cand"))
+    assert rep["paired"] == 1 and rep["errors"] == {"minor:comparator_other": 1}
