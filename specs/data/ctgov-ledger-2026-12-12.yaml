@@ -1,0 +1,43 @@
+id: ctgov-ledger-2026-12-12
+written_on: 2026-12-12
+status: implemented (scripts/data/ctgov_ledger.py, scripts/data/ctgov_plan_gate.py); first run 2026-12-12, results in the private repository
+user_decisions: >-
+  2026-12-12: process the CT.gov registry mass for the benchmark efficiently: one state ledger per NCT instead of many
+  delivery ZIPs; cheap mandatory conditions (public plan before disclosure) before any semantic or model work; mass runs
+  only after a control sample passes.
+where: "code and rules here; the ledger, dates, gate results and captures in the private repository longevity-kg and its Drive folder (they quote registry text and private decisions)"
+
+question: >-
+  Which ClinicalTrials.gov trials holding a between-group estimate can still become benchmark points, and which condition
+  is open for each? The ledger collects what the deliveries already say; the plan gate decides, from dates and dated record
+  versions only, whether a public plan naming the target outcome preceded the first disclosure.
+
+ledger:
+  inputs: "the deliveries listed in ctgov_ledger.SOURCES (roster of 76,603 trials with a registry result, three group-table passes, the six recovery queues of 2026-12-11 and their audits, the Hydrogen deliveries and rechecks, eligibility and missed-comparison decisions); the private manifest maps each path to its Drive file"
+  row: "nct_id, title, registry dates and triage, every estimate with its pool, recovery statuses (queue, script state, audit verdict, route, Hydrogen state, recheck status, bulk audit, misses, eligibility decisions), outstanding queues, stage, next_action"
+  audit_verdict: "the submission audit rule (audit_returned.py 2026-12-11): failed_numbers if any issue other than the missing verbatim quote; method_review if a method or scope flag; else verified"
+  later_answers_win: "for the control hundred of the recheck, the negative-audit and clarification answers replace the first answer"
+  stages: "first that holds: released (a release point) > blocked (only estimate blocked for a critical error) > candidate (recheck-verified, alternative or missed-verified estimate) > verified_draft (registry analysis that passed the basic check, or a recovery draft the audit verified) > draft (computed from group tables) > recovery_open > external_queue > no_estimate"
+  accepts_nothing: "the ledger never accepts a point; acceptance stays with the benchmark master database and its two independent checks"
+
+plan_gate:
+  dates: "current record from the official API v2 (first posted, primary completion and its type, results first posted, last update, primary outcomes); a month-precision date is read as the month's last day"
+  disclosure: "earliest known disclosure = registry results first posted, or an earlier verified disclosure date when the roster carries one; a publication found later moves it earlier and the gate is rerun"
+  rules:
+    G0_no_dates: "the API does not return the record or a date is missing"
+    G1_plan_not_before_disclosure: "first posted on or after the disclosure: the registry plan cannot qualify; only an independently dated protocol"
+    G2_registered_after_completion: "first posted after primary completion: the plan was public only after the data existed; needs a dated protocol or SAP before completion"
+    G3_prospective: "first posted before completion and disclosure: qualifies if the record version public before disclosure names the target outcome"
+  versions:
+    sources: "any dated record version: an Internet Archive capture (public date = capture day), a Record History version saved elsewhere, an AACT-derived export; API v2 JSON or a legacy ct2/show page reduced to its primary outcomes"
+    choice: "the latest version public strictly before disclosure"
+    match: "normalised title and time frame of a planned primary outcome against the target: plan_names_target (exact), time_frame_differs (title only), plan_differs (no title), no_version_before_disclosure"
+    limits: "a later version change that keeps the title is not detected; a capture is evidence of what was public on its day only; the availability index returns the closest capture, not the earliest, so 'not found' is not 'absent'"
+  wayback: "availability index only (archive.org/wayback/available) for ct2/show and, for disclosures after 2023-03, the API v2 and /study/ pages; capture download needs web.archive.org"
+  accepts_nothing: "passing the gate opens the semantic checks (groups, direction, population, method); it does not accept a point"
+
+decision_rules:
+  order: "plan gate before semantic or model work; a trial failing G1 or G2 leaves the registry route and enters the dated-protocol search only if worth it"
+  mass_runs: "a model run over a queue starts only after a stratified control sample of 50-100 rows per queue passes with 0 critical errors (rule of the 2026-12-11 recheck, kept)"
+
+result_2026_12_12: "see longevity-kg hypothesis_sources/benchmark-main-2026-12-02/ctgov-ledger/README.md"
