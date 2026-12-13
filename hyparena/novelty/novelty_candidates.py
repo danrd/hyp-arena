@@ -11,6 +11,7 @@ The same ordering derives the expected answer from per-source truth (`_axes`) in
 from __future__ import annotations
 
 import itertools
+import re
 from typing import Any, Iterable, Optional
 
 from hyparena.novelty.novelty_v52 import project_v52, verify_and_reduce_novelty_v52
@@ -23,6 +24,80 @@ TIE_BREAKS: dict[str, tuple[str, ...]] = {
 }
 DEFAULT_TIE_BREAK = "factor_first"
 
+# Maturity of a precedent = maturity of its source group (owner decision 2026-12-13): the reader's own maturity label is
+# replaced by code. Group of candidate c (c at or above the claim level): candidates d also at or above the claim level
+# with factor gap(d) <= factor gap(c) (a sibling never matures an exact precedent) and condition gap(d) <= condition
+# gap(c) + CONDITION_TOLERANCE (an adjacent condition counts, an unrelated one does not).
+MATURITY_MODES = ("group", "reader")
+DEFAULT_MATURITY = "group"
+CONDITION_TOLERANCE = 1
+_PHASE = re.compile(r"phase:\s*([A-Za-z0-9_ ,/]+)", re.I)
+_ALLOC = re.compile(r"allocation:\s*([A-Za-z_]+)", re.I)
+_ENROLL = re.compile(r"enrollment:\s*(\d+)", re.I)
+
+
+def source_strength(paper: dict[str, Any]) -> dict[str, bool]:
+    """Design strength of one source: `known` (design readable), `rct2` (randomized phase 2+, or NA with n >= 100),
+    `rct3` (randomized phase 3/4, NA with n >= 300, or a meta-analysis)."""
+    design = str(paper.get("design") or "").lower()
+    text = str(paper.get("text") or "")
+    if "meta" in design:
+        return {"known": True, "rct2": True, "rct3": True}
+    ph = _PHASE.search(text)
+    al = _ALLOC.search(text)
+    en = _ENROLL.search(text)
+    non_random = bool(re.search(r"non[- ]?randomi", design))
+    randomized = (al.group(1).upper() == "RANDOMIZED") if al else (not non_random and ("rct" in design or "randomi" in design))
+    if not ph and not randomized:
+        return {"known": False, "rct2": False, "rct3": False}
+    phases = {x.strip().upper() for x in re.split(r"[,/]", ph.group(1))} if ph else set()
+    n = int(en.group(1)) if en else 0
+    na = (not phases) or bool(phases & {"NA", "N"})
+    rct2 = randomized and (bool(phases & {"PHASE2", "PHASE3", "PHASE4"}) or (na and n >= 100))
+    rct3 = randomized and (bool(phases & {"PHASE3", "PHASE4"}) or (na and n >= 300))
+    return {"known": True, "rct2": rct2, "rct3": rct3}
+
+
+def group_maturity(claim_system: str, group: list[dict[str, Any]]) -> str:
+    """Human level with readable trial design: one randomized phase 3/4 trial (or meta-analysis) or two randomized
+    phase 2+ trials -> established. Otherwise (animal, cells, human literature without design): >= 3 sources."""
+    if claim_system == "human_in_vivo":
+        st = [source_strength(p) for p in group]
+        if any(x["known"] for x in st):
+            est = any(x["rct3"] for x in st) or sum(x["rct2"] for x in st) >= 2
+            return "established_same_level" if est else "early_same_level"
+    return "established_same_level" if len(group) >= 3 else "early_same_level"
+
+
+def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
+                         condition_tolerance: int = CONDITION_TOLERANCE) -> dict[str, Any]:
+    """Return `raw` with every candidate's `precedent_maturity` replaced by the maturity of its source group."""
+    claim = raw.get("claim_system")
+    by_id = {str(p.get("source_id") or p.get("pmid")): p for p in papers}
+    info = []
+    for c in raw.get("candidates") or []:
+        if not isinstance(c, dict):
+            info.append((c, None, None))
+            continue
+        sid = str(c.get("pmid") or c.get("source_id") or "")
+        pr = project_v52(claim, c.get("prior_system", "none"), c.get("prior_condition_match", "none"),
+                         c.get("prior_factor_match", "none"), "none") if claim else None
+        vec = pr["gap_vector"] if pr and pr["total_gap"] != 5 and sid in by_id else None
+        info.append((c, sid, vec))
+    out = []
+    for c, sid, v in info:
+        if v is None:
+            out.append(c)
+            continue
+        if v["system"] > 0:
+            mat = "lower_level_only"
+        else:
+            ids = sorted({s2 for _, s2, w in info if w is not None and w["system"] == 0 and w["factor"] <= v["factor"]
+                          and w["condition"] <= v["condition"] + condition_tolerance})
+            mat = group_maturity(claim, [by_id[i] for i in ids])
+        out.append({**c, "precedent_maturity": mat})
+    return {**raw, "candidates": out}
+
 
 def candidate_key(proj: dict[str, Any], order: tuple[str, ...], position: int) -> tuple:
     vec = proj["gap_vector"]
@@ -30,10 +105,16 @@ def candidate_key(proj: dict[str, Any], order: tuple[str, ...], position: int) -
 
 
 def reduce_candidates(raw: dict[str, Any], *, papers: list[dict[str, Any]], tie_break: str = DEFAULT_TIE_BREAK,
-                      biblio: Optional[dict[str, Any]] = None) -> dict[str, Any]:
-    """Verify every candidate with the production verifier and keep the closest one (see module doc)."""
+                      biblio: Optional[dict[str, Any]] = None, maturity: str = DEFAULT_MATURITY) -> dict[str, Any]:
+    """Verify every candidate with the production verifier and keep the closest one (see module doc).
+
+    `maturity`: "group" (default) recomputes each candidate's maturity from its source group, "reader" keeps the label."""
     order = TIE_BREAKS[tie_break]
     raw = raw if isinstance(raw, dict) else {}
+    if maturity == "group":
+        raw = apply_group_maturity(raw, papers)
+    elif maturity != "reader":
+        raise ValueError(f"maturity must be one of {MATURITY_MODES}")
     base = {k: v for k, v in raw.items() if k != "candidates"}
     scored = []
     for pos, cand in enumerate(raw.get("candidates") or []):
@@ -52,6 +133,7 @@ def reduce_candidates(raw: dict[str, Any], *, papers: list[dict[str, Any]], tie_
     best["candidates_scored"] = [{"source_id": r["closest_precedent"]["source_id"], "total_gap": r["total_gap"],
                                   "raw_gap_sum": r["raw_gap_sum"], "gap_vector": r["gap_vector"]} for _, r in scored]
     best["tie_break"] = tie_break
+    best["maturity_mode"] = maturity
     return best
 
 

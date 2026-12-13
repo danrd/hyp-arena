@@ -26,7 +26,8 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from hyparena.novelty.novelty_candidates import DEFAULT_TIE_BREAK, TIE_BREAKS, expected_from_axes, reduce_candidates  # noqa: E402
+from hyparena.novelty.novelty_candidates import (  # noqa: E402
+    DEFAULT_MATURITY, DEFAULT_TIE_BREAK, MATURITY_MODES, TIE_BREAKS, expected_from_axes, reduce_candidates)
 from hyparena.novelty.novelty_v52 import verify_and_reduce_novelty_v52  # noqa: E402
 
 AXES = ("prior_system", "prior_condition_match", "prior_factor_match", "precedent_maturity")
@@ -49,11 +50,12 @@ def variables(case: dict[str, Any]) -> dict[str, Any]:
             "papers": public_papers(case)}
 
 
-def score_case(case: dict[str, Any], raw: dict[str, Any], tie_break: str = DEFAULT_TIE_BREAK) -> dict[str, Any]:
+def score_case(case: dict[str, Any], raw: dict[str, Any], tie_break: str = DEFAULT_TIE_BREAK,
+               maturity: str = DEFAULT_MATURITY) -> dict[str, Any]:
     """Reduce a raw reader answer (v5.2 single choice, or per-source `candidates`) and compare with the truth."""
     raw = raw if isinstance(raw, dict) else {}
     if isinstance(raw.get("candidates"), list):
-        red = reduce_candidates(raw, papers=public_papers(case), tie_break=tie_break)
+        red = reduce_candidates(raw, papers=public_papers(case), tie_break=tie_break, maturity=maturity)
     else:
         red = verify_and_reduce_novelty_v52(raw, papers=public_papers(case), biblio=None)
     exp = case["expected"]
@@ -191,8 +193,8 @@ def score_pairs(pairs: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -
 def cmd_score(args: argparse.Namespace) -> dict[str, Any]:
     cases = load_cases(args.cases)
     preds = json.loads(args.pred.read_text(encoding="utf-8")).get("predictions") or {}
-    rows = [score_case(c, preds[c["case_id"]], args.tie_break) for c in cases if c["case_id"] in preds]
-    res: dict[str, Any] = {"n_cases": len(cases), "n_scored": len(rows)}
+    rows = [score_case(c, preds[c["case_id"]], args.tie_break, args.maturity) for c in cases if c["case_id"] in preds]
+    res: dict[str, Any] = {"n_cases": len(cases), "n_scored": len(rows), "tie_break": args.tie_break, "maturity": args.maturity}
     for split in sorted({r["split"] for r in rows}):
         res[str(split)] = summarize([r for r in rows if r["split"] == split])
     res["all"] = summarize(rows)
@@ -268,6 +270,8 @@ def main() -> None:
     s.add_argument("--pairs", type=Path)
     s.add_argument("--out", type=Path)
     s.add_argument("--tie-break", choices=sorted(TIE_BREAKS), default=DEFAULT_TIE_BREAK)
+    s.add_argument("--maturity", choices=MATURITY_MODES, default=DEFAULT_MATURITY,
+                   help="candidates format: group = maturity by source group (code), reader = the reader's label")
     p = sub.add_parser("prompts")
     p.add_argument("--cases", type=Path, nargs="+", required=True)
     p.add_argument("--out", type=Path, required=True)
