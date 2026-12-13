@@ -1,0 +1,43 @@
+id: novelty-dated-benchmark-2026-12-13
+written_on: "2026-12-13"
+status: built_layer_d1_not_run
+scope: >-
+  Judge-free benchmark for the Method v5.2 novelty reader (`v6_rel_pm` + `verify_and_reduce_novelty_v52`).
+  Expected axes are computed by code from dated facts; paper packets are frozen so the reader's judgement
+  is tested separately from retrieval. Data lives in the private knowledge-graph repository; this
+  repository holds the scorer only.
+scorer: scripts/validation/novelty_dated_eval.py
+case_format:
+  case_id: str
+  kind: str            # e.g. t0_before_first, t3_after_three, human_after_all, sibling_only, synonym_trap
+  split: dev | holdout
+  as_of: YYYY-MM-DD
+  claim: str
+  rationale: str
+  papers: "list of packet items as build_papers_packet emits them, plus text; keys starting with '_' are private truth and stripped before rendering"
+  expected:
+    claim_system: human_in_vivo | animal_in_vivo | cells_or_ex_vivo
+    prior_system: [allowed values]
+    prior_condition_match: [allowed values]
+    prior_factor_match: [allowed values]
+    precedent_maturity: [allowed values]
+    precedent_pmids: [any of these is a correct closest precedent; empty = none]
+    total_gap: [allowed values, computed with project_v52 over the allowed axis combinations]
+metrics:
+  - per-axis accuracy (value in the allowed set) after the production verifier
+  - precedent hit (cited id in precedent_pmids, or null when none)
+  - total_gap exact (in allowed set) and within 1
+  - temporal pairs: strict drop rate of total_gap from early to late cutoff for the same claim text
+layers:
+  d1_drugage_dated:
+    truth: "compound x species x year from DrugAge + local PubMed year/abstract; curated class table for same_class"
+    size: {cases: 280, dev: 149, holdout: 131, pairs: 45, compounds: 66}
+    gap_coverage: {0: 38, "0|1": 24, 1: 55, "1|2": 8, 2: 87, 3: 23, 5: 45}
+    oracle_consistency: "100% all axes, pairs 45/45"
+    naive_baselines: {always_no_precedent_gap_acc: 0.161, first_paper_exact_established_gap_acc: 0.457}
+    known_limit: "v5.2 has one animal rank: worm/fly -> mouse precedent gives no system gap"
+  planned:
+    - d2_registry: condition axis via MeSH, human precedents, gap 4
+    - d3_graph: non-lifespan outcomes and cell-level precedents
+    - identity traps beyond synonyms (combination vs component, dose, form, route, regimen)
+run_policy: "the paid `run` sub-command is executed only on an explicit owner decision"
