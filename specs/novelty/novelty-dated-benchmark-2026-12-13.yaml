@@ -1,6 +1,6 @@
 id: novelty-dated-benchmark-2026-12-13
 written_on: "2026-12-13"
-status: built_layer_d1_not_run
+status: built_layers_d1_d2_not_run
 scope: >-
   Judge-free benchmark for the Method v5.2 novelty reader (`v6_rel_pm` + `verify_and_reduce_novelty_v52`).
   Expected axes are computed by code from dated facts; paper packets are frozen so the reader's judgement
@@ -36,8 +36,14 @@ layers:
     oracle_consistency: "100% all axes, pairs 45/45"
     naive_baselines: {always_no_precedent_gap_acc: 0.161, first_paper_exact_established_gap_acc: 0.457}
     known_limit: "v5.2 has one animal rank: worm/fly -> mouse precedent gives no system gap"
+  d2_registry_dated:
+    truth: "CT.gov results-first-posted date; curated agent->class->area and condition->organ tables; one precedent type per packet"
+    size: {cases: 648, dev: 390, holdout: 258, pairs: 85, agents: 55, conditions: 23}
+    gap_coverage: {0: 185, "0|1": 16, 1: 166, "1|2": 14, 2: 100, "2|3": 7, 3: 85, "3|4": 7, 4: 23, 5: 45}
+    maturity_rule: "randomized phase 3 (or NA with n>=300) or >=2 randomized phase 2+ -> established; one randomized phase 2 -> either; else early"
+    oracle_consistency: "100% all axes, pairs 85/85"
+    naive_baselines: {always_no_precedent_gap_acc: 0.069, first_record_exact_established_gap_acc: 0.310}
   planned:
-    - d2_registry: condition axis via MeSH, human precedents, gap 4
     - d3_graph: non-lifespan outcomes and cell-level precedents
     - identity traps beyond synonyms (combination vs component, dose, form, route, regimen)
 run_policy: "the paid `run` sub-command is executed only on an explicit owner decision"
