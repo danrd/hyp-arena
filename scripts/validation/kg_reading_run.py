@@ -27,7 +27,31 @@ from hyparena.reports.usage import summarize as summarize_usage
 from scripts.validation.kg_reading_eval import score_predictions
 
 
+def _override_card_and_claim(case: dict) -> tuple[HypothesisCard, Claim]:
+    """A case may fix its whole claim (rewritten benchmark cases): {"subject", "relation", "object", "qualifiers"}."""
+    o = case["claim_override"]
+    quals = {k: str(v) for k, v in (o.get("qualifiers") or {}).items()}
+    sp, sex = quals.get("species", ""), quals.get("sex", "unknown")
+    meas = quals.get("measure", "")
+    card = HypothesisCard(
+        id=case["case_id"],
+        hypothesis_type="interventional",
+        claim_plain=case["claim_text"],
+        pico={
+            "population": {"species": sp, "sex": sex, "label": quals.get("population") or sp,
+                           **({"age_at_start": quals["age_at_start"]} if quals.get("age_at_start") else {})},
+            "intervention": [{"type": "other", "label": o["subject"]}],
+            "outcome": {"metric": meas, "label": meas},
+        },
+        claims=[Claim(id="c1", subject=o["subject"], relation=o["relation"], object=o["object"],
+                      qualifiers=quals, link="outcome")],
+    )
+    return card, card.claims[0]
+
+
 def _case_to_card_and_claim(case: dict) -> tuple[HypothesisCard, Claim]:
+    if case.get("claim_override"):
+        return _override_card_and_claim(case)
     g = case["gold_observation"]
     claim_text = case["claim_text"]
     iv = g["intervention"]

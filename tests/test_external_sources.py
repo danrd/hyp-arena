@@ -520,6 +520,22 @@ def test_kg_reading_run_null_mutations_keep_a_positive_claim():
         assert _case_to_card_and_claim(case)[1].relation == rel
 
 
+def test_kg_reading_run_claim_override_fixes_the_whole_claim():
+    """A rewritten case states its claim explicitly; gold_observation and mutation_type are then ignored."""
+    pytest.importorskip("httpx")
+    from scripts.validation.kg_reading_run import _case_to_card_and_claim
+
+    case = {"case_id": "C", "claim_text": "drug given at 49 days increases lifespan in npc1(-/-) mice.",
+            "mutation_type": "endpoint_flip", "gold_observation": {"intervention": "other"},
+            "claim_override": {"subject": "drug", "relation": "extends_lifespan_in", "object": "Mus musculus",
+                               "qualifiers": {"species": "Mus musculus", "measure": "lifespan",
+                                              "age_at_start": "49 days", "population": "npc1(-/-) mice"}}}
+    card, cl = _case_to_card_and_claim(case)
+    assert (cl.subject.label, cl.relation, cl.object.label) == ("drug", "extends_lifespan_in", "Mus musculus")
+    assert cl.qualifiers["age_at_start"] == "49 days" and cl.qualifiers["population"] == "npc1(-/-) mice"
+    assert card.pico.population.age_at_start == "49 days" and card.claim_plain == case["claim_text"]
+
+
 def test_report_v2_surfaces_external_dossier_flags():
     """Verify `report_v2.flag_details` emits OpenFDA boxed warning, CT.gov ROB-ME silent trials,
     and CT.gov posted results flags from `external_dossier`."""
