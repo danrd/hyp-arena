@@ -39,12 +39,28 @@ conventions:
       is-a hierarchy (Macular Edema sits under Macular Degeneration), and the C23 / F trees make spurious links.
       Usable for: term -> descriptor, same-or-narrower, and the pairs the table had to exclude. Not usable alone for
       "adjacent". Next check: ICD-11 / ICD-10 blocks through MONDO cross-references.
+    decisions_2026_12_13 (Daniil):
+      - same: a stage or subtype of the same disease (ESRD for CKD); NOT a complication in another organ
+        (diabetic nephropathy or retinopathy is not "the same" as diabetes).
+      - same: a source condition that is a close inclusion of the claim condition (hyperlipidemia for
+        hypercholesterolemia). Broad umbrellas at the level of a system or disease class (cardiovascular disease,
+        cancer, dementia in general) are adjacent, whatever their MeSH depth.
+      - unrelated: comorbid conditions of different organ systems (type 2 diabetes vs heart failure), by the organ
+        system of MeSH / ICD, for a clear rule. The novelty prompt must state this with that example, or models will
+        keep disagreeing with the reference.
+    check_icd_2026_12_13: >
+      MeSH + ICD-10-CM (CDC FY2025; descriptor -> code by MeSH entry terms vs code titles and inclusion terms, MONDO
+      own cross-references, nearest MeSH ancestor) under the decisions above: 97.5 % agreement with the D2 table when
+      "adjacent" = the same ICD block, 91.2 % with the same ICD chapter (chapter E is not an organ system).
+      Details: longevity-kg reviews/novelty-dated-benchmark-2026-12-13/mesh_vs_table.md, icd_rule.py.
     sub_questions:
-      - stage or narrower form of the claim condition (ESRD under CKD) = same  [MeSH and table agree; proposed: decided]
-      - source names a broader parent of the claim condition (hyperlipidemia for hypercholesterolemia) = same or adjacent?
-      - comorbid conditions in another organ system (type 2 diabetes vs heart failure, CKD, dyslipidemia) = unrelated?
-      - level of "adjacent": organ-system group (ICD block?) and its source
+      - level of "adjacent": ICD block proposed; open - several blocks of one organ (ischemic vs other heart disease:
+        adjacent or unrelated?) and grab-bag blocks (E20-E35, E70-E88: require the same 3-character category?)
+      - prediabetes, impaired glucose tolerance, insulin resistance vs type 2 diabetes (ICD: abnormal blood findings,
+        unrelated; MeSH: under Diabetes Mellitus, adjacent)
+      - diabetic retinopathy vs diabetic macular edema: same or adjacent?
       - known MeSH placements to override (Macular Edema under Macular Degeneration; C23 symptom tree)
+      - list of "broad umbrellas" (system or class level) - to be fixed with the ICD check
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
     status: pending (Daniil: k and the disputed pairs)
 
