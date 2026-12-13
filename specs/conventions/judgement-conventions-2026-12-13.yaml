@@ -33,6 +33,18 @@ conventions:
       a shared ancestor of depth >= k = adjacent; otherwise unrelated. k and the disputed pairs - see
       longevity-kg reviews/novelty-dated-benchmark-2026-12-13/mesh_vs_table.md.
     replaces: the curated organ table of the D2 layer (registry_tables.py, 25 conditions, 17 "organs")
+    check_2026_12_13: >
+      MeSH tree vs the table on 39,063 claim-condition x trial pairs: 98.1 % agreement at k = 3, but MeSH depth is not
+      an organ-system level (Heart Diseases and Metabolic Diseases are both depth 2), MeSH is a thesaurus, not a strict
+      is-a hierarchy (Macular Edema sits under Macular Degeneration), and the C23 / F trees make spurious links.
+      Usable for: term -> descriptor, same-or-narrower, and the pairs the table had to exclude. Not usable alone for
+      "adjacent". Next check: ICD-11 / ICD-10 blocks through MONDO cross-references.
+    sub_questions:
+      - stage or narrower form of the claim condition (ESRD under CKD) = same  [MeSH and table agree; proposed: decided]
+      - source names a broader parent of the claim condition (hyperlipidemia for hypercholesterolemia) = same or adjacent?
+      - comorbid conditions in another organ system (type 2 diabetes vs heart failure, CKD, dyslipidemia) = unrelated?
+      - level of "adjacent": organ-system group (ICD block?) and its source
+      - known MeSH placements to override (Macular Edema under Macular Degeneration; C23 symptom tree)
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
     status: pending (Daniil: k and the disputed pairs)
 
