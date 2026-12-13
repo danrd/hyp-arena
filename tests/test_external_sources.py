@@ -476,6 +476,50 @@ def test_kg_reading_eval_scores_positives_nulls_and_mutations():
     assert res["quote_grounding_rate"] == 1.0
 
 
+def test_kg_reading_eval_strict_mutations_and_overrides():
+    """"irrelevant" on a trap is no longer a catch (legacy rule kept separately); overrides replace expected answers
+    and drop non-strict cases."""
+    from scripts.validation.kg_reading_eval import score_predictions
+
+    bench = {"cases": [
+        {"case_id": "N1", "is_mutation": False, "mutation_type": "none", "title": "T", "abstract": "Drug B extended lifespan in wild type, not in daf-16.",
+         "expected_relation": "direct_contradiction", "forbidden_relations": ["direct_support"], "gold_observation": {"direction": "no_effect"}},
+        {"case_id": "A1", "is_mutation": False, "mutation_type": "none", "title": "T", "abstract": "x",
+         "expected_relation": "direct_support", "forbidden_relations": ["direct_contradiction"], "gold_observation": {"direction": "increase"}},
+        {"case_id": "M1", "is_mutation": True, "mutation_type": "species_flip", "title": "T", "abstract": "y",
+         "expected_relation": "related", "forbidden_relations": ["direct_support"], "gold_observation": {"direction": "increase"}},
+        {"case_id": "M2", "is_mutation": True, "mutation_type": "sex_flip", "title": "T", "abstract": "z",
+         "expected_relation": "related", "forbidden_relations": ["direct_support"], "gold_observation": {"direction": "increase"}},
+    ]}
+    preds = [{"case_id": "N1", "relation_to_claim": "direct_support"}, {"case_id": "A1", "relation_to_claim": "insufficient"},
+             {"case_id": "M1", "relation_to_claim": "related"}, {"case_id": "M2", "relation_to_claim": "irrelevant"}]
+    res = score_predictions(bench, preds)
+    assert res["mutation_counts"] == [1, 2] and res["legacy_mutation_counts"] == [2, 2]
+    assert res["mutation_irrelevant_rate"] == 0.5
+    assert res["mutation_outcomes"] == {"sex_flip": {"irrelevant": 1}, "species_flip": {"related": 1}}
+    assert res["null_counts"] == [0, 1] and res["forbidden_error_rate"] == 0.25
+
+    ov = {"N1": {"expected": "direct_support", "forbidden": ["direct_contradiction"], "strict": True},
+          "A1": {"expected": "insufficient", "forbidden": [], "strict": False}}
+    res = score_predictions(bench, preds, ov)
+    assert res["n_excluded"] == 1 and res["n_covered"] == 3
+    assert res["positive_counts"] == [1, 1] and res["null_counts"] == [0, 0]
+    assert res["forbidden_error_rate"] == 0.0
+
+
+def test_kg_reading_run_null_mutations_keep_a_positive_claim():
+    """A mutated case built from a null observation states the claim positively, as its claim_text does."""
+    pytest.importorskip("httpx")
+    from scripts.validation.kg_reading_run import _case_to_card_and_claim
+
+    g = {"intervention": "drug", "species": "Mus musculus", "species_bucket": "mouse", "sex": "male",
+         "endpoint": "lifespan", "measure": "lifespan", "direction": "no_effect"}
+    for mtype, rel in [("none", "extends_lifespan_in"), ("species_flip", "extends_lifespan_in"),
+                       ("sex_flip", "extends_lifespan_in"), ("endpoint_flip", "improves_healthspan_in")]:
+        case = {"case_id": "C", "claim_text": "drug increases lifespan", "mutation_type": mtype, "gold_observation": g}
+        assert _case_to_card_and_claim(case)[1].relation == rel
+
+
 def test_report_v2_surfaces_external_dossier_flags():
     """Verify `report_v2.flag_details` emits OpenFDA boxed warning, CT.gov ROB-ME silent trials,
     and CT.gov posted results flags from `external_dossier`."""

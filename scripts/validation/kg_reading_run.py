@@ -39,6 +39,10 @@ def _case_to_card_and_claim(case: dict) -> tuple[HypothesisCard, Claim]:
     ep = g.get("endpoint") or "lifespan"
     meas = g.get("measure") or ep
     d = g.get("direction") or "increase"
+    if d == "no_effect":
+        # Claims are always stated positively (claim_text says "increases ..."), for originals and mutations alike;
+        # before 2026-12-13 a mutated null case kept "no_effect" and got shortens_lifespan_in / suppresses here.
+        d = "increase"
 
     if mtype == "species_flip":
         sp = "mice" if g.get("species_bucket") == "human" else "humans"
@@ -49,9 +53,6 @@ def _case_to_card_and_claim(case: dict) -> tuple[HypothesisCard, Claim]:
     elif mtype == "endpoint_flip":
         meas = "cognitive memory decline" if ep == "lifespan" else "maximum lifespan"
         ep = "healthspan" if ep == "lifespan" else "lifespan"
-    elif d == "no_effect":
-        # Non-mutated null cases test a positive claim against a null abstract
-        d = "increase"
 
     if ep == "lifespan":
         rel = "extends_lifespan_in" if d == "increase" else "shortens_lifespan_in"
