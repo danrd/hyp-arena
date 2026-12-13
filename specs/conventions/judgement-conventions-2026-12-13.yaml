@@ -53,12 +53,27 @@ conventions:
       own cross-references, nearest MeSH ancestor) under the decisions above: 97.5 % agreement with the D2 table when
       "adjacent" = the same ICD block, 91.2 % with the same ICD chapter (chapter E is not an organ system).
       Details: longevity-kg reviews/novelty-dated-benchmark-2026-12-13/mesh_vs_table.md, icd_rule.py.
+    decisions_2026_12_13_second (Daniil):
+      - adjacent = the same ICD-10-CM block (not chapter).
+      - prediabetes = impaired glucose tolerance = impaired fasting glucose (same); adjacent to type 2 diabetes;
+        insulin resistance adjacent to both.
+      - one organ, several blocks (adjacent): heart I20-I25 + I30-I5A; kidney N00-N08 + N17-N19 (pairs occur once
+        diabetic nephropathy is coded as its kidney manifestation N08).
+      - grab-bag blocks E20-E35 and E70-E88: adjacent only with a shared 3-character category.
+      - diabetic retinopathy = diabetic macular edema (same; subtype of the same disease).
+    implementation: >
+      longevity-kg reviews/novelty-dated-benchmark-2026-12-13/icd_rule.py (SAME_GROUPS, ADJACENT_PAIRS, ORGAN_BLOCKS,
+      GRAB_BAG_BLOCKS, MANUAL_ICD, MESH_NOT_BELOW). Agreement with the old D2 table: 99.6 % of 39,063 pairs; the rest
+      are intended changes. On the v9 holdout (71 condition-axis errors with a registry citation): the rule gives the
+      reference answer in 54, sides with the model in 10 (the reference changes), differs from both in 7.
+    house_mappings (no exact ICD title match; recorded here so a reader can check them):
+      Cognitive Dysfunction -> G31.84; Macular Edema -> H35.81; Dyslipidemias -> E78;
+      Diabetic Nephropathies -> N08 (WHO N08.3); Diabetic Retinopathy -> H36 (WHO H36.0)
     sub_questions:
-      - level of "adjacent": ICD block proposed; open - several blocks of one organ (ischemic vs other heart disease:
-        adjacent or unrelated?) and grab-bag blocks (E20-E35, E70-E88: require the same 3-character category?)
-      - prediabetes, impaired glucose tolerance, insulin resistance vs type 2 diabetes (ICD: abnormal blood findings,
-        unrelated; MeSH: under Diabetes Mellitus, adjacent)
-      - diabetic retinopathy vs diabetic macular edema: same or adjacent?
+      - myocardial infarction vs coronary artery disease (I21 vs I25, MeSH siblings): adjacent by the rule; the old
+        table counted them as one condition. Same (acute event of the same disease) or adjacent?
+      - diabetic nephropathy vs chronic kidney disease: adjacent by the rule (kidney organ list); the old table: same.
+        Same (CKD of diabetic cause is a subtype of CKD) or adjacent?
       - known MeSH placements to override (Macular Edema under Macular Degeneration; C23 symptom tree)
       - list of "broad umbrellas" (system or class level) - to be fixed with the ICD check
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
