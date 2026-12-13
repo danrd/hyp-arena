@@ -165,6 +165,9 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
         if cards is None:
             from hyparena.card.normalizer import strip_inline_citations
             texts = [strip_inline_citations(t) for t in texts]
+    if fake and search_mode.replace("+fulltext", "") in ("unified_medcpt", "filtered_medcpt"):
+        search_mode = "filtered" + ("+fulltext" if search_mode.endswith("+fulltext") else "")
+    medcpt_top_k = int(cfg_extra.get("medcpt_top_k") or 45)
     norm_version = cfg_extra.get("normalize_version") or (
         "v20" if method == "v5" else ("v19" if method == "v4" else ("v7" if method == "v3" else None))
     )
@@ -242,7 +245,8 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
         ver = verify(client, verifiers or families, writer, card, as_of=as_of, log=log, map_fn=pool.map, search=search_mode,
                      template_version=verify_version,
                      expert_sources=ex.sources(layer, card.id), fallback_families=families,
-                     disease_restore=ex.restored_records(layer, card.id), probes=legacy, sources=sources)
+                     disease_restore=ex.restored_records(layer, card.id), probes=legacy, sources=sources,
+                     medcpt_top_k=medcpt_top_k)
         ver.alternatives += alternatives.competitor_rows(
             [by_card[h] for h in rivals.get(card.id, []) if h not in dup_of])
         if v3_like:                                         # alternatives proposed over the abstracts read for this card

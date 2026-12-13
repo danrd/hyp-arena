@@ -6,11 +6,18 @@
 поиск и чтение — [`foundations.md`](foundations.md#этапы-34-поиск-и-чтение). Подробный план работы над этапом и все опыты —
 [`docs/plans/search-2026-11-14.md`](../plans/search-2026-11-14.md).
 
-Код: [`hyparena/search/search.py`](../../hyparena/search/search.py) (`retrieve_filtered` — объединённый поиск в Method v5 с `ExternalSources` и `ClinicalTrials.gov`; `retrieve_two_stage` оставлен для совместимости с v4),
+Код: [`hyparena/search/search.py`](../../hyparena/search/search.py) (`retrieve_unified_medcpt` и `retrieve_filtered` — объединённый поиск в Method v5 с `ExternalSources` и `ClinicalTrials.gov`; `retrieve_two_stage` оставлен для совместимости с v4),
+[`hyparena/search/medcpt.py`](../../hyparena/search/medcpt.py) (локальный CPU ONNX реранкер `ncbi/MedCPT-Cross-Encoder` + RRF с BM25),
 [`hyparena/search/search_rank.py`](../../hyparena/search/search_rank.py) (упорядочение и отбор),
 [`hyparena/search/search_vocab.py`](../../hyparena/search/search_vocab.py) (словарь запросов). Промпты:
-`search_queries/v1` и `v2` (запросы), `search_relevance/v1` (оценка кандидатов). Режим в рабочем конфиге Method v5
-[`configs/v5-flash.yaml`](../../configs/v5-flash.yaml): `search: filtered`, `cross_link: true`, `external_sources: true`.
+`search_queries/v1` и `v2` (запросы), `search_relevance/v1` (резервная оценка кандидатов 0–3, когда ONNX-зависимости не установлены). Режим в рабочем конфиге Method v5
+[`configs/v5-flash.yaml`](../../configs/v5-flash.yaml): `search: unified_medcpt`, `medcpt_top_k: 45`, `cross_link: true`, `external_sources: true` (с автоматическим откатом на `filtered` при отсутствии локального ONNX).
+
+> **Обновление 2026-12-12 / 2026-12-13 (единый пул гипотезы + локальный ONNX `MedCPT-Cross-Encoder + BM25 RRF`):**
+> - На эталоне поиска **Argon Pack 18** (`30` испытаний, `12 532` уникальных статьи в объединённом пуле top-100 по звеньям, `149` эталонных статей, `50` в holdout; турнир GPU/CPU реранкеров 2026-12-12) проверены `MedCPT-Cross-Encoder` (110M, PubMed), `BGE-reranker-v2-m3` (568M), `Qwen3-Reranker-0.6B`, `Qwen3-Reranker-4B` (4-bit) и их RRF-ансамбли против BM25 и платного фильтра `DeepSeek 0–3`:
+>   - **Победитель:** единый пул гипотезы (`44.7%` экономии дублей `22 679 → 12 532`) + **`MedCPT-Cross-Encoder + BM25 RRF`** (`w_medcpt=1.0, w_bm25=0.5, k=30`): при бюджете `top-45` на гипотезу даёт полноту **`0.490`** (`holdout 0.500`, **`28/30`** испытаний) при маржинальной стоимости **0 USD** (против **`0.483`**, `27/30`, ~0.04 USD у платного `DeepSeek 0–3`); при `top-80` — **`0.537`** (`holdout 0.560`, **`29/30`**).
+>   - **Отвергнутые альтернативы:** добавление любого общего реранкера (`BGE-v2-m3`: `0.416`, `Qwen3-0.6B`: `0.383`, `Qwen3-4B`: `0.329` в ансамбле и `0.188` соло за 87 мин на T4) или смешивание с per-link MedCPT (`0.389`) стабильно ухудшало полноту на `−7…−16 п.п.`
+> - Реализован [`hyparena/search/medcpt.py`](../../hyparena/search/medcpt.py) (`SigmaHealth/MedCPT-Cross-Encoder-onnx`, работает локально на CPU без PyTorch, ~10–16 с/гипотеза) и режим `search: unified_medcpt` в [`retrieve_unified_medcpt`](../../hyparena/search/search.py) и [`verify()`](../../hyparena/reading/verifier.py), сохраняющий гарантированные слоты для курируемых лидов (`CT.gov`, `DrugAge`) и автоматически откатывающийся на `filtered` (LLM 0–3), если `onnxruntime`/`tokenizers` не установлены.
 
 > **Обновление 2026-12-11 (устранение разрыва `two_stage` vs `filtered` + интеграция ClinicalTrials.gov):**
 > 1. Рабочий конфиг [`configs/v5-flash.yaml`](../../configs/v5-flash.yaml) возвращён на `search: filtered` + `cross_link: true`, а `retrieve_filtered` напрямую подключён к `ExternalSources` (`CT.gov` `RESULT`/`DERIVED` PMIDs завершённых до T испытаний, `DrugAge`, `Open Targets`, `Reactome`, `Open Genes`, `PubTator3`). Курируемые внешние лиды (`CT.gov`, `DrugAge`) после проверки даты гарантированно попадают в пул `top-100` перед оценкой релевантности `0–3`, чтобы BM25 не отсеивал их до проверки.

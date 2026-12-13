@@ -310,21 +310,22 @@ def _collect_external_leads(
     return curated_opt, backfill_opt
 
 
-def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[str], log: Optional[list] = None,
-                      population_first: bool = True, sources=None) -> list[str]:
-    """Unified search mode "filtered" (search benchmark 2026-11-14 + ExternalSources/CT.gov 2026-12-11):
-    1. model-written queries (and the exact-population query for an outcome claim), each up to 200 papers before T;
-    2. structured external leads (ClinicalTrials.gov prior-trial RESULT/DERIVED PMIDs, DrugAge, Open Targets,
-       Reactome, Open Genes, PubTator3), strictly dated before T;
-    3. candidates ordered by BM25 of the query terms against title and abstract;
-    4. references and citing papers of the first 5 seeds join (dated before T), and BM25 orders all again;
-    5. cheap model rates up to 100 candidates from title and abstract (0-3), guaranteeing curated external leads
-       (CT.gov prior trials, DrugAge) slots in the rated pool so BM25 token bias cannot hide them;
-    6. read: every paper rated 3, filled up to 10 with papers rated 2, at most 20.
-    With no PubMed or external candidates, the keyword queries of the verifier are used as before."""
+def _gather_filtered_candidates(
+    client,
+    family: str,
+    avoid,
+    claim,
+    card,
+    as_of: Optional[str],
+    log: Optional[list] = None,
+    population_first: bool = True,
+    sources=None,
+) -> dict:
+    """Gather dated PubMed + ExternalSources + citation-expanded candidates and BM25 order for one claim."""
     from hyparena.search import search_rank as rank
     from hyparena.reading.verifier import queries as keyword_queries
     from hyparena.tools import pubmed
+
     qs = model_queries(client, family, avoid, claim, card, as_of, log, sources=sources)
     pq = population_query(claim, card) if population_first else None
     if pq:
@@ -376,11 +377,20 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
             out += [p for p in pubmed.search(q, retmax=CAP, as_of=as_of) if p not in out]
             if len(out) >= CAP:
                 break
-        if log is not None:
-            log.append({"kind": "search_filter", "claim": claim.id, "candidates": 0, "fallback": "keywords",
-                        "selected": out[:CAP],
-                        **({"external_sources": source_trace} if source_trace else {})})
-        return out[:CAP]
+        return {
+            "qs": qs,
+            "cand": [],
+            "new": [],
+            "order": [],
+            "top": [],
+            "must_rate": [],
+            "recs": {},
+            "curated_dated": [],
+            "ext_origin": ext_origin,
+            "source_trace": source_trace,
+            "fallback_keywords": out[:CAP],
+        }
+
     terms = rank.query_terms(qs)
     recs = pubmed.fetch(cand)
     doc = lambda p: rank.tokens(f"{(recs.get(p) or {}).get('title', '')} {(recs.get(p) or {}).get('abstract', '')}")
@@ -393,15 +403,96 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
     if new:
         recs.update(pubmed.fetch(new))
         order = rank.bm25(terms, {p: doc(p) for p in cand + new})
-    # Guarantee curated external leads (CT.gov prior trials, DrugAge) enter the rated top-RATED pool
-    # so BM25 token bias cannot bury them before the 0-3 relevance filter evaluates them.
+
     top = list(order[:RATED])
     must_rate = [p for p in curated_dated if p in recs and p not in top][:15]
     if must_rate:
         keep_n = max(0, RATED - len(must_rate))
         top = top[:keep_n] + must_rate
-    scores = relevance(client, avoid, claim, card, qs, top, recs, log=log)
-    chosen = rank.select(top, scores, fill=FILL, cap=CAP)
+
+    return {
+        "qs": qs,
+        "cand": cand,
+        "new": new,
+        "order": order,
+        "top": top,
+        "must_rate": must_rate,
+        "recs": recs,
+        "curated_dated": curated_dated,
+        "ext_origin": ext_origin,
+        "source_trace": source_trace,
+        "fallback_keywords": None,
+    }
+
+
+def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[str], log: Optional[list] = None,
+                      population_first: bool = True, sources=None, reranker: str = "llm",
+                      score_fn=None) -> list[str]:
+    """Unified search mode "filtered" (search benchmark 2026-11-14 + ExternalSources/CT.gov 2026-12-11 +
+    optional local ONNX `MedCPT-Cross-Encoder + BM25 RRF` 2026-12-12):
+    1. model-written queries (and the exact-population query for an outcome claim), each up to 200 papers before T;
+    2. structured external leads (ClinicalTrials.gov prior-trial RESULT/DERIVED PMIDs, DrugAge, Open Targets,
+       Reactome, Open Genes, PubTator3, Europe PMC), strictly dated before T;
+    3. candidates ordered by BM25 of the query terms against title and abstract;
+    4. references and citing papers of the first 5 seeds join (dated before T), and BM25 orders all again;
+    5. reranking of top-100 candidates (+ guaranteed curated CT.gov/DrugAge leads):
+       - `reranker="llm"` (default): cheap model rates 0-3 (`search_relevance/v1`), read 3s + fill to 10 with 2s, cap 20;
+       - `reranker="medcpt"`: local CPU ONNX `MedCPT-Cross-Encoder` + BM25 RRF (`w_medcpt=1.0, w_bm25=0.5, k=30`, $0),
+         falling back cleanly to `"llm"` if ONNX dependencies are unavailable."""
+    from hyparena.search import search_rank as rank
+
+    g = _gather_filtered_candidates(
+        client, family, avoid, claim, card, as_of, log=log, population_first=population_first, sources=sources
+    )
+    if g["fallback_keywords"] is not None:
+        if log is not None:
+            log.append({"kind": "search_filter", "claim": claim.id, "candidates": 0, "fallback": "keywords",
+                        "selected": g["fallback_keywords"],
+                        **({"external_sources": g["source_trace"]} if g["source_trace"] else {})})
+        return g["fallback_keywords"]
+
+    top = g["top"]
+    recs = g["recs"]
+    curated_dated = g["curated_dated"]
+    ext_origin = g["ext_origin"]
+    source_trace = g["source_trace"]
+    must_rate = g["must_rate"]
+
+    used_reranker = reranker
+    ratings_summary: dict = {}
+    rated_n = 0
+    if reranker == "medcpt":
+        from hyparena.search import medcpt
+        if score_fn is not None or medcpt.is_available():
+            try:
+                q_text = medcpt.hypothesis_query(card, claim)
+                scorer = score_fn or medcpt.get_reranker().score_pairs
+                raw_sc = scorer(q_text, [medcpt.doc_text(recs.get(p)) for p in top])
+                mc_scores = {p: float(s) for p, s in zip(top, raw_sc)}
+                fused = medcpt.fuse_order_and_scores(top, mc_scores)
+                keep_cap = min(CAP, 15)
+                chosen = fused[:keep_cap]
+                # Preserve dated curated CT.gov/DrugAge leads inside the chosen cap
+                cur_set = set(curated_dated)
+                cur_keep = [p for p in fused if p in cur_set and p in recs][: min(5, keep_cap)]
+                missing_cur = [p for p in cur_keep if p not in chosen]
+                if missing_cur:
+                    drop = set([p for p in reversed(chosen) if p not in cur_set][: len(missing_cur)])
+                    pos_map = {p: i for i, p in enumerate(fused)}
+                    chosen = sorted([p for p in chosen if p not in drop] + missing_cur,
+                                    key=lambda p: pos_map.get(p, 10**9))[:keep_cap]
+                rated_n = len(mc_scores)
+            except Exception:  # noqa: BLE001 - fall back to LLM relevance if local ONNX fails
+                used_reranker = "llm_fallback"
+        else:
+            used_reranker = "llm_fallback"
+
+    if used_reranker != "medcpt":
+        scores = relevance(client, avoid, claim, card, g["qs"], top, recs, log=log)
+        chosen = rank.select(top, scores, fill=FILL, cap=CAP)
+        rated_n = len(scores)
+        ratings_summary = dict(Counter(scores.values()))
+
     if log is not None:
         ext_selected = {p: ext_origin[p] for p in chosen if p in ext_origin}
         extra_log = {}
@@ -410,10 +501,106 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
         if sources is not None:
             extra_log["external_leads_rated"] = len(must_rate)
             extra_log["external_selected"] = ext_selected
-        log.append({"kind": "search_filter", "claim": claim.id, "candidates": len(cand), "linked": len(new),
-                    "rated": len(scores), "ratings": dict(Counter(scores.values())), "selected": chosen,
+        log.append({"kind": "search_filter", "claim": claim.id, "reranker": used_reranker,
+                    "candidates": len(g["cand"]), "linked": len(g["new"]),
+                    "rated": rated_n, "ratings": ratings_summary, "selected": chosen,
                     **extra_log})
     return chosen
+
+
+def retrieve_unified_medcpt(
+    client,
+    family: str,
+    avoid,
+    claims: list,
+    card,
+    as_of: Optional[str],
+    log: Optional[list] = None,
+    population_first: bool = True,
+    sources=None,
+    top_k: int = 45,
+    score_fn=None,
+) -> dict[str, list[str]]:
+    """Hypothesis-level unified pool retrieval with local ONNX `MedCPT-Cross-Encoder + BM25 RRF` ($0).
+
+    Validated on Argon Pack 18 (2026-12-12):
+      - Deduplicates ~44.7% overlapping candidates across claims before scoring once against the hypothesis;
+      - `MedCPT-CE + BM25 RRF` (w_medcpt=1.0, w_bm25=0.5, k=30) reaches recall 0.490 (28/30 trials) at top-45
+        and 0.537 (29/30 trials) at top-80, beating paid DeepSeek 0-3 (0.483, 27/30 trials) at $0 cost.
+
+    Returns `{claim.id: selected_pmids}` (each claim gets the selected papers from its own pool, plus a
+    light fallback from the unified top if a claim had zero direct overlap; `cross_link` still shares across links).
+    Raises `ImportError` if `score_fn is None` and ONNX dependencies are unavailable so caller can fall back.
+    """
+    from hyparena.search import medcpt
+
+    if score_fn is None and not medcpt.is_available():
+        raise ImportError("MedCPT ONNX dependencies (onnxruntime, tokenizers, huggingface_hub, numpy) not installed")
+
+    bm25_orders: dict[str, list[str]] = {}
+    all_recs: dict[str, dict] = {}
+    curated_all: list[str] = []
+    ext_origin_all: dict[str, str] = {}
+    fallback_by_claim: dict[str, list[str]] = {}
+    total_raw = 0
+
+    for cl in claims:
+        g = _gather_filtered_candidates(
+            client, family, avoid, cl, card, as_of, log=log, population_first=population_first, sources=sources
+        )
+        ext_origin_all.update(g["ext_origin"])
+        if g["fallback_keywords"] is not None:
+            fallback_by_claim[cl.id] = g["fallback_keywords"]
+            continue
+        top = g["top"]
+        bm25_orders[cl.id] = top
+        total_raw += len(top)
+        all_recs.update(g["recs"])
+        for p in g["curated_dated"]:
+            if p not in curated_all:
+                curated_all.append(p)
+
+    q_text = medcpt.hypothesis_query(card)
+    selected, mc_scores = medcpt.select_unified(
+        bm25_orders,
+        all_recs,
+        q_text,
+        curated_pmids=curated_all,
+        top_k=top_k,
+        score_fn=score_fn,
+    )
+    selected_set = set(selected)
+    rank_pos = {p: i for i, p in enumerate(selected)}
+
+    per_claim: dict[str, list[str]] = {}
+    for cl in claims:
+        if cl.id in fallback_by_claim:
+            per_claim[cl.id] = fallback_by_claim[cl.id]
+            continue
+        own_pool = set(bm25_orders.get(cl.id) or [])
+        own_hits = sorted([p for p in selected if p in own_pool], key=lambda p: rank_pos[p])[:CAP]
+        if not own_hits and selected:
+            # If a secondary/mechanism claim had zero overlap in the global top-K, keep its top-5 by MedCPT/BM25
+            own_order = bm25_orders.get(cl.id) or []
+            own_hits = medcpt.fuse_order_and_scores(
+                own_order, {p: mc_scores[p] for p in own_order if p in mc_scores}
+            )[:5]
+        per_claim[cl.id] = own_hits
+
+    if log is not None:
+        unique_n = len(mc_scores)
+        log.append({
+            "kind": "search_unified_medcpt",
+            "card": getattr(card, "id", ""),
+            "claims": [cl.id for cl in claims],
+            "total_raw": total_raw,
+            "unique_candidates": unique_n,
+            "dedup_saved": max(0, total_raw - unique_n),
+            "top_k": top_k,
+            "selected": selected,
+            "external_selected": {p: ext_origin_all[p] for p in selected if p in ext_origin_all},
+        })
+    return per_claim
 
 
 def _links(pmid: str, name: str) -> list[str]:

@@ -487,7 +487,8 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
                  as_of: Optional[str] = None, retmax: int = RETMAX, log: Optional[list] = None,
                  fallback: Optional[str] = None, expert_pmids: Optional[list[tuple[str, str]]] = None,
                  check_subgroups: bool = True, search: str = "keywords", template_version: str = "",
-                 relevance_check: bool = False, sources=None) -> ClaimVerification:
+                 relevance_check: bool = False, sources=None,
+                 preselected_pmids: Optional[list[str]] = None) -> ClaimVerification:
     """`fallback`: the family asked when `family`'s reply is cut off with no complete record (gemini stops in
     the middle of verbatim quotes, most likely its recitation filter)."""
     cv = ClaimVerification(id=claim.id)
@@ -500,14 +501,17 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
     stage_provenance: dict[str, str] = {}
     full_text = search.endswith("+fulltext")              # sources experiment arm B (specs/search/sources-experiment-2026-11-07.yaml)
     search = search.replace("+fulltext", "")
-    if search == "fixed":                                 # read again the papers given in expert_pmids only (no search)
+    if preselected_pmids is not None:                     # hypothesis-level unified pool (e.g. unified_medcpt)
+        pmids = list(preselected_pmids)
+    elif search == "fixed":                               # read again the papers given in expert_pmids only (no search)
         pass
     elif search == "two_stage":                            # Method v4: 2 canonical mechanism queries + 2 novel contribution queries within CAP
         from hyparena.search.search import retrieve_two_stage
         pmids, stage_provenance = retrieve_two_stage(claim, card, as_of=as_of, retmax=retmax, log=log, sources=sources)
-    elif search == "filtered":                             # 2026-11-14 + 2026-12-11: wider candidates, BM25, citations, ExternalSources/CT.gov, cheap relevance filter
+    elif search in ("filtered", "filtered_medcpt"):        # 2026-11-14 + 2026-12-11/12: wider candidates, BM25, citations, ExternalSources/CT.gov, LLM 0-3 or MedCPT-CE
         from hyparena.search.search import retrieve_filtered
-        pmids = retrieve_filtered(client, family, avoid, claim, card, as_of, log=log, sources=sources)
+        reranker = "medcpt" if search == "filtered_medcpt" else "llm"
+        pmids = retrieve_filtered(client, family, avoid, claim, card, as_of, log=log, sources=sources, reranker=reranker)
     elif search in ("model", "model_population"):           # model-written queries, light guard, citation expansion (search.py)
         from hyparena.search.search import retrieve
         pmids = retrieve(client, family, avoid, claim, card, as_of, retmax, log=log, population_first=search == "model_population")
@@ -863,7 +867,8 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
            log: Optional[list] = None, map_fn=map,
            expert_sources: Optional[dict[str, list[tuple[str, str]]]] = None,
            fallback_families: Optional[list[str]] = None, disease_restore: frozenset = frozenset(),
-           search: str = "keywords", template_version: str = "", probes: bool = True, sources=None) -> Verification:
+           search: str = "keywords", template_version: str = "", probes: bool = True, sources=None,
+           medcpt_top_k: int = 45) -> Verification:
     """All declared claims, the rejected alternatives of a contrast (checked like claims, spec 7), plus analog
     probes; the verifier's family is never the writer's (its records feed the ranking)."""
     log = log if log is not None else []                  # its search entries give searched_pmids
@@ -882,9 +887,29 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
         return nxt if nxt != allowed[i % len(allowed)] else (spare[0] if spare else nxt)
     tasks = [(c, allowed[i % len(allowed)], fallback(i)) for i, c in enumerate(claims)]
     expert_sources = expert_sources or {}
+
+    preselected_by_claim: dict[str, list[str]] = {}
+    effective_search = search
+    base_search = search.replace("+fulltext", "")
+    full_text_suffix = "+fulltext" if search.endswith("+fulltext") else ""
+    if base_search == "unified_medcpt" and claims:
+        try:
+            from hyparena.search.search import retrieve_unified_medcpt
+            preselected_by_claim = retrieve_unified_medcpt(
+                client, allowed[0], frozenset({writer}), claims, card, as_of,
+                log=log, sources=sources, top_k=medcpt_top_k,
+            )
+            effective_search = "fixed" + full_text_suffix
+        except Exception as exc:  # noqa: BLE001 - graceful fallback when ONNX deps/model unavailable
+            effective_search = "filtered" + full_text_suffix
+            log.append({"kind": "search_fallback", "card": card.id, "from": "unified_medcpt",
+                        "to": "filtered", "reason": f"{type(exc).__name__}: {exc}"})
+
     cvs = list(map_fn(lambda t: verify_claim(client, t[1], frozenset({writer}), t[0], card, as_of, log=log,
-                                             fallback=t[2], expert_pmids=expert_sources.get(t[0].id), search=search,
-                                             template_version=template_version, sources=sources), tasks))
+                                             fallback=t[2], expert_pmids=expert_sources.get(t[0].id),
+                                             search=effective_search, template_version=template_version,
+                                             sources=sources,
+                                             preselected_pmids=preselected_by_claim.get(t[0].id)), tasks))
     added = {c.id for c in probes}
     for cv, c in zip(cvs, claims):
         if cv.id in added:

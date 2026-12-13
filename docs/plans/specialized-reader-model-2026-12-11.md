@@ -81,3 +81,26 @@ Every training and evaluation dataset must stay cleanly separated:
 - **Risk & Limitations:**
   - Must NOT be used as a standalone hypothesis generator or novelty judge (those require broad world/domain reasoning).
   - Requires periodic re-checking whenever `verify_claim` schema changes (e.g., adding a new `relation_to_claim` or RoB domain requires regenerating synthetic/distilled targets for that field).
+
+## 6. Empirical Benchmark Log (2026-12-12 – 2026-12-13)
+
+### Experiment A — Search Reranker Tournament on Argon Pack 18 (COMPLETED & ADOPTED)
+- **Setup:** Frozen Pack 18 full candidate pool (`30` trials, `22,679` raw link-paper pairs → `12,532` unique papers after cross-link dedup of `44.7%`, `149` gold, `50` holdout). Evaluated on Kaggle `2×T4` (`0` OOM, `0` errors) and local CPU ONNX (`SigmaHealth/MedCPT-Cross-Encoder-onnx`).
+- **Results (at reading budget `top-45/trial`, matching paid `DeepSeek 0–3` median `45`):**
+  - Paid `DeepSeek 0–3` baseline (`fill=10, cap=20`): recall `0.483`, holdout `0.520`, `27/30` trials.
+  - **`Ens MedCPT-CE + BM25 RRF` (`w=1.0:0.5, k=30`, unified pool):**
+    - `top-45`: recall **`0.490`**, holdout `0.500`, **`28/30`** trials (`0 USD`, `3.2 s/trial` T4, `~10–16 s/trial` CPU ONNX).
+    - `top-80`: recall **`0.537`**, holdout **`0.560`**, **`29/30`** trials.
+  - Rejected alternatives (all degraded recall at `top-45` vs `MedCPT + BM25`):
+    - `Ens MedCPT + BGE-v2-m3`: `0.416` (`28/30`)
+    - `Ens MedCPT-Uni + PerLink`: `0.389` (`28/30`)
+    - `Ens MedCPT + Qwen3-Reranker-0.6B`: `0.383` (`27/30`)
+    - `Ens MedCPT + Qwen3-Reranker-4B`: `0.329` (`25/30`; solo `Qwen3-4B` `0.188`, `87 min` on T4)
+- **Decision (adopted 2026-12-13):** Wire unified `MedCPT-Cross-Encoder + BM25 RRF` into `hyparena/search/medcpt.py`, `retrieve_unified_medcpt`, `verifier.py`, and `configs/v5-flash.yaml` (`search: unified_medcpt`, `medcpt_top_k: 45`, graceful fallback to `filtered`). No GPU reranker needed for search.
+
+### Experiment B — Zero-Shot Local Open Reader Benchmark on Frozen `holdout_200` (IN PROGRESS)
+- **Baseline (`gemini-3.5-flash v24`, `1.85 USD`):** `positive_exact 95.8% (69/72)`, `null_catch 75.0% (21/28)`, `mutation_catch 96.0% (96/100)`, `forbidden_error 4.0%`, `quote_grounding 100.0%`.
+- **v1 diagnostic run (Colab `Tesla T4` `15.6 GB`, `llama-server b13171 CUDA`, 2026-12-13):**
+  - `MedGemma-2-E4B` (`UD-Q4_K_XL`, `5.13 GB`) and `Qwen3-8B` (`Q4_K_M`, `5.03 GB`) ran cleanly on `CUDA0` (`6.08 s/case` and `10.57 s/case`), while `MedGemma-2-26B-MoE` (`17.01 GB`) requires `>=20 GB` VRAM (`2×T4` or `L4`).
+  - **Harness artifact discovered (not model capability):** both models hit the `max_tokens=1500` ceiling on almost every case (`MedGemma-2-E4B`: `0/72` parsed because `--jinja` was omitted so Gemma 4 thinking stayed enabled; `Qwen3-8B`: `179/200` truncated mid-JSON on the 42-field `v24.j2` schema, while the 21 non-truncated responses achieved `100.0%` quote grounding and `0.5%` forbidden error).
+- **v2 controlled re-run (queued/running on Colab `Tesla T4`, 2026-12-13):** adds `--jinja --reasoning-budget 0`, `response_format: {"type": "json_object"}`, `finish_reason` + `json_ok_rate` telemetry, evaluating both `v24_lean` (exact Steps 1–3, 10 core fields, `n=200`) and full 42-field `v24` (`n=50`, `max_tokens=2500`). Results will be recorded here upon completion.

@@ -213,6 +213,20 @@
 
 ## Этап 3. Поиск
 
+- **2026-12-13, единый пул гипотезы + локальный ONNX `MedCPT-Cross-Encoder + BM25 RRF` (`search: unified_medcpt`):**
+  по итогам турнира реранкеров на полном пуле Argon Pack 18 (30 испытаний, 12 532 уникальных статьи, 149 эталонных,
+  50 в holdout; 2026-12-12) доменный 110M `ncbi/MedCPT-Cross-Encoder` в едином пуле гипотезы с `BM25 RRF`
+  (`w_medcpt=1.0, w_bm25=0.5, k=30`) обошёл платный фильтр `DeepSeek 0–3` (полнота `0.490` / `28/30` испытаний при `top-45`
+  и `0.537` / `29/30` при `top-80` против `0.483` / `27/30`, 0 USD маржинально, экономия `44.7%` дублей между звеньями) и
+  обошёл все крупные общие реранкеры (`BGE-v2-m3`, `Qwen3-Reranker-0.6B/4B`, per-link MedCPT). Реализованы
+  [`hyparena/search/medcpt.py`](../../hyparena/search/medcpt.py), `retrieve_unified_medcpt` и `search: unified_medcpt`
+  (`medcpt_top_k: 45`) в `configs/v5-flash.yaml` с автоматическим откатом на `filtered` при отсутствии ONNX.
+
+- **2026-12-11, объединение `filtered` + `ExternalSources` (`CT.gov`, `DrugAge`, `Europe PMC`, `PubTator3`):**
+  `configs/v5-flash.yaml` переведён с `two_stage` на `filtered` + `cross_link: true` + `external_sources: true`;
+  курируемые лиды `CT.gov` (`RESULT`/`DERIVED` PMIDs до `T`) и `DrugAge` гарантированно входят в оцениваемый пул, а
+  `external_dossier` (`posted_trials`) передаётся в `assess_novelty_v52` до расчёта новизны.
+
 - **2026-11-14, новый поиск — рабочий** (`search: filtered` в `configs/v3-flash-n10.yaml`): подтверждающий прогон на 30
   испытаниях пакета 18 (2.94 USD) прошёл правило, записанное до прогона: полнота среди статей, отданных ридеру, 0.49
   [0.38, 0.60] против 0.33 у прежнего поиска, медиана 52 статьи на гипотезу против 99, на 10 контрольных испытаниях не ниже
