@@ -143,6 +143,35 @@ GENERIC = re.compile(r"\b(?:senolytics?|senomorphics?|the (?:drugs?|compounds?|c
                      r"|these (?:drugs|compounds|agents)|this (?:drug|compound|combination|treatment))\b", re.I)
 
 
+GENERIC_SINGLE_WORD_INTERVENTIONS = frozenset({
+    "exercise", "training", "diet", "fasting", "sleep", "yoga", "meditation", "walking", "running",
+    "swimming", "cycling", "sauna", "therapy", "treatment", "placebo", "control", "intervention",
+    "supplement", "supplementation", "lifestyle", "activity", "rehabilitation", "surgery", "radiation",
+    "stimulation", "massage", "acupuncture", "counseling", "education", "coaching", "screening",
+})
+
+
+def unresolved_compound_unmentioned(claim, card: HypothesisCard, text: str) -> bool:
+    """True when the claim's subject is an unresolved single-token compound/code name (e.g. a novel or
+    synthetic drug not in PubChem/ChEMBL) that appears nowhere in `text` (nor any declared PICO intervention
+    label). Prevents models from labeling an abstract about a completely unrelated drug as `exact`."""
+    label = (getattr(getattr(claim, "subject", None), "label", "") or "").strip()
+    if not label or subject_compounds(label, card):
+        return False
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{3,}", label):
+        return False
+    if label.lower() in GENERIC_SINGLE_WORD_INTERVENTIONS:
+        return False
+    low = " " + re.sub(r"[‐-―−]", "-", (text or "").lower()) + " "
+    candidates = {label.lower()}
+    if card is not None and getattr(card, "pico", None) is not None:
+        for iv in (card.pico.intervention or []):
+            iv_l = (getattr(iv, "label", "") or "").strip().lower()
+            if len(iv_l) >= 4 and iv_l != "unknown":
+                candidates.add(iv_l)
+    return not any(re.search(rf"(?<![a-z0-9]){re.escape(n)}(?![a-z0-9])", low) for n in candidates)
+
+
 def names_in_source(claim, card: HypothesisCard, title: str, abstract: str, quote: str) -> bool:
     """The record is about the claim's intervention: the title or the quote names it, or the quote refers to it
     generically ("senolytics", "the combination") in an abstract that names it (Xu et al. 2018: "intermittent
@@ -665,14 +694,17 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         rec.design, rec.review_kind = design_from_pubtypes(rec.design, a.get("pubtypes", []))
         if rec.design == "meta_analysis":
             rec.certainty = certainty_from_abstract(a["abstract"])
-        if rec.qualifiers_match["intervention_match"] in ("exact", "dose_differs", "regimen_differs") and not names_in_source(
-                claim, card, a["title"], a["abstract"], quote):
-            if subject_compounds(claim.subject.label, card):
-                rec.qualifiers_match["intervention_match"] = "related_compound"   # e.g. malate quoted for a claim about citrate
-                rec.notes += "; the quote and the title do not name the intervention: counted as a related compound"
-            else:                                         # a programme, visit or device: another one of the same kind (2026-11-02)
-                rec.qualifiers_match["intervention_match"] = "class"
-                rec.notes += "; the quote and the title do not name the intervention: counted as the same class"
+        if rec.qualifiers_match["intervention_match"] in ("exact", "dose_differs", "regimen_differs"):
+            if unresolved_compound_unmentioned(claim, card, a["title"] + " " + a["abstract"]):
+                rec.qualifiers_match["intervention_match"] = "other"
+                rec.notes += "; the abstract does not name the claim's compound: counted as unrelated"
+            elif not names_in_source(claim, card, a["title"], a["abstract"], quote):
+                if subject_compounds(claim.subject.label, card):
+                    rec.qualifiers_match["intervention_match"] = "related_compound"   # e.g. malate quoted for a claim about citrate
+                    rec.notes += "; the quote and the title do not name the intervention: counted as a related compound"
+                else:                                         # a programme, visit or device: another one of the same kind (2026-11-02)
+                    rec.qualifiers_match["intervention_match"] = "class"
+                    rec.notes += "; the quote and the title do not name the intervention: counted as the same class"
         stance = r.get("stance")
         if v18:
             v18_fields(rec, r, papers.get(pmid) or {}, a["title"] + " " + a["abstract"])
@@ -738,7 +770,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         elif need and rec.endpoint not in ("unknown", need) and rec.quote_role == "finding":
             cv.refusals.append(Refusal(type="endpoint_mismatch", record_id=rec.record_id, quote=quote,
                                        notes=f"measures {rec.endpoint}, the claim is about {need}"))
-        elif keep_no_stance and rec.quote_role == "finding":
+        elif keep_no_stance and rec.quote_role == "finding" and rec.relation_to_claim != "irrelevant":
             cv.no_stance.append(rec)                      # v3: kept, not scored (sensitivity analysis only)
     mark_subgroup(cv.evidence, cv.counterevidence)
     if check_subgroups:
@@ -920,11 +952,17 @@ def verify(client, families: list[str], writer: str, card: HypothesisCard, as_of
 
 
 def enforce_relation_to_claim(record: EvidenceRecord, claim: Claim) -> EvidenceRecord:
-    """Keep direct verdicts only when the reported comparison matches the claim; normalize confirmed different-outcome `insufficient` to `related`."""
+    """Keep direct verdicts only when the reported comparison matches the claim; normalize confirmed different-outcome `insufficient` to `related`, and unrelated interventions (`other`/`no`/`different`/`none`) to `irrelevant`."""
     out = record.model_copy(deep=True)
     direct = out.relation_to_claim
+    qm = out.qualifiers_match
+    im = (qm or {}).get("intervention_match")
+    if im in ("no", "different", "none", "other") and direct in ("direct_support", "direct_contradiction", "related"):
+        out.relation_to_claim = "irrelevant"
+        tag = f"downgraded {direct} -> irrelevant (unrelated_intervention)"
+        out.notes = f"{out.notes}; {tag}" if out.notes else tag
+        return out
     if direct == "insufficient":
-        im = (out.qualifiers_match or {}).get("intervention_match")
         if (
             out.outcome_match == "other"
             and out.actual_outcome.strip()
@@ -940,12 +978,11 @@ def enforce_relation_to_claim(record: EvidenceRecord, claim: Claim) -> EvidenceR
     if direct not in ("direct_support", "direct_contradiction"):
         return out
 
-    qm = out.qualifiers_match
     reasons = [f"{key}_mismatch" for key in ("species", "population", "comparator", "sex", "dose", "strain")
                if qm.get(key) == "no"]
     if qm.get("species_match") == "no" and "species_mismatch" not in reasons:
         reasons.append("species_mismatch")
-    if qm.get("intervention_match") in ("no", "different", "none", "other", "class", "same_class", "related_compound"):
+    if im in ("class", "same_class", "related_compound"):
         reasons.append("intervention_mismatch")
     if out.outcome_match in ("other", "broader") or (direct == "direct_contradiction" and out.outcome_match == "narrower"):
         reasons.append("outcome_mismatch")

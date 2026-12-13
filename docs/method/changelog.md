@@ -213,6 +213,13 @@
 
 ## Этап 3. Поиск
 
+- **2026-12-13, кодовый гард на чужое вмешательство в чтении (`verifier.py`):** по итогам прогона синтетической сетки
+  `claim_grid` (268 случаев) выявлен и исправлен дефект `enforce_relation_to_claim` — записи с
+  `intervention_match ∈ {other, no, different, none}` теперь детерминированно переводятся в `irrelevant` (ранее понижались
+  в `related` и попадали в `no_stance`), а для неразрешённых однословных соединений добавлена проверка
+  `unresolved_compound_unmentioned` (`exact` без упоминания соединения в заголовке/аннотации → `other` → `irrelevant`).
+  Проверка `tests/test_claim_grid.py`: `18/18` `unrelated` пойманы, `0` ложных срабатываний на `holdout_v2` и `claim_grid`.
+
 - **2026-12-13, единый пул гипотезы + локальный ONNX `MedCPT-Cross-Encoder + BM25 RRF` (`search: unified_medcpt`):**
   по итогам турнира реранкеров на полном пуле Argon Pack 18 (30 испытаний, 12 532 уникальных статьи, 149 эталонных,
   50 в holdout; 2026-12-12) доменный 110M `ncbi/MedCPT-Cross-Encoder` в едином пуле гипотезы с `BM25 RRF`
