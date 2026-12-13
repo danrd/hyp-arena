@@ -26,6 +26,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
+from hyparena.novelty.novelty_candidates import DEFAULT_TIE_BREAK, TIE_BREAKS, expected_from_axes, reduce_candidates  # noqa: E402
 from hyparena.novelty.novelty_v52 import verify_and_reduce_novelty_v52  # noqa: E402
 
 AXES = ("prior_system", "prior_condition_match", "prior_factor_match", "precedent_maturity")
@@ -48,9 +49,13 @@ def variables(case: dict[str, Any]) -> dict[str, Any]:
             "papers": public_papers(case)}
 
 
-def score_case(case: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
-    """Reduce a raw reader answer with the production verifier (no PubMed) and compare with the truth."""
-    red = verify_and_reduce_novelty_v52(raw if isinstance(raw, dict) else {}, papers=public_papers(case), biblio=None)
+def score_case(case: dict[str, Any], raw: dict[str, Any], tie_break: str = DEFAULT_TIE_BREAK) -> dict[str, Any]:
+    """Reduce a raw reader answer (v5.2 single choice, or per-source `candidates`) and compare with the truth."""
+    raw = raw if isinstance(raw, dict) else {}
+    if isinstance(raw.get("candidates"), list):
+        red = reduce_candidates(raw, papers=public_papers(case), tie_break=tie_break)
+    else:
+        red = verify_and_reduce_novelty_v52(raw, papers=public_papers(case), biblio=None)
     exp = case["expected"]
     prec = red["closest_precedent"]
     got = {
@@ -63,7 +68,7 @@ def score_case(case: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
     ok = {"claim_system": got["claim_system"] == exp["claim_system"]}
     for ax in AXES:
         ok[ax] = got[ax] in exp[ax]
-    pmids = set(exp.get("precedent_pmids") or [])
+    pmids = set((exp.get("by_rule") or {}).get(tie_break) or exp.get("precedent_pmids") or [])
     cited = prec.get("source_id") or None
     ok["precedent"] = (cited is None) if not pmids else (cited in pmids)
     gap = red["total_gap"]
@@ -89,6 +94,24 @@ def link_scores(case: dict[str, Any], raw: Any, red: dict[str, Any], got: dict[s
     else:
         role = str(((by_id.get(cited) or {}).get("_truth") or {}).get("role") or "unknown")
     out: dict[str, Any] = {"cited_role": role, "expected_role": case["expected"].get("precedent_role")}
+    # closest-precedent rule: did the reader land on a min-gap source, and on which tie-break's choice?
+    cs = case["expected"]["claim_system"]
+    rules = {r: expected_from_axes(cs, case.get("papers") or [], r) for r in TIE_BREAKS}
+    any_rule = next(iter(rules.values()))
+    if any_rule["precedent_pmids"]:
+        out["cited_min_gap"] = cited in set(any_rule["min_gap_pmids"])
+        out["cited_by_rule"] = {r: cited in set(v["precedent_pmids"]) for r, v in rules.items()}
+    if isinstance(raw, dict) and isinstance(raw.get("candidates"), list):
+        per = []
+        for cand in raw["candidates"]:
+            if not isinstance(cand, dict):
+                continue
+            sid = str(cand.get("source_id") or cand.get("pmid") or "").strip()
+            ax = (by_id.get(sid) or {}).get("_axes")
+            if ax:
+                per.append({a: _accepts(ax[a], str(cand.get(a) or "none").strip().lower()) for a in AXES})
+        out["candidate_axes"] = per
+        out["candidates_covered"] = round(len(per) / max(1, sum(1 for p in case.get("papers") or [] if p.get("_axes"))), 4)
     axes = (by_id.get(cited) or {}).get("_axes") if cited else None
     if axes:
         out["axes_given_citation"] = {ax: _accepts(axes[ax], got[ax]) for ax in AXES if ax in axes}
@@ -131,6 +154,14 @@ def summarize_links(rows: list[dict[str, Any]]) -> dict[str, Any]:
     agc = [r["links"]["axes_given_citation"] for r in rows if r["links"].get("axes_given_citation")]
     res["axes_given_citation"] = {"n": len(agc), **{ax: round(sum(a.get(ax, False) for a in agc) / len(agc), 4)
                                                      for ax in AXES}} if agc else {"n": 0}
+    mg = [r["links"] for r in rows if "cited_min_gap" in r["links"]]
+    if mg:
+        res["closest_rule"] = {"n": len(mg), "cited_min_gap": round(sum(x["cited_min_gap"] for x in mg) / len(mg), 4),
+                               **{f"cited_{r}": round(sum(x["cited_by_rule"][r] for x in mg) / len(mg), 4) for r in TIE_BREAKS}}
+    ca = [a for r in rows for a in r["links"].get("candidate_axes") or []]
+    if ca:
+        res["candidate_axes"] = {"n": len(ca), **{ax: round(sum(a[ax] for a in ca) / len(ca), 4) for ax in AXES},
+                                 "coverage": round(sum(r["links"].get("candidates_covered", 0) for r in rows) / len(rows), 4)}
     q = [r["links"]["query"] for r in rows if r["links"].get("query")]
     res["query"] = {"n": len(q), "intervention": round(sum(x["intervention"] for x in q) / len(q), 4),
                     "condition": round(sum(x["condition"] for x in q) / len(q), 4)} if q else {"n": 0}
@@ -160,7 +191,7 @@ def score_pairs(pairs: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -
 def cmd_score(args: argparse.Namespace) -> dict[str, Any]:
     cases = load_cases(args.cases)
     preds = json.loads(args.pred.read_text(encoding="utf-8")).get("predictions") or {}
-    rows = [score_case(c, preds[c["case_id"]]) for c in cases if c["case_id"] in preds]
+    rows = [score_case(c, preds[c["case_id"]], args.tie_break) for c in cases if c["case_id"] in preds]
     res: dict[str, Any] = {"n_cases": len(cases), "n_scored": len(rows)}
     for split in sorted({r["split"] for r in rows}):
         res[str(split)] = summarize([r for r in rows if r["split"] == split])
@@ -236,6 +267,7 @@ def main() -> None:
     s.add_argument("--pred", type=Path, required=True)
     s.add_argument("--pairs", type=Path)
     s.add_argument("--out", type=Path)
+    s.add_argument("--tie-break", choices=sorted(TIE_BREAKS), default=DEFAULT_TIE_BREAK)
     p = sub.add_parser("prompts")
     p.add_argument("--cases", type=Path, nargs="+", required=True)
     p.add_argument("--out", type=Path, required=True)

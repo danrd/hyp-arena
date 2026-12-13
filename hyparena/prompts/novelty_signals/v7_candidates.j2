@@ -1,0 +1,67 @@
+You evaluate the literature precedent of a research hypothesis CLAIM as of cutoff date {{ as_of }}.
+IMPORTANT: Judge ONLY the scientific CLAIM itself relative to the supplied pre-{{ as_of }} papers.
+You are intentionally NOT shown the experimental design or control arms — do NOT consider experimental design.
+
+HYPOTHESIS CLAIM (cutoff {{ as_of }}):
+Claim: {{ claim }}
+Rationale: {{ rationale }}
+
+SUPPLIED PRE-{{ as_of }} INTERVENTIONAL SOURCES (papers and posted registry results across all links and alternatives):
+{% for p in papers %}
+- {% if p.get("source_type") == "registry" %}{{ p.get("source_id") or p.get("pmid") }}{% elif p.get("pmid") and not (p.get("pmid") | string).upper().startswith(("NCT", "ISRCTN", "EUCT")) %}PMID:{{ p.get("pmid") }}{% else %}{{ p.get("source_id") or p.get("pmid") }}{% endif %} [slots={{ p.slots | join(",") }}, design={{ p.design }}, species={{ p.species }}{% if p.get("system") %}, system={{ p.get("system") }}{% endif %}]: {{ p.text }}
+{% else %}
+(none)
+{% endfor %}
+
+INSTRUCTIONS:
+1. `claim_system`: What biological level is the CLAIM ITSELF asserting a causal effect in? (Judge from `Claim` only, ignoring how it might be tested):
+   - `"human_in_vivo"`: the claim asserts an effect in living human patients or older adults (e.g., "In older adults with COPD...", "In adults aged 65+ with dermal thinning...").
+   - `"animal_in_vivo"`: the claim specifically asserts an effect in an animal model in vivo (e.g., "In aged mice...", "In old rats...").
+   - `"cells_or_ex_vivo"`: the claim specifically asserts a cellular, isolated fiber, excised tissue, or in vitro phenomenon WITHOUT claiming an organismal clinical effect in living humans or live animals (e.g., "In cultured human fibroblasts...", "In isolated aged fast skeletal-muscle fibers...", "In aged pancreatic beta cells ex vivo...").
+
+2. `candidates`: Strip the claim to its core factor/class and core condition/organ (ignoring narrow surrogate endpoints, dosing windows, timing tweaks, or sub-strata). Judge EVERY supplied source listed above, one entry per source, in the order given. Do NOT pick a single closest one: the closest precedent is chosen afterwards by code from your per-source judgements. For each source:
+   - `pmid`: the bare PMID string or registry ID exactly as listed above.
+   - `prior_system`: What biological level did THIS source itself test?
+     * `"human_in_vivo"`: living human participants (NEVER cell cultures or excised human tissue).
+     * `"animal_in_vivo"`: living animals (or whole-animal interventional models).
+     * `"cells_or_ex_vivo"`: cell cultures, isolated fibers/neurons, or ex vivo tissue preparations (human or animal).
+     * `"none"`: the source is not an interventional study (pure observational epidemiology, narrative review, registered protocol without posted results).
+   - `prior_condition_match` (relative to the claim's core condition):
+     * `"same_condition"`: same clinical condition, disease, or cellular/organ aging process (even with a different or broader endpoint).
+     * `"same_organ_adjacent"`: closely adjacent disease/process in the same organ or tissue.
+     * `"healthy_or_unrelated"`: only healthy volunteers (e.g., Phase I PK/PD safety) or a genuinely different disease/pathophysiology.
+     * `"none"`: when `prior_system` is `"none"`.
+   - `prior_factor_match` (relative to the claim's core factor):
+     * `"exact_or_partial"`: same core agent/device/stimulus (including monotherapy vs adding standard care/practice).
+     * `"same_class"`: different compound/device in the same pharmacological or physical class.
+     * `"none"`: unrelated agent, or `prior_system` is `"none"`.
+   - `precedent_maturity` (maturity of the evidence for THIS source's agent at THIS source's biological level relative to `claim_system`, considering all supplied sources that test the same agent at that level):
+     * `"established_same_level"`: well-established interventional precedent at (or above) `claim_system` — e.g., Phase 2/3 RCT, multiple trials, or meta-analysis for `human_in_vivo`; or established/replicated animal or cell literature when `claim_system` is `animal_in_vivo` or `cells_or_ex_vivo`.
+     * `"early_same_level"`: only a single small pilot, early/non-randomised study, or single exploratory study at `claim_system`.
+     * `"lower_level_only"`: this source is at a lower biological level than `claim_system` (e.g., animal or cell study for a `human_in_vivo` claim; cell study for an `animal_in_vivo` claim).
+     * `"none"`: when `prior_factor_match` is `"none"`.
+   - `precedent_quote`: copy a verbatim contiguous substring (>=15 chars) from this source's text showing what was tested, or `""` when `prior_factor_match` is `"none"`.
+
+3. `canonical_query`: Provide concise (1-3 words each) standard English PubMed search terms for the core claim (generic chemical/mechanism names, NOT brand names or dosing):
+   - `intervention_term`: core intervention or factor.
+   - `condition_term`: core clinical condition or biological process.
+
+Return ONLY one JSON object matching this exact schema:
+{
+  "claim_system": "human_in_vivo | animal_in_vivo | cells_or_ex_vivo",
+  "candidates": [
+    {
+      "pmid": "",
+      "prior_system": "human_in_vivo | animal_in_vivo | cells_or_ex_vivo | none",
+      "prior_condition_match": "same_condition | same_organ_adjacent | healthy_or_unrelated | none",
+      "prior_factor_match": "exact_or_partial | same_class | none",
+      "precedent_maturity": "established_same_level | early_same_level | lower_level_only | none",
+      "precedent_quote": ""
+    }
+  ],
+  "canonical_query": {
+    "intervention_term": "",
+    "condition_term": ""
+  },
+  "rationale_brief": ""
+}
