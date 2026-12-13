@@ -66,6 +66,17 @@ closest_precedent_rule:
   maturity_check: "v7 on 100 new dev cases: total_gap 60 -> 80, maturity 61 -> 91 (reader label vs code)"
   maturity_agent: "replication of one agent (owner decision 2026-12-13): prompt v8_candidates_agent names the agent of every source; group = same agent; without agent names the factor axis stands in"
   v8_check: "99 dev cases: total_gap 80 (v7, group by axis) -> 83 (v8, group by agent); D1 16 -> 19"
+  v9_check: "99 dev cases: total_gap 83 (v8) -> 89 (v9, narrow same-class), precedent 89 -> 98"
+working_configuration:
+  frozen: "2026-12-13 (owner decision)"
+  prompt: "novelty_signals/v9_candidates_class"
+  prompt_sha256_16: "d70a731139b57a54"
+  reducer: "hyparena/novelty/novelty_candidates.py: reduce_candidates(maturity='group', tie_break='factor_first')"
+  reducer_sha256_16: "4ceff8917f716b61"
+  formula: "hyparena/novelty/novelty_v52.py project_v52"
+  formula_sha256_16: "8eb0dbf4a6290098"
+  model: "configs/v5-flash.yaml, family deepseek, temperature 0"
+  holdout_policy: "run the frozen configuration on holdout ONCE; any later change of prompt, reducer or formula is a new configuration and needs a new holdout"
   module: hyparena/novelty/novelty_candidates.py
   prompt: hyparena/prompts/novelty_signals/v7_candidates.j2
   wired: false
