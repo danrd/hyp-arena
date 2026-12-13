@@ -24,6 +24,7 @@ architecture:
 
 datasets:
   private_dir: longevity-kg/reviews/novelty-v51-benchmark-2026-12-07/
+  archived_2026_12_13: dev_40 and holdout_20 (judge-referenced) moved to longevity-kg/archive/novelty-v51-benchmark-2026-12-07/
   virtual_grid_28:
     source: 24-cell Cartesian grid (6 precedent profiles x 4 contrast profiles) + 4 guard traps (100% synthetic)
     use: inspect exact cell-by-cell occupancy across candidate ladders before locking class boundaries
