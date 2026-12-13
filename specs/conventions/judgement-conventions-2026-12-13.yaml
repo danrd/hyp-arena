@@ -1,0 +1,84 @@
+# Registry of judgement conventions (started 2026-12-13, Daniil's rule).
+#
+# Every place where the method, a benchmark or the knowledge graph needs an OPINION (two careful readers or two models of
+# different strength could answer differently) is caught here and turned into a fixed, transparent convention, decided
+# case by case. Order of preference for the basis of a convention:
+#   1. objective_standard  - a published classification or controlled vocabulary (MeSH, ICD, ATC, ChEBI, InChI, ...);
+#   2. common_convention   - a widely used convention of the field, with a citation;
+#   3. house_convention    - when neither exists: an averaged, unambiguous and transparent rule of our own,
+#                            stated so that code can apply it and a reader can check it.
+# A convention is applied by code wherever possible (the model only names things; code maps names to the vocabulary and
+# applies the rule), and carries a `graph` note: how the same convention is stored in the knowledge graph.
+# Status: decided (date, by whom), pending (open question for Daniil), proposed (a draft rule awaiting a check).
+
+conventions:
+
+  - id: age_class
+    question: To which age class does a population or animal cohort belong?
+    basis: objective_standard + common_convention
+    rule: >
+      Humans - MeSH age groups (Infant ... Aged 65+, Aged 80+). Laboratory mice - life phases of Flurkey, Currer,
+      Harrison 2007 (The Mouse in Biomedical Research): young adult 3-6 months, middle-aged 10-15, old from 18; an age
+      between phases is marked as such.
+    applied_by: hyparena/card/normalizer.py (age class by code); docs/method/card.md
+    graph: organism.age_at_start as reported + age class by the same code
+    status: decided (before 2026-12-13)
+
+  - id: condition_relation
+    question: Is the condition of a source the same as, adjacent to, or unrelated to the condition of a claim?
+    basis: objective_standard (proposed) - the MeSH disease tree (category C)
+    rule: >
+      PROPOSED: the model only names the condition; code maps it to a MeSH descriptor (CT.gov gives MeSH terms, PubMed
+      gives MeSH headings) and decides: same descriptor or a descriptor below it (narrower form, stage) = same;
+      a shared ancestor of depth >= k = adjacent; otherwise unrelated. k and the disputed pairs - see
+      longevity-kg reviews/novelty-dated-benchmark-2026-12-13/mesh_vs_table.md.
+    replaces: the curated organ table of the D2 layer (registry_tables.py, 25 conditions, 17 "organs")
+    graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
+    status: pending (Daniil: k and the disputed pairs)
+
+  - id: lifespan_general_process
+    question: Is a lifespan experiment in healthy animals the "same condition" as a claim about lifespan or aging?
+    basis: house_convention
+    rule: For claims about lifespan or aging as such, healthy (non-disease-model) animals are the same condition.
+    applied_by: hyparena/prompts/novelty_signals/v8_candidates_agent.j2, v9_candidates_class.j2
+    graph: outcome.endpoint lifespan + organism.disease_model null
+    status: decided (2026-12-13, Daniil)
+
+  - id: substance_identity
+    question: Are two named interventions the same substance?
+    basis: objective_standard (proposed) - PubChem / ChEMBL synonyms and the InChIKey connectivity block
+    rule: >
+      PROPOSED: same substance when the names resolve to the same ChEMBL parent or the same first 14 characters of the
+      InChIKey (salts, hydrates, stereo-unspecified forms, code and brand names). A substance only in a comparator arm
+      is not the trial's intervention. A combination A+B is a partial match for A.
+    open: ergocalciferol vs cholecalciferol (same substance or same class?); natural extracts without a structure.
+    applied_by: hyparena scripts/validation/agent_classes.py (resolver)
+    graph: intervention.id = ChEMBL id or InChIKey block next to intervention.label
+    status: pending (Daniil: vitamin D forms, combinations)
+
+  - id: same_class
+    question: Do two different substances belong to the same class?
+    basis: house_convention (references cover natural and research compounds poorly)
+    rule: >
+      Same class only for a shared molecular target or mechanism, or a narrow chemical family; broad labels
+      (antioxidant, geroprotector, senolytic, caloric-restriction mimetic, polyphenol, AMPK activator, ...) are not a
+      class; when in doubt - none. References (ChEMBL targets, ATC level 4) flag disagreements.
+    applied_by: hyparena/prompts/novelty_signals/v9_candidates_class.j2
+    status: decided (2026-12-13, Daniil)
+
+  - id: precedent_maturity
+    question: When is a precedent "established" rather than "early"?
+    basis: common_convention (trial phases and design) + house_convention (thresholds)
+    rule: >
+      Counted by code over the sources of the same substance (state tolerance +1) at the claim's level or above.
+      Human sources: one randomized phase 3/4 (or NA phase with n >= 300) or a meta-analysis, or two randomized phase 2+
+      (NA with n >= 100); otherwise three sources.
+    applied_by: hyparena/novelty/novelty_candidates.py (group_maturity)
+    status: decided (2026-12-13, Daniil)
+
+  - id: closest_precedent_tie
+    question: Which precedent is the closest when two have the same total gap?
+    basis: house_convention
+    rule: Minimal total gap; on a tie - the smaller substance gap first (factor_first).
+    applied_by: hyparena/novelty/novelty_candidates.py
+    status: decided (2026-12-13, Daniil)
