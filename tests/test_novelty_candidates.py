@@ -1,7 +1,7 @@
 """Synthetic checks for the per-candidate novelty reduction (min-gap rule with tie-break)."""
 from __future__ import annotations
 
-from hyparena.novelty.novelty_candidates import (apply_group_maturity, expected_from_axes, group_maturity,
+from hyparena.novelty.novelty_candidates import (agent_key, apply_group_maturity, expected_from_axes, group_maturity,
                                                  reduce_candidates, source_strength)
 
 PAPERS = [
@@ -100,3 +100,13 @@ def test_reader_mode_keeps_the_label():
     assert reduce_candidates(raw, papers=PAPERS)["closest_precedent"]["precedent_maturity"] == "established_same_level"
     assert reduce_candidates(raw, papers=PAPERS, maturity="reader")["closest_precedent"]["precedent_maturity"] == \
         "early_same_level"
+
+
+def test_agent_names_make_maturity_replication_of_one_agent():
+    def c(pmid, agent, fac="same_class"):
+        return {**_acand(pmid, fac=fac), "agent": agent}
+    three_siblings = {"claim_system": "animal_in_vivo", "candidates": [c("1", "b1"), c("2", "b2"), c("3", "b3")]}
+    assert set(_mats(three_siblings, ANIMAL).values()) == {"early_same_level"}
+    one_sibling = {"claim_system": "animal_in_vivo", "candidates": [c("1", "B1"), c("2", "b1 "), c("3", "b1")]}
+    assert set(_mats(one_sibling, ANIMAL).values()) == {"established_same_level"}
+    assert agent_key("Quercetin + Dasatinib") == agent_key("dasatinib and quercetin") == "dasatinib+quercetin"

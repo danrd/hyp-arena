@@ -24,16 +24,26 @@ TIE_BREAKS: dict[str, tuple[str, ...]] = {
 }
 DEFAULT_TIE_BREAK = "factor_first"
 
-# Maturity of a precedent = maturity of its source group (owner decision 2026-12-13): the reader's own maturity label is
+# Maturity of a precedent = maturity of its source group (owner decisions 2026-12-13): the reader's own maturity label is
 # replaced by code. Group of candidate c (c at or above the claim level): candidates d also at or above the claim level
-# with factor gap(d) <= factor gap(c) (a sibling never matures an exact precedent) and condition gap(d) <= condition
-# gap(c) + CONDITION_TOLERANCE (an adjacent condition counts, an unrelated one does not).
+# with condition gap(d) <= condition gap(c) + CONDITION_TOLERANCE (an adjacent condition counts, an unrelated one does
+# not) and the SAME AGENT as c (maturity = replication of one agent; three siblings with one study each do not make
+# an established class). When the reader names no agents (prompt v7), the factor axis stands in: factor gap(d) <=
+# factor gap(c), so a sibling never matures an exact precedent.
 MATURITY_MODES = ("group", "reader")
 DEFAULT_MATURITY = "group"
 CONDITION_TOLERANCE = 1
 _PHASE = re.compile(r"phase:\s*([A-Za-z0-9_ ,/]+)", re.I)
 _ALLOC = re.compile(r"allocation:\s*([A-Za-z_]+)", re.I)
 _ENROLL = re.compile(r"enrollment:\s*(\d+)", re.I)
+
+
+def agent_key(name: Any) -> str:
+    """Normalised agent name: lowercase alphanumeric tokens of each component, components sorted ("Quercetin +
+    dasatinib" == "dasatinib + quercetin")."""
+    parts = re.split(r"\s*(?:\+|/|&|,|\band\b|\bwith\b|\bplus\b)\s*", str(name or "").lower())
+    toks = sorted({re.sub(r"[^a-z0-9]", "", x) for x in parts} - {""})
+    return "+".join(toks)
 
 
 def source_strength(paper: dict[str, Any]) -> dict[str, bool]:
@@ -84,6 +94,7 @@ def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
                          c.get("prior_factor_match", "none"), "none") if claim else None
         vec = pr["gap_vector"] if pr and pr["total_gap"] != 5 and sid in by_id else None
         info.append((c, sid, vec))
+    by_agent = any(isinstance(c, dict) and agent_key(c.get("agent")) for c, _, v in info if v is not None)
     out = []
     for c, sid, v in info:
         if v is None:
@@ -92,8 +103,15 @@ def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
         if v["system"] > 0:
             mat = "lower_level_only"
         else:
-            ids = sorted({s2 for _, s2, w in info if w is not None and w["system"] == 0 and w["factor"] <= v["factor"]
-                          and w["condition"] <= v["condition"] + condition_tolerance})
+            ag = agent_key(c.get("agent"))
+
+            def same_factor(d: dict[str, Any], w: dict[str, int]) -> bool:
+                if by_agent:
+                    return bool(ag) and agent_key(d.get("agent")) == ag
+                return w["factor"] <= v["factor"]
+
+            ids = sorted({s2 for d, s2, w in info if w is not None and w["system"] == 0 and same_factor(d, w)
+                          and w["condition"] <= v["condition"] + condition_tolerance} | {sid})
             mat = group_maturity(claim, [by_id[i] for i in ids])
         out.append({**c, "precedent_maturity": mat})
     return {**raw, "candidates": out}
