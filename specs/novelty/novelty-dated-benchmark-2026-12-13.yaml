@@ -64,6 +64,8 @@ closest_precedent_rule:
   alternatives_kept_for_scoring: "condition_first | system_first"
   maturity: "by source group, computed by code (owner decision 2026-12-13): group of a candidate = sources at or above the claim level with factor gap not larger and condition gap at most +1; human with trial design -> one randomized phase 3/4 or meta-analysis, or two randomized phase 2+; otherwise >= 3 sources"
   maturity_check: "v7 on 100 new dev cases: total_gap 60 -> 80, maturity 61 -> 91 (reader label vs code)"
+  maturity_agent: "replication of one agent (owner decision 2026-12-13): prompt v8_candidates_agent names the agent of every source; group = same agent; without agent names the factor axis stands in"
+  v8_check: "99 dev cases: total_gap 80 (v7, group by axis) -> 83 (v8, group by agent); D1 16 -> 19"
   module: hyparena/novelty/novelty_candidates.py
   prompt: hyparena/prompts/novelty_signals/v7_candidates.j2
   wired: false
