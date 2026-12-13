@@ -60,8 +60,8 @@ layers:
     - isolated-link prompts (mode B) and mixed-type packets for the closest-precedent rule
     - identity traps beyond synonyms (combination vs component, dose, form, route, regimen)
 closest_precedent_rule:
-  decided: "min total_gap over per-source v5.2 gaps, then raw sum before the cap"
-  open: "tie-break order: factor_first (default) | condition_first | system_first"
+  decided: "min total_gap over per-source v5.2 gaps, then raw sum before the cap, then tie-break factor_first (owner decision 2026-12-13)"
+  alternatives_kept_for_scoring: "condition_first | system_first"
   module: hyparena/novelty/novelty_candidates.py
   prompt: hyparena/prompts/novelty_signals/v7_candidates.j2
   wired: false
