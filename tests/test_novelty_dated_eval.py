@@ -68,3 +68,21 @@ def test_pairs_and_summary():
     res = score_pairs([{"early": "e", "late": "l"}], {"e": early, "l": late})
     assert res["strict_drop"] == 1 and res["inverted"] == 0
     assert summarize([early, late])["accuracy"]["total_gap"] == 1.0
+
+
+def test_links_score_the_axes_of_the_cited_source_even_when_it_is_the_wrong_choice():
+    case = _case("c", gap=0, pmids=["111"])
+    case["papers"][1]["_axes"] = {"prior_system": ["animal_in_vivo"], "prior_condition_match": ["same_condition"],
+                                  "prior_factor_match": ["none"], "precedent_maturity": ["*"]}
+    case["link_truth"] = {"intervention_rx": r"compound a|\bA\b", "condition_rx": r"lifespan"}
+    raw = _answer("222")
+    raw["canonical_query"] = {"intervention_term": "A", "condition_term": "lifespan"}
+    links = score_case(case, raw)["links"]
+    assert links["cited_role"] == "distractor"
+    assert links["axes_given_citation"]["prior_system"] and not links["axes_given_citation"]["prior_factor_match"]
+    assert links["query"] == {"intervention": True, "condition": True}
+
+
+def test_links_mark_an_invented_id():
+    links = score_case(_case("c", gap=5, pmids=[]), _answer("999"))["links"]
+    assert links["cited_role"] == "unverified_id"

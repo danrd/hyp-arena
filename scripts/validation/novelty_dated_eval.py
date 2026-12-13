@@ -70,8 +70,38 @@ def score_case(case: dict[str, Any], raw: dict[str, Any]) -> dict[str, Any]:
     ok["total_gap"] = gap in exp["total_gap"]
     dist = min(abs(gap - g) for g in exp["total_gap"])
     return {"case_id": case["case_id"], "kind": case.get("kind"), "split": case.get("split"),
-            "got": got, "cited": cited, "total_gap": gap, "score": red["novelty_score"], "gap_distance": dist,
-            "ok": ok, "guards": red.get("guards_triggered") or []}
+            "expected_first": {"claim_system": exp["claim_system"], **{ax: exp[ax][0] for ax in AXES}}, "got": got, "cited": cited, "total_gap": gap, "score": red["novelty_score"], "gap_distance": dist,
+            "ok": ok, "guards": red.get("guards_triggered") or [], "links": link_scores(case, raw, red, got, cited)}
+
+
+def _accepts(allowed: list[str], value: str) -> bool:
+    return "*" in allowed or value in allowed
+
+
+def link_scores(case: dict[str, Any], raw: Any, red: dict[str, Any], got: dict[str, str], cited: str | None) -> dict[str, Any]:
+    """Score each link separately: which source was cited, the axes judged for THAT source, the PubMed query."""
+    by_id = {p.get("source_id") or p.get("pmid"): p for p in case.get("papers") or []}
+    raw_id = ""
+    if isinstance(raw, dict) and isinstance(raw.get("closest_precedent"), dict):
+        raw_id = str(raw["closest_precedent"].get("source_id") or raw["closest_precedent"].get("pmid") or "").strip()
+    if cited is None:
+        role = "unverified_id" if raw_id and raw_id.lower() not in ("null", "none") else "none"
+    else:
+        role = str(((by_id.get(cited) or {}).get("_truth") or {}).get("role") or "unknown")
+    out: dict[str, Any] = {"cited_role": role, "expected_role": case["expected"].get("precedent_role")}
+    axes = (by_id.get(cited) or {}).get("_axes") if cited else None
+    if axes:
+        out["axes_given_citation"] = {ax: _accepts(axes[ax], got[ax]) for ax in AXES if ax in axes}
+    lt = case.get("link_truth") or {}
+    cq = raw.get("canonical_query") if isinstance(raw, dict) and isinstance(raw.get("canonical_query"), dict) else {}
+    if lt:
+        import re
+
+        out["query"] = {
+            "intervention": bool(re.search(lt["intervention_rx"], str(cq.get("intervention_term") or ""), re.I)),
+            "condition": bool(re.search(lt["condition_rx"], str(cq.get("condition_term") or ""), re.I)),
+        }
+    return out
 
 
 def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
@@ -87,7 +117,26 @@ def summarize(rows: list[dict[str, Any]]) -> dict[str, Any]:
     out["by_kind"] = {k: {"n": len(v), "total_gap": acc(v, "total_gap"), "precedent": acc(v, "precedent")}
                       for k, v in sorted(by_kind.items())}
     out["guards"] = dict(Counter(g for r in rows for g in r["guards"]))
+    out["links"] = summarize_links(rows)
     return out
+
+
+def summarize_links(rows: list[dict[str, Any]]) -> dict[str, Any]:
+    """Per-link view: claim system, precedent choice (by role), axes given the cited source, query, confusions."""
+    res: dict[str, Any] = {"claim_system": round(sum(r["ok"]["claim_system"] for r in rows) / len(rows), 4) if rows else None}
+    res["cited_role_by_expected_role"] = {
+        er: dict(Counter(r["links"]["cited_role"] for r in rows if r["links"]["expected_role"] == er))
+        for er in sorted({str(r["links"]["expected_role"]) for r in rows})
+    }
+    agc = [r["links"]["axes_given_citation"] for r in rows if r["links"].get("axes_given_citation")]
+    res["axes_given_citation"] = {"n": len(agc), **{ax: round(sum(a.get(ax, False) for a in agc) / len(agc), 4)
+                                                     for ax in AXES}} if agc else {"n": 0}
+    q = [r["links"]["query"] for r in rows if r["links"].get("query")]
+    res["query"] = {"n": len(q), "intervention": round(sum(x["intervention"] for x in q) / len(q), 4),
+                    "condition": round(sum(x["condition"] for x in q) / len(q), 4)} if q else {"n": 0}
+    res["confusion"] = {ax: dict(Counter(f"{r['expected_first'][ax]}->{r['got'][ax]}" for r in rows if not r["ok"][ax]))
+                        for ax in ("claim_system", *AXES)}
+    return res
 
 
 def score_pairs(pairs: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -> dict[str, Any]:
