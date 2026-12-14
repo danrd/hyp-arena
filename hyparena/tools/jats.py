@@ -8,6 +8,7 @@ import xml.etree.ElementTree as ET
 
 VERSION = "jats2text-0.1"
 MULTIPART_VERSION = "jats2text-0.2"
+FIGURE_STATEMENTS_VERSION = "jats2text-0.3"
 LICENSES = frozenset("cc-by cc-by-sa cc-by-nc cc-by-nc-sa cc-by-nd cc-by-nc-nd cc0 pd".split())
 FLOATS = {"supplementary-material", "fig", "table-wrap"}
 SECTIONS = {
@@ -158,9 +159,10 @@ def table_rows(table):
 
 
 def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, parser_version=VERSION):
-    if parser_version not in {VERSION, MULTIPART_VERSION}:
+    if parser_version not in {VERSION, MULTIPART_VERSION, FIGURE_STATEMENTS_VERSION}:
         raise ValueError("unsupported parser version")
-    multipart = parser_version == MULTIPART_VERSION
+    multipart = parser_version != VERSION
+    figure_statements = parser_version == FIGURE_STATEMENTS_VERSION
     floats = FLOATS | {"fig-group"} if multipart else FLOATS
     root = xml(data)
     article = root if root.tag == "article" else root.find("./article")
@@ -229,12 +231,12 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, p
         identifiers.add(identifier)
         blocks.append(dict(block_id=f"{identifier}#h:{fingerprint[:8]}", type=kind, text=value, **details))
 
-    def embedded(node):
+    def embedded(node, extra=frozenset()):
         for child in node:
-            if child.tag in floats | {"disp-formula"}:
+            if child.tag in floats | {"disp-formula"} | extra:
                 yield child
             else:
-                yield from embedded(child)
+                yield from embedded(child, extra)
 
     def visit(parent, path, level):
         sections = []
@@ -271,7 +273,8 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, p
                 label = inline(node.find("label"))
                 add(node, child_path, tag, norm(" ".join((label, caption))), label=label, caption=caption)
                 if multipart and tag in {"fig", "fig-group"}:
-                    visit(list(embedded(node)), child_path, level)
+                    extra = {"statement"} if figure_statements else frozenset()
+                    visit(list(embedded(node, extra)), child_path, level)
             elif tag in {"p", "list", "disp-formula", "boxed-text", "def-list", "statement", "preformat", "verse-group"}:
                 value = inline(node, omit=floats | {"disp-formula"})
                 if tag == "disp-formula" and not value:

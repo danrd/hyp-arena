@@ -51,6 +51,17 @@ class TestJATS(unittest.TestCase):
         self.assertIn("Group legend", rendered)
         self.assertIn("Panel B Child legend", rendered)
 
+    def test_figure_statements_preserve_results_outside_the_caption(self):
+        changed = JATS.replace(b"</caption></fig>",
+                               b"</caption><statement><p>The means were 4 N and 6 N.</p></statement></fig>")
+        _, prior = jats.parse(changed, IDS, PUBMED, "cc-by", "PMC456.1", minimum_body=10,
+                              parser_version=jats.MULTIPART_VERSION)
+        doc, rendered = jats.parse(changed, IDS, PUBMED, "cc-by", "PMC456.1", minimum_body=10,
+                                   parser_version=jats.FIGURE_STATEMENTS_VERSION)
+        self.assertNotIn("The means were", prior)
+        self.assertIn("The means were 4 N and 6 N.", rendered)
+        self.assertEqual(doc["parser_version"], jats.FIGURE_STATEMENTS_VERSION)
+
     def test_tables_structure_references_and_reproducibility(self):
         doc, rendered = parse()
         self.assertEqual(parse(), (doc, rendered))
