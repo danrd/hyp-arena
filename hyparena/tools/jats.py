@@ -7,6 +7,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 VERSION = "jats2text-0.1"
+MULTIPART_VERSION = "jats2text-0.2"
 LICENSES = frozenset("cc-by cc-by-sa cc-by-nc cc-by-nc-sa cc-by-nd cc-by-nc-nd cc0 pd".split())
 FLOATS = {"supplementary-material", "fig", "table-wrap"}
 SECTIONS = {
@@ -156,7 +157,11 @@ def table_rows(table):
     return output
 
 
-def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000):
+def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, parser_version=VERSION):
+    if parser_version not in {VERSION, MULTIPART_VERSION}:
+        raise ValueError("unsupported parser version")
+    multipart = parser_version == MULTIPART_VERSION
+    floats = FLOATS | {"fig-group"} if multipart else FLOATS
     root = xml(data)
     article = root if root.tag == "article" else root.find("./article")
     if article is None:
@@ -226,7 +231,7 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000):
 
     def embedded(node):
         for child in node:
-            if child.tag in FLOATS | {"disp-formula"}:
+            if child.tag in floats | {"disp-formula"}:
                 yield child
             else:
                 yield from embedded(child)
@@ -249,21 +254,26 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000):
                 label, caption = map(lambda name: inline(node.find(name)), ("label", "caption"))
                 notes = [inline(x) for x in node.findall("table-wrap-foot")]
                 try:
-                    rows = table_rows(node.find(".//table"))
+                    tables = node.findall(".//table") if multipart else [node.find(".//table")]
+                    panels = [table_rows(table) for table in tables]
+                    rows = [row for panel in panels for row in panel]
                 except ValueError:
-                    rows = []
+                    panels, rows = [], []
                     warnings.append("invalid_table_spans")
                 if not rows:
                     warnings.append("table_without_text_rows")
                 serial = "\n".join(filter(None, (label, caption, "\n".join("\t".join(row) for row in rows), *notes)))
+                details = {"panel_row_counts": [len(panel) for panel in panels]} if len(panels) > 1 else {}
                 add(node, child_path, "table", serial or "[Table without textual representation]",
-                    label=label, caption=caption, rows=rows, notes=notes)
-            elif tag in {"fig", "supplementary-material"}:
+                    label=label, caption=caption, rows=rows, notes=notes, **details)
+            elif tag in {"fig", "supplementary-material"} or (multipart and tag == "fig-group"):
                 caption = inline(node.find("caption"))
                 label = inline(node.find("label"))
                 add(node, child_path, tag, norm(" ".join((label, caption))), label=label, caption=caption)
+                if multipart and tag in {"fig", "fig-group"}:
+                    visit(list(embedded(node)), child_path, level)
             elif tag in {"p", "list", "disp-formula", "boxed-text", "def-list", "statement", "preformat", "verse-group"}:
-                value = inline(node, omit=FLOATS | {"disp-formula"})
+                value = inline(node, omit=floats | {"disp-formula"})
                 if tag == "disp-formula" and not value:
                     value = "[Formula]"
                 add(node, child_path, tag, value)
@@ -314,7 +324,7 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000):
             value = f"{fence}tsv\n{value}\n{fence}"
         pieces.append(value)
     text = "\n\n".join(filter(None, pieces)) + "\n"
-    doc = dict(ids=ids, version=version, parser_version=VERSION, article_type=article_type, front=front,
+    doc = dict(ids=ids, version=version, parser_version=parser_version, article_type=article_type, front=front,
                sections=sections, blocks=blocks, references=[ref for ref in refs if ref],
                qc=qc, qc_reasons=sorted(set(warnings)), body_chars=body_chars,
                source_table_count=expected_tables, text_sha256=digest(text.encode()))

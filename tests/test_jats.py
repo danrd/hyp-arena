@@ -33,6 +33,24 @@ def parse(data=JATS, **kwargs):
 
 
 class TestJATS(unittest.TestCase):
+    def test_multipart_tables_and_nested_figure_legends(self):
+        changed = JATS.replace(b"</table><table-wrap-foot>",
+                               b"</table><table><tr><td>Second result panel</td></tr></table><table-wrap-foot>")
+        changed = changed.replace(b"</caption></fig>",
+                                  b"</caption><p><fig><label>Panel B</label><caption><p>Child legend</p></caption></fig></p></fig>")
+        changed = changed.replace(b"<fig><label>Figure 1", b"<fig-group><caption><p>Group legend</p></caption><fig><label>Figure 1")
+        changed = changed.replace(b"</fig>\n</sec>", b"</fig></fig-group>\n</sec>")
+        old, old_text = parse(changed)
+        doc, rendered = jats.parse(changed, IDS, PUBMED, "cc-by", "PMC456.1", minimum_body=10,
+                                   parser_version=jats.MULTIPART_VERSION)
+        self.assertNotIn("Second result panel", old_text)
+        self.assertEqual(old["parser_version"], jats.VERSION)
+        table = next(x for x in doc["blocks"] if x["type"] == "table")
+        self.assertEqual(table["panel_row_counts"], [3, 1])
+        self.assertIn("Second result panel", rendered)
+        self.assertIn("Group legend", rendered)
+        self.assertIn("Panel B Child legend", rendered)
+
     def test_tables_structure_references_and_reproducibility(self):
         doc, rendered = parse()
         self.assertEqual(parse(), (doc, rendered))
