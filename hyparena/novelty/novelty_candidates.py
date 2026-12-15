@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import itertools
 import re
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from hyparena.novelty.novelty_v52 import project_v52, verify_and_reduce_novelty_v52
 
@@ -80,8 +80,12 @@ def group_maturity(claim_system: str, group: list[dict[str, Any]]) -> str:
 
 
 def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
-                         condition_tolerance: int = CONDITION_TOLERANCE) -> dict[str, Any]:
-    """Return `raw` with every candidate's `precedent_maturity` replaced by the maturity of its source group."""
+                         condition_tolerance: int = CONDITION_TOLERANCE,
+                         key_fn: Callable[[Any], str] = agent_key) -> dict[str, Any]:
+    """Return `raw` with every candidate's `precedent_maturity` replaced by the maturity of its source group.
+
+    `key_fn` names the substance of a candidate (default: the normalised string; v10:
+    `substance_identity.identity_key`, so a code name and the INN fall into one group)."""
     claim = raw.get("claim_system")
     by_id = {str(p.get("source_id") or p.get("pmid")): p for p in papers}
     info = []
@@ -94,7 +98,7 @@ def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
                          c.get("prior_factor_match", "none"), "none") if claim else None
         vec = pr["gap_vector"] if pr and pr["total_gap"] != 5 and sid in by_id else None
         info.append((c, sid, vec))
-    by_agent = any(isinstance(c, dict) and agent_key(c.get("agent")) for c, _, v in info if v is not None)
+    by_agent = any(isinstance(c, dict) and key_fn(c.get("agent")) for c, _, v in info if v is not None)
     out = []
     for c, sid, v in info:
         if v is None:
@@ -103,11 +107,11 @@ def apply_group_maturity(raw: dict[str, Any], papers: list[dict[str, Any]],
         if v["system"] > 0:
             mat = "lower_level_only"
         else:
-            ag = agent_key(c.get("agent"))
+            ag = key_fn(c.get("agent"))
 
             def same_factor(d: dict[str, Any], w: dict[str, int]) -> bool:
                 if by_agent:
-                    return bool(ag) and agent_key(d.get("agent")) == ag
+                    return bool(ag) and key_fn(d.get("agent")) == ag
                 return w["factor"] <= v["factor"]
 
             ids = sorted({s2 for d, s2, w in info if w is not None and w["system"] == 0 and same_factor(d, w)
@@ -123,14 +127,15 @@ def candidate_key(proj: dict[str, Any], order: tuple[str, ...], position: int) -
 
 
 def reduce_candidates(raw: dict[str, Any], *, papers: list[dict[str, Any]], tie_break: str = DEFAULT_TIE_BREAK,
-                      biblio: Optional[dict[str, Any]] = None, maturity: str = DEFAULT_MATURITY) -> dict[str, Any]:
+                      biblio: Optional[dict[str, Any]] = None, maturity: str = DEFAULT_MATURITY,
+                      key_fn: Callable[[Any], str] = agent_key) -> dict[str, Any]:
     """Verify every candidate with the production verifier and keep the closest one (see module doc).
 
     `maturity`: "group" (default) recomputes each candidate's maturity from its source group, "reader" keeps the label."""
     order = TIE_BREAKS[tie_break]
     raw = raw if isinstance(raw, dict) else {}
     if maturity == "group":
-        raw = apply_group_maturity(raw, papers)
+        raw = apply_group_maturity(raw, papers, key_fn=key_fn)
     elif maturity != "reader":
         raise ValueError(f"maturity must be one of {MATURITY_MODES}")
     base = {k: v for k, v in raw.items() if k != "candidates"}
