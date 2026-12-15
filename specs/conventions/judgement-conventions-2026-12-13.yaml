@@ -61,6 +61,20 @@ conventions:
         diabetic nephropathy is coded as its kidney manifestation N08).
       - grab-bag blocks E20-E35 and E70-E88: adjacent only with a shared 3-character category.
       - diabetic retinopathy = diabetic macular edema (same; subtype of the same disease).
+    decisions_2026_12_15 (Daniil; raised by the v10 pilot annotation):
+      - symptom codes join their organ: the ICD-10-CM symptom block of an organ is added to that organ's list
+        (urinary: N30-N39 + R30-R39), so urinary incontinence (R32) or urgency (R39.15) vs overactive bladder,
+        neurogenic bladder or interstitial cystitis = adjacent, not unrelated. Other symptom blocks only by an
+        explicit list. Narrower forms keep the general rule (urge incontinence = same for incontinence).
+      - neurogenic / secondary detrusor overactivity (neurogenic detrusor overactivity, detrusor hyperreflexia,
+        overactive bladder in Parkinson disease or multiple sclerosis) is a subtype of overactive bladder by cause =
+        same; "neurogenic bladder" with no sign of overactivity = adjacent. If the condition field names only the
+        causal disease and the title names the bladder syndrome, the syndrome in the title is the condition.
+      - pediatric / childhood glaucoma = umbrella of the same disease (same as open-angle glaucoma; age only via
+        age_class); explicit congenital glaucoma (Q15.0) = adjacent.
+      - the axis is the condition of the population, not the endpoint: a condition field that only names a measured
+        quantity (intraocular pressure, cognition, nail growth) with no disease in the field or the title = healthy
+        population = unrelated; if the title names a disease, that disease is the condition.
     implementation: >
       longevity-kg reviews/novelty-dated-benchmark-2026-12-13/icd_rule.py (SAME_GROUPS, ADJACENT_PAIRS, ORGAN_BLOCKS,
       GRAB_BAG_BLOCKS, MANUAL_ICD, MESH_NOT_BELOW). Agreement with the old D2 table: 99.6 % of 39,063 pairs; the rest
