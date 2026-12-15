@@ -9,6 +9,7 @@ import xml.etree.ElementTree as ET
 VERSION = "jats2text-0.1"
 MULTIPART_VERSION = "jats2text-0.2"
 FIGURE_STATEMENTS_VERSION = "jats2text-0.3"
+QUOTE_BLOCKS_VERSION = "jats2text-0.4"
 LICENSES = frozenset("cc-by cc-by-sa cc-by-nc cc-by-nc-sa cc-by-nd cc-by-nc-nd cc0 pd".split())
 FLOATS = {"supplementary-material", "fig", "table-wrap"}
 SECTIONS = {
@@ -159,10 +160,11 @@ def table_rows(table):
 
 
 def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, parser_version=VERSION):
-    if parser_version not in {VERSION, MULTIPART_VERSION, FIGURE_STATEMENTS_VERSION}:
+    if parser_version not in {VERSION, MULTIPART_VERSION, FIGURE_STATEMENTS_VERSION, QUOTE_BLOCKS_VERSION}:
         raise ValueError("unsupported parser version")
     multipart = parser_version != VERSION
-    figure_statements = parser_version == FIGURE_STATEMENTS_VERSION
+    figure_statements = parser_version in {FIGURE_STATEMENTS_VERSION, QUOTE_BLOCKS_VERSION}
+    structured_quotes = parser_version == QUOTE_BLOCKS_VERSION
     floats = FLOATS | {"fig-group"} if multipart else FLOATS
     root = xml(data)
     article = root if root.tag == "article" else root.find("./article")
@@ -273,9 +275,13 @@ def parse(data, expected, pubmed, license_name, version, *, minimum_body=5000, p
                 label = inline(node.find("label"))
                 add(node, child_path, tag, norm(" ".join((label, caption))), label=label, caption=caption)
                 if multipart and tag in {"fig", "fig-group"}:
-                    extra = {"statement"} if figure_statements else frozenset()
+                    extra = {"statement"} if figure_statements else set()
+                    if structured_quotes:
+                        extra.add("abstract")
                     visit(list(embedded(node, extra)), child_path, level)
-            elif tag in {"p", "list", "disp-formula", "boxed-text", "def-list", "statement", "preformat", "verse-group"}:
+            elif tag in {"p", "list", "disp-formula", "boxed-text", "def-list", "statement", "preformat", "verse-group"} or (
+                structured_quotes and tag in {"disp-quote", "abstract"}
+            ):
                 value = inline(node, omit=floats | {"disp-formula"})
                 if tag == "disp-formula" and not value:
                     value = "[Formula]"
