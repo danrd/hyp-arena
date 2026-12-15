@@ -27,7 +27,9 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 from hyparena.novelty.novelty_candidates import (  # noqa: E402
-    DEFAULT_MATURITY, DEFAULT_TIE_BREAK, MATURITY_MODES, TIE_BREAKS, expected_from_axes, reduce_candidates)
+    DEFAULT_MATURITY, DEFAULT_TIE_BREAK, MATURITY_MODES, TIE_BREAKS, agent_key, expected_from_axes, reduce_candidates)
+from hyparena.novelty import substance_identity as SI  # noqa: E402
+from hyparena.novelty.novelty_v10 import apply_code_axes  # noqa: E402
 from hyparena.novelty.novelty_v52 import verify_and_reduce_novelty_v52  # noqa: E402
 
 AXES = ("prior_system", "prior_condition_match", "prior_factor_match", "precedent_maturity")
@@ -51,11 +53,20 @@ def variables(case: dict[str, Any]) -> dict[str, Any]:
 
 
 def score_case(case: dict[str, Any], raw: dict[str, Any], tie_break: str = DEFAULT_TIE_BREAK,
-               maturity: str = DEFAULT_MATURITY) -> dict[str, Any]:
-    """Reduce a raw reader answer (v5.2 single choice, or per-source `candidates`) and compare with the truth."""
+               maturity: str = DEFAULT_MATURITY, code_conditions: bool = False,
+               code_substances: bool = False) -> dict[str, Any]:
+    """Reduce a raw reader answer (v5.2 single choice, or per-source `candidates`) and compare with the truth.
+
+    `code_conditions` / `code_substances` (v10): decide the condition axis / substance identity by code before the
+    reduction (hyparena.novelty.novelty_v10); the per-source link scores then see the code-decided labels."""
     raw = raw if isinstance(raw, dict) else {}
+    audit = None
     if isinstance(raw.get("candidates"), list):
-        red = reduce_candidates(raw, papers=public_papers(case), tie_break=tie_break, maturity=maturity)
+        if code_conditions or code_substances:
+            raw, audit = apply_code_axes(raw, public_papers(case), claim_text=case.get("claim") or "",
+                                         conditions=code_conditions, substances=code_substances)
+        key_fn = SI.identity_key if code_substances else agent_key
+        red = reduce_candidates(raw, papers=public_papers(case), tie_break=tie_break, maturity=maturity, key_fn=key_fn)
     else:
         red = verify_and_reduce_novelty_v52(raw, papers=public_papers(case), biblio=None)
     exp = case["expected"]
@@ -78,7 +89,9 @@ def score_case(case: dict[str, Any], raw: dict[str, Any], tie_break: str = DEFAU
     dist = min(abs(gap - g) for g in exp["total_gap"])
     return {"case_id": case["case_id"], "kind": case.get("kind"), "split": case.get("split"),
             "expected_first": {"claim_system": exp["claim_system"], **{ax: exp[ax][0] for ax in AXES}}, "got": got, "cited": cited, "total_gap": gap, "score": red["novelty_score"], "gap_distance": dist,
-            "ok": ok, "guards": red.get("guards_triggered") or [], "links": link_scores(case, raw, red, got, cited)}
+            "ok": ok, "guards": red.get("guards_triggered") or [], "links": link_scores(case, raw, red, got, cited),
+            **({"code_axes": {"claim_condition": audit["claim_condition"], "condition": dict(audit["condition"]),
+                              "substance": dict(audit["substance"]), "changes": audit["changes"]}} if audit else {})}
 
 
 def _accepts(allowed: list[str], value: str) -> bool:
@@ -193,8 +206,10 @@ def score_pairs(pairs: list[dict[str, Any]], by_id: dict[str, dict[str, Any]]) -
 def cmd_score(args: argparse.Namespace) -> dict[str, Any]:
     cases = load_cases(args.cases)
     preds = json.loads(args.pred.read_text(encoding="utf-8")).get("predictions") or {}
-    rows = [score_case(c, preds[c["case_id"]], args.tie_break, args.maturity) for c in cases if c["case_id"] in preds]
-    res: dict[str, Any] = {"n_cases": len(cases), "n_scored": len(rows), "tie_break": args.tie_break, "maturity": args.maturity}
+    cc, cs = getattr(args, "code_conditions", False), getattr(args, "code_substances", False)
+    rows = [score_case(c, preds[c["case_id"]], args.tie_break, args.maturity, cc, cs) for c in cases if c["case_id"] in preds]
+    res: dict[str, Any] = {"n_cases": len(cases), "n_scored": len(rows), "tie_break": args.tie_break, "maturity": args.maturity,
+                           "code_conditions": cc, "code_substances": cs}
     for split in sorted({r["split"] for r in rows}):
         res[str(split)] = summarize([r for r in rows if r["split"] == split])
     res["all"] = summarize(rows)
@@ -272,6 +287,8 @@ def main() -> None:
     s.add_argument("--tie-break", choices=sorted(TIE_BREAKS), default=DEFAULT_TIE_BREAK)
     s.add_argument("--maturity", choices=MATURITY_MODES, default=DEFAULT_MATURITY,
                    help="candidates format: group = maturity by source group (code), reader = the reader's label")
+    s.add_argument("--code-conditions", action="store_true", help="v10: condition axis by code (MeSH + ICD-10-CM)")
+    s.add_argument("--code-substances", action="store_true", help="v10: substance identity by code (ChEMBL/InChIKey)")
     p = sub.add_parser("prompts")
     p.add_argument("--cases", type=Path, nargs="+", required=True)
     p.add_argument("--out", type=Path, required=True)

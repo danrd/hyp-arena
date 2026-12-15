@@ -76,8 +76,17 @@ conventions:
         Same (CKD of diabetic cause is a subtype of CKD) or adjacent?
       - known MeSH placements to override (Macular Edema under Macular Degeneration; C23 symptom tree)
       - list of "broad umbrellas" (system or class level) - to be fixed with the ICD check
+    implementation_v10_2026_12_15: >
+      hyparena/novelty/condition_relation.py (port of icd_rule.py; reference tables hyparena/novelty/data/
+      condition_vocab.json). Same answers as icd_rule.py on all 49,368 claim x trial pairs of the D2 build, except:
+      the open pairs below now abstain (21 pairs; the reader's label is kept, the reference is not changed), and a fix:
+      a trial that lists both Macular Edema and Macular Degeneration is no longer reduced to Macular Edema (the
+      MESH_NOT_BELOW override also applies when choosing the most specific trial terms; 2 pairs, adjacent -> same).
+      Open pairs (OPEN_PAIRS): the acute coronary event (myocardial infarction, STEMI/NSTEMI, acute coronary syndrome,
+      unstable angina) vs coronary artery disease - one question with the MI sub-question; diabetic nephropathy vs
+      chronic kidney disease. Tests: tests/test_novelty_v10.py.
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
-    status: pending (Daniil: k and the disputed pairs)
+    status: pending (Daniil - sub-questions only: MI/ACS vs CAD, diabetic nephropathy vs CKD; k is superseded by the ICD-block decision)
 
   - id: lifespan_general_process
     question: Is a lifespan experiment in healthy animals the "same condition" as a claim about lifespan or aging?
@@ -95,7 +104,10 @@ conventions:
       InChIKey (salts, hydrates, stereo-unspecified forms, code and brand names). A substance only in a comparator arm
       is not the trial's intervention. A combination A+B is a partial match for A.
     open: ergocalciferol vs cholecalciferol (same substance or same class?); natural extracts without a structure.
-    applied_by: hyparena scripts/validation/agent_classes.py (resolver)
+    applied_by: hyparena scripts/validation/agent_classes.py (resolver); hyparena/novelty/substance_identity.py (v10:
+      identity only, class stays with the reader; maturity groups by identity; reference table
+      hyparena/novelty/data/substance_ids.json). Code abstains on vitamin D forms and on combination vs component;
+      when the reader says exact but code resolves two different substances, the reader's label is kept and flagged.
     graph: intervention.id = ChEMBL id or InChIKey block next to intervention.label
     status: pending (Daniil: vitamin D forms, combinations)
 
