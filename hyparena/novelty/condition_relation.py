@@ -1,7 +1,7 @@
 """Condition relation decided by code: MeSH + ICD-10-CM under the owner's decisions of 2026-12-13.
 
 Convention registry: specs/conventions/judgement-conventions-2026-12-13.yaml, `condition_relation`
-(decisions_2026_12_13 and decisions_2026_12_13_second) and `lifespan_general_process`.
+(decisions_2026_12_13, decisions_2026_12_13_second, decisions_2026_12_15) and `lifespan_general_process`.
 
 The reader only names the condition; code maps the claim condition and the source conditions (CT.gov condition
 MeSH terms) to MeSH descriptors and decides:
@@ -17,12 +17,21 @@ MeSH terms) to MeSH descriptors and decides:
   adjacent  - an umbrella above the claim that is not a close inclusion (cardiovascular disease for heart failure);
             - the same ICD-10-CM block (not chapter); in the grab-bag blocks E20-E35, E70-E88 only with a shared
               3-character category;
-            - one organ across blocks: heart I20-I25 + I30-I5A, kidney N00-N08 + N17-N19;
+            - one organ across blocks: heart I20-I25 + I30-I5A, kidney N00-N08 + N17-N19, and an organ joined with its
+              symptom block (2026-12-15): urinary N30-N39 + R30-R39 (a MeSH subtype across these two blocks is same:
+              urge incontinence N39.41 for urinary incontinence R32);
             - house adjacent pairs (prediabetes ~ type 2 diabetes; insulin resistance ~ both).
   unrelated - otherwise (comorbid conditions of other organ systems: type 2 diabetes vs heart failure), and healthy
               volunteers for a disease claim.
   open      - a pair with no owner decision yet (OPEN_PAIRS): code abstains, the caller keeps the reader's label.
   None      - not decidable (claim or source condition not mapped): the caller keeps the reader's label.
+
+Source terms (2026-12-15): besides the CT.gov condition MeSH terms, the free-text conditions and the title of a source
+are read through a narrow lexicon (bladder syndromes, glaucoma forms; SOURCE_LEXICON), because CT.gov often leaves
+them unmapped (neurogenic detrusor overactivity), maps a cause only (Parkinson disease, the bladder syndrome is in the
+title) or over-maps (childhood glaucoma -> Hydrophthalmos, i.e. congenital; MESH_NEEDS_TEXT). A neurogenic or
+secondary detrusor overactivity is overactive bladder (same); a neurogenic bladder without overactivity stays
+adjacent. A field that names only an endpoint (intraocular pressure, cognition) adds no condition: healthy -> unrelated.
 
 Reference data: hyparena/novelty/data/condition_vocab.json (scripts/validation/build_novelty_vocab.py).
 """
@@ -52,10 +61,16 @@ ADJACENT_PAIRS: tuple[tuple[frozenset[str], frozenset[str]], ...] = (
     (frozenset({"Prediabetic State", "Glucose Intolerance"}), frozenset({"Diabetes Mellitus, Type 2"})),
     (frozenset({"Insulin Resistance"}), frozenset({"Prediabetic State", "Glucose Intolerance", "Diabetes Mellitus, Type 2"})),
 )
+# decisions_2026_12_15: an organ's symptom block joins the organ (other symptom blocks only by an explicit list)
+SYMPTOM_ORGAN_BLOCKS: tuple[frozenset[str], ...] = (frozenset({"N30-N39", "R30-R39"}),)   # urinary
 ORGAN_BLOCKS: tuple[frozenset[str], ...] = (frozenset({"I20-I25", "I30-I5A"}),   # heart
-                                            frozenset({"N00-N08", "N17-N19"}))   # kidney
+                                            frozenset({"N00-N08", "N17-N19"}),   # kidney
+                                            ) + SYMPTOM_ORGAN_BLOCKS
 GRAB_BAG_BLOCKS = frozenset({"E20-E35", "E70-E88"})
 MESH_NOT_BELOW = frozenset({("Macular Edema", "Macular Degeneration")})   # MeSH files macular edema under AMD
+# MeSH files every glaucoma under Ocular Hypertension (C11.525); ocular hypertension is a precursor, not an umbrella
+# (adjacent by its ICD block H40-H42, as prediabetes is to type 2 diabetes)
+MESH_NO_DESCENDANTS = frozenset({"Ocular Hypertension"})
 
 # condition_relation.sub_questions without an owner decision: code abstains (reader's label kept), the reference is
 # not changed. The rule would say "adjacent" for both; the old D2 table said "same".
@@ -67,6 +82,23 @@ OPEN_PAIRS: tuple[tuple[frozenset[str], frozenset[str], str], ...] = (
     (frozenset({"Diabetic Nephropathies"}), frozenset({"Renal Insufficiency, Chronic", "Kidney Failure, Chronic"}),
      "diabetic nephropathy vs chronic kidney disease"),
 )
+
+# decisions_2026_12_15: source free text (condition field, title) -> descriptor; most specific first, one per text
+SOURCE_LEXICON: tuple[tuple[str, str], ...] = (
+    (r"detrusor (overactivity|hyperreflexia)|overactive detrusor|bladder overactivity|over-?active (urinary )?bladder"
+     r"|\boab\b", "Urinary Bladder, Overactive"),
+    (r"urge(ncy)? (urinary )?incontinence|urinary urge incontinence|incontinence,? urge", "Urinary Incontinence, Urge"),
+    (r"urinary urgency|urgency of urination", "Lower Urinary Tract Symptoms"),
+    (r"(urinary )?incontinence", "Urinary Incontinence"),
+    (r"neurogenic (urinary )?bladder|bladder,? neurogenic", "Urinary Bladder, Neurogenic"),
+    (r"congenital glaucoma|buphthalm|hydrophthalm", "Hydrophthalmos"),
+    (r"(normal|low)[- ]tension glaucoma", "Low Tension Glaucoma"),
+    (r"angle[- ]closure", "Glaucoma, Angle-Closure"),
+    (r"open[- ]angle glaucoma|\bpoag\b|glaucoma,? (primary )?open[- ]angle", "Glaucoma, Open-Angle"),
+    (r"glaucoma", "Glaucoma"),   # pediatric / childhood glaucoma: the umbrella, age only via age_class
+)
+# CT.gov MeSH terms kept only when the source's own text supports them (childhood glaucoma -> Hydrophthalmos)
+MESH_NEEDS_TEXT: dict[str, str] = {"Hydrophthalmos": r"congenital|buphthalm|hydrophthalm"}
 
 # claims about lifespan or aging as such (convention lifespan_general_process)
 GENERAL_PROCESS = re.compile(r"\b(life ?span|longevity|aging|ageing|survival|healthspan|senescen\w*)\b", re.I)
@@ -110,6 +142,11 @@ LEXICON: tuple[tuple[str, str], ...] = (
     (r"overweight", "Overweight"),
     (r"sarcopenia", "Sarcopenia"),
     (r"vitamin d deficiency", "Vitamin D Deficiency"),
+    (r"overactive bladder|\boab\b", "Urinary Bladder, Overactive"),
+    (r"urge(ncy)? (urinary )?incontinence", "Urinary Incontinence, Urge"),
+    (r"urinary incontinence", "Urinary Incontinence"),
+    (r"open[- ]angle glaucoma|\bpoag\b", "Glaucoma, Open-Angle"),
+    (r"glaucoma", "Glaucoma"),
 )
 
 
@@ -133,6 +170,8 @@ class Vocab:
 
     def below(self, a: str, b: str) -> bool:
         """a equals b or lies under b in the MeSH tree."""
+        if a != b and b in MESH_NO_DESCENDANTS:
+            return False
         return any(x == y or x.startswith(y + ".") for x in self.tree(a) for y in self.tree(b))
 
     def block(self, code: str) -> Optional[str]:
@@ -201,8 +240,14 @@ def pair_relation(v: Vocab, claim: str, t: str) -> tuple[str, str]:
     below = v.below(t, claim) and (t, claim) not in MESH_NOT_BELOW
     above = v.below(claim, t) and (claim, t) not in MESH_NOT_BELOW
     tb, cb = v.blocks_of(t), v.blocks_of(claim)
-    if below and (tb & cb or not tb or not cb):   # a known block elsewhere = a complication in another organ
+    sym = any(tb & o and cb & o for o in SYMPTOM_ORGAN_BLOCKS)
+    if below and (tb & cb or not tb or not cb or sym):   # a known block elsewhere = a complication in another organ
+        if sym and not tb & cb:
+            return SAME, "subtype across an organ and its symptom block"
         return SAME, ("subtype/stage in " + sorted(tb & cb)[0]) if tb & cb else "subtype/stage (MeSH; no ICD code)"
+    sub = sorted(c for c in v.icd(t) for k in v.icd(claim) if len(c) > len(k) and c.startswith(k))
+    if sub:   # a narrower ICD-10-CM code of the claim's code (normal-tension glaucoma H40.12 under open-angle H40.1)
+        return SAME, f"ICD subtype {sub[0]}"
     if above and v.cats(t) & v.cats(claim):
         return SAME, f"close inclusion {sorted(v.cats(t) & v.cats(claim))}"
     if above or below:
@@ -216,12 +261,43 @@ def pair_relation(v: Vocab, claim: str, t: str) -> tuple[str, str]:
     return UNRELATED, "no shared block"
 
 
-def relation(claim: Optional[str], source_terms: Iterable[str], healthy: bool = False, *,
-             general_process: bool = False, vocab: Optional[Vocab] = None) -> tuple[Optional[str], str]:
-    """Relation of a source (its condition MeSH terms; `healthy` = accepts healthy volunteers / no disease) to the
-    claim condition (a MeSH descriptor, or a general aging process). Returns (label or OPEN or None, reason)."""
+def text_terms(texts: Iterable[str], vocab: Optional[Vocab] = None) -> list[str]:
+    """Descriptors named in source free text (condition field entries, title) by SOURCE_LEXICON; one per text."""
     v = vocab or default_vocab()
-    terms = list(source_terms or [])
+    out = []
+    for s in texts or []:
+        s = str(s or "").lower()
+        for rx, term in SOURCE_LEXICON:
+            if re.search(rx, s):
+                if term in v.terms:
+                    out.append(term)
+                break
+    return out
+
+
+def source_terms_of(mesh: Iterable[str], condition_texts: Optional[Iterable[str]] = None, title: str = "",
+                    vocab: Optional[Vocab] = None) -> list[str]:
+    """CT.gov MeSH terms (without over-mapped ones the text does not support) + terms named in the condition field
+    and the title (decisions_2026_12_15)."""
+    texts = [str(x) for x in (condition_texts or [])]
+    blob = " ".join(texts + [title or ""]).lower()
+    terms = [t for t in (mesh or []) if t not in MESH_NEEDS_TEXT or not (texts or title)
+             or re.search(MESH_NEEDS_TEXT[t], blob)]
+    return list(dict.fromkeys(terms + text_terms(texts, vocab) + text_terms([title] if title else [], vocab)))
+
+
+def relation(claim: Optional[str], source_terms: Iterable[str], healthy: bool = False, *,
+             general_process: bool = False, vocab: Optional[Vocab] = None,
+             condition_texts: Optional[Iterable[str]] = None, title: str = "") -> tuple[Optional[str], str]:
+    """Relation of a source (its condition MeSH terms; `healthy` = accepts healthy volunteers / no disease) to the
+    claim condition (a MeSH descriptor, or a general aging process). Returns (label or OPEN or None, reason).
+    `condition_texts` / `title`: the source's own condition field and title, read by SOURCE_LEXICON; when the field
+    names conditions that neither MeSH nor the lexicon maps, code abstains instead of calling the source healthy."""
+    v = vocab or default_vocab()
+    texts = [str(x) for x in (condition_texts or []) if str(x or "").strip()]
+    terms = source_terms_of(source_terms, texts, title, v) if (texts or title) else list(source_terms or [])
+    if not terms and texts and not healthy:
+        return None, "source terms not mapped (condition text)"
     ts = v.specific(terms)
     if general_process:
         if not ts:

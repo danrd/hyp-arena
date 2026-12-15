@@ -83,6 +83,10 @@ conventions:
     house_mappings (no exact ICD title match; recorded here so a reader can check them):
       Cognitive Dysfunction -> G31.84; Macular Edema -> H35.81; Dyslipidemias -> E78;
       Diabetic Nephropathies -> N08 (WHO N08.3); Diabetic Retinopathy -> H36 (WHO H36.0)
+      v10 pilot (2026-12-15): Urinary Incontinence, Urge -> N39.41; Urinary Bladder, Neurogenic -> N31.9;
+      Ureteral Obstruction -> N13.9; Lower Urinary Tract Symptoms, Urination Disorders -> R39.9;
+      Glaucoma, Angle-Closure -> H40.2; Syncope -> R55; Hypotrichosis -> L65.9; POTS -> G90.A; Flank Pain -> R10.9;
+      Sialorrhea -> K11.7
     sub_questions:
       - myocardial infarction vs coronary artery disease (I21 vs I25, MeSH siblings): adjacent by the rule; the old
         table counted them as one condition. Same (acute event of the same disease) or adjacent?
@@ -99,6 +103,16 @@ conventions:
       Open pairs (OPEN_PAIRS): the acute coronary event (myocardial infarction, STEMI/NSTEMI, acute coronary syndrome,
       unstable angina) vs coronary artery disease - one question with the MI sub-question; diabetic nephropathy vs
       chronic kidney disease. Tests: tests/test_novelty_v10.py.
+    implementation_2026_12_15: >
+      decisions_2026_12_15 in hyparena/novelty/condition_relation.py: SYMPTOM_ORGAN_BLOCKS (urinary N30-N39 + R30-R39;
+      a MeSH subtype across them is same), SOURCE_LEXICON (condition field and title read for bladder syndromes and
+      glaucoma forms), MESH_NEEDS_TEXT (Hydrophthalmos kept only if the text says congenital), and two fixes found on
+      the pilot: a narrower ICD-10-CM code of the claim's code is a subtype (normal-tension glaucoma H40.12 under
+      open-angle H40.1; MeSH files it elsewhere), MESH_NO_DESCENDANTS (MeSH files glaucoma under Ocular Hypertension).
+      A condition field that neither MeSH nor the lexicon maps now abstains instead of counting as healthy.
+      Vocabulary: 29 descriptors added (house ICD codes for 11, listed in icd_rule.py MANUAL_ICD); old entries unchanged.
+      Checks: the same answers as before on all 85,608 D2 claim x trial pairs (MeSH-only input); offline dev 99
+      unchanged; tests/test_novelty_v10.py.
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
     status: pending (Daniil - sub-questions only: MI/ACS vs CAD, diabetic nephropathy vs CKD; k is superseded by the ICD-block decision)
 

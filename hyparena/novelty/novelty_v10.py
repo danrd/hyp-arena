@@ -59,7 +59,8 @@ def apply_code_axes(raw: dict[str, Any], papers: list[dict[str, Any]], *, claim_
                 audit["condition"]["no_structured_condition"] += 1
             else:
                 lab, why = CR.relation(claim_cond, p.get("condition_mesh") or [], bool(p.get("healthy")),
-                                       general_process=general and not claim_cond, vocab=vocab)
+                                       general_process=general and not claim_cond, vocab=vocab,
+                                       condition_texts=p.get("conditions"), title=p.get("title") or "")
                 if lab in CR.RANK:
                     old = c.get("prior_condition_match")
                     audit["condition"]["decided_same_as_reader" if old == lab else "decided_changed"] += 1
