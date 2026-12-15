@@ -1,4 +1,4 @@
-"""v10 code-decided axes: condition relation (decisions of 2026-12-13) and substance identity.
+"""v10 code-decided axes: condition relation (decisions of 2026-12-13 and 2026-12-15) and substance identity.
 
 Each test names the convention it pins (specs/conventions/judgement-conventions-2026-12-13.yaml)."""
 from __future__ import annotations
@@ -123,6 +123,70 @@ def test_unmapped_is_not_decided():
     ("Heart Failure", "Heart Failure"), ("age-related macular degeneration", "Macular Degeneration"),
 ])
 def test_claim_condition_mapping(text, desc):
+    assert CR.claim_descriptor(text)[0] == desc
+
+
+# --- condition_relation: decisions_2026_12_15 (raised by the v10 pilot) -------------------------------------------
+
+def rel_t(claim: str, mesh=(), texts=(), title: str = "", healthy: bool = False):
+    return CR.relation(claim, list(mesh), healthy, condition_texts=list(texts), title=title)[0]
+
+
+UI, UUI, OAB, NB = ("Urinary Incontinence", "Urinary Incontinence, Urge", "Urinary Bladder, Overactive",
+                    "Urinary Bladder, Neurogenic")
+OAG = "Glaucoma, Open-Angle"
+
+
+def test_symptom_block_joins_its_organ():            # Q1: R30-R39 + N30-N39
+    assert rel(UI, OAB) == ADJ
+    assert rel(UI, NB) == ADJ
+    assert rel(UI, "Cystitis, Interstitial") == ADJ
+    assert rel(OAB, UI) == ADJ
+
+
+def test_subtype_across_organ_and_symptom_block_is_same():   # urge incontinence N39.41 for incontinence R32
+    assert rel(UI, UUI) == SAME
+    assert rel(OAB, UUI) == ADJ                      # same block, not narrower than OAB
+
+
+def test_neurogenic_overactivity_is_overactive_bladder():    # Q2
+    assert rel_t(OAB, texts=["Neurogenic Detrusor Overactivity"]) == SAME
+    assert rel_t(OAB, texts=["Detrusor Hyperreflexia"]) == SAME
+    assert rel(OAB, NB) == ADJ                       # neurogenic bladder with no sign of overactivity
+    assert rel_t(OAB, [NB], [NB], title="Bladder Overactivity Caused By A Neurological Condition") == SAME
+
+
+def test_cause_in_field_syndrome_in_title():          # Q2: the field names only the causal disease
+    assert rel_t(OAB, ["Parkinson Disease"], ["Parkinsons Disease"],
+                 title="Mirabegron for Overactive Bladder in Parkinson's Disease") == SAME
+    assert rel_t(OAB, ["Parkinson Disease"], ["Parkinsons Disease"], title="Levodopa dosing study") == UNREL
+
+
+def test_childhood_glaucoma_is_the_umbrella_congenital_is_adjacent():   # Q3
+    assert rel_t(OAG, ["Hydrophthalmos"], ["Childhood Glaucoma"]) == SAME
+    assert rel_t(OAG, ["Hydrophthalmos"], ["Congenital Glaucoma"]) == ADJ
+
+
+def test_glaucoma_forms():
+    assert rel(OAG, "Low Tension Glaucoma") == SAME   # ICD subtype H40.12 of H40.1 (MeSH files it elsewhere)
+    assert rel(OAG, "Glaucoma, Angle-Closure") == ADJ
+    assert rel(OAG, "Ocular Hypertension") == ADJ     # MeSH override: OHT is a precursor, not an umbrella
+    assert rel(OAG, "Glaucoma, Open-Angle", "Ocular Hypertension") == SAME
+
+
+def test_endpoint_only_field_is_healthy_population():   # Q4
+    assert rel_t(OAG, texts=["Nail Growth Cessation", "Intraocular Pressure"], healthy=True) == UNREL
+    assert rel_t(OAG, texts=["Intraocular Pressure"], title="Treating Chronic Angle-Closure Glaucoma") == ADJ
+
+
+def test_unmapped_condition_text_abstains_instead_of_healthy():
+    assert rel_t(OAG, texts=["Idiopathic Eyelash Hypotrichosis"]) is None
+    assert rel(OAG) == UNREL                          # no text given: the old MeSH-only behaviour is unchanged
+
+
+@pytest.mark.parametrize("text,desc", [("overactive bladder", OAB), ("urinary incontinence", UI),
+                                       ("open-angle glaucoma", OAG)])
+def test_claim_mapping_pilot_conditions(text, desc):
     assert CR.claim_descriptor(text)[0] == desc
 
 

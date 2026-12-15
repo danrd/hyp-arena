@@ -61,6 +61,24 @@ conventions:
         diabetic nephropathy is coded as its kidney manifestation N08).
       - grab-bag blocks E20-E35 and E70-E88: adjacent only with a shared 3-character category.
       - diabetic retinopathy = diabetic macular edema (same; subtype of the same disease).
+    decisions_2026_12_15 (Daniil; raised by the v10 pilot annotation):
+      - symptom codes join their organ: the ICD-10-CM symptom block of an organ is added to that organ's list
+        (urinary: N30-N39 + R30-R39), so urinary incontinence (R32) or urgency (R39.15) vs overactive bladder,
+        neurogenic bladder or interstitial cystitis = adjacent, not unrelated. Other symptom blocks only by an
+        explicit list. Narrower forms keep the general rule (urge incontinence = same for incontinence).
+      - neurogenic / secondary detrusor overactivity (neurogenic detrusor overactivity, detrusor hyperreflexia,
+        overactive bladder in Parkinson disease or multiple sclerosis) is a subtype of overactive bladder by cause =
+        same; "neurogenic bladder" with no sign of overactivity = adjacent. If the condition field names only the
+        causal disease and the title names the bladder syndrome, the syndrome in the title is the condition.
+      - pediatric / childhood glaucoma = umbrella of the same disease (same as open-angle glaucoma; age only via
+        age_class); explicit congenital glaucoma (Q15.0) = adjacent.
+      - the axis is the condition of the population, not the endpoint: a condition field that only names a measured
+        quantity (intraocular pressure, cognition, nail growth) with no disease in the field or the title = healthy
+        population = unrelated; if the title names a disease, that disease is the condition.
+      - source of a trial's condition: the CT.gov condition MeSH terms count, including terms CT.gov adds beyond the
+        sponsor's condition field (e.g. urinary incontinence added to an overactive-bladder trial, overactive bladder
+        added to a multiple-sclerosis trial); the field and title are read in addition, not instead. Known CT.gov
+        over-mappings are corrected only by an explicit list (MESH_NEEDS_TEXT: Hydrophthalmos for childhood glaucoma).
     implementation: >
       longevity-kg reviews/novelty-dated-benchmark-2026-12-13/icd_rule.py (SAME_GROUPS, ADJACENT_PAIRS, ORGAN_BLOCKS,
       GRAB_BAG_BLOCKS, MANUAL_ICD, MESH_NOT_BELOW). Agreement with the old D2 table: 99.6 % of 39,063 pairs; the rest
@@ -69,6 +87,10 @@ conventions:
     house_mappings (no exact ICD title match; recorded here so a reader can check them):
       Cognitive Dysfunction -> G31.84; Macular Edema -> H35.81; Dyslipidemias -> E78;
       Diabetic Nephropathies -> N08 (WHO N08.3); Diabetic Retinopathy -> H36 (WHO H36.0)
+      v10 pilot (2026-12-15): Urinary Incontinence, Urge -> N39.41; Urinary Bladder, Neurogenic -> N31.9;
+      Ureteral Obstruction -> N13.9; Lower Urinary Tract Symptoms, Urination Disorders -> R39.9;
+      Glaucoma, Angle-Closure -> H40.2; Syncope -> R55; Hypotrichosis -> L65.9; POTS -> G90.A; Flank Pain -> R10.9;
+      Sialorrhea -> K11.7
     sub_questions:
       - myocardial infarction vs coronary artery disease (I21 vs I25, MeSH siblings): adjacent by the rule; the old
         table counted them as one condition. Same (acute event of the same disease) or adjacent?
@@ -85,6 +107,16 @@ conventions:
       Open pairs (OPEN_PAIRS): the acute coronary event (myocardial infarction, STEMI/NSTEMI, acute coronary syndrome,
       unstable angina) vs coronary artery disease - one question with the MI sub-question; diabetic nephropathy vs
       chronic kidney disease. Tests: tests/test_novelty_v10.py.
+    implementation_2026_12_15: >
+      decisions_2026_12_15 in hyparena/novelty/condition_relation.py: SYMPTOM_ORGAN_BLOCKS (urinary N30-N39 + R30-R39;
+      a MeSH subtype across them is same), SOURCE_LEXICON (condition field and title read for bladder syndromes and
+      glaucoma forms), MESH_NEEDS_TEXT (Hydrophthalmos kept only if the text says congenital), and two fixes found on
+      the pilot: a narrower ICD-10-CM code of the claim's code is a subtype (normal-tension glaucoma H40.12 under
+      open-angle H40.1; MeSH files it elsewhere), MESH_NO_DESCENDANTS (MeSH files glaucoma under Ocular Hypertension).
+      A condition field that neither MeSH nor the lexicon maps now abstains instead of counting as healthy.
+      Vocabulary: 29 descriptors added (house ICD codes for 11, listed in icd_rule.py MANUAL_ICD); old entries unchanged.
+      Checks: the same answers as before on all 85,608 D2 claim x trial pairs (MeSH-only input); offline dev 99
+      unchanged; tests/test_novelty_v10.py.
     graph: organism.disease_model / population condition stored as a MeSH descriptor id next to the text
     status: pending (Daniil - sub-questions only: MI/ACS vs CAD, diabetic nephropathy vs CKD; k is superseded by the ICD-block decision)
 
