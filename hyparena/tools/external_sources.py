@@ -11,6 +11,7 @@ from hyparena.tools import compounds, drugage, pmc, trials
 from hyparena.tools.source_cache import SourceCache
 
 NCBI_PMC = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi"
+OPENALEX_API = "https://api.openalex.org"
 EUROPE_PMC = "https://www.ebi.ac.uk/europepmc/webservices/rest"
 UNIPROT = "https://rest.uniprot.org/uniprotkb"
 TARGETS = "https://api.platform.opentargets.org/api/v4/graphql"
@@ -462,9 +463,12 @@ class ExternalSources:
                 break
         return pmids
 
-    def europe_pmc_leads(self, claim, card, trace: list[dict], *, limit: int = 8) -> list[str]:
-        """Full-text & abstract search via Europe PMC with native server-side date cutoff (`FIRST_PDATE`)
-        so findings buried in Methods/Results tables (doses, secondary/null outcomes) enter the candidate pool."""
+    def europe_pmc_leads(self, claim, card, trace: list[dict], *, limit: int = 15) -> list[str]:
+        """Relaxed, relevance-sorted Europe PMC search with native server-side date cutoff (`FIRST_PDATE`)
+        and a consecutive-failure circuit breaker so sluggish EBI responses never stall batch runs."""
+        if getattr(self, "_epmc_failures", 0) >= 3:
+            trace.append({"source": "europe_pmc_search", "status": "circuit_breaker_open"})
+            return []
         subj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "subject", None), "label", "") or "").strip()
         obj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "object", None), "label", "") or "").strip()
         measure = re.sub(r"[\"'()\[\]/]+", " ", (getattr(claim, "qualifiers", None) or {}).get("measure", "") or "").strip()
@@ -472,15 +476,23 @@ class ExternalSources:
         if len(subj) < 3 or len(outcome) < 3 or outcome.lower() == "unknown":
             return []
         cutoff_iso = (self.cutoff or self.cache.today).isoformat()
-        q = f'SRC:MED AND "{subj}" AND "{outcome}" AND FIRST_PDATE:[1800-01-01 TO {cutoff_iso}]'
+        subj_toks = [t for t in re.findall(r"[A-Za-z0-9\-]{3,}", subj)][:2]
+        out_toks = [t for t in re.findall(r"[A-Za-z0-9\-]{3,}", outcome)][:2]
+        if not subj_toks or not out_toks:
+            return []
+        s_clause = "(" + " AND ".join(f"TITLE_ABS:{t}" for t in subj_toks) + ")"
+        o_clause = "(" + " AND ".join(f"TITLE_ABS:{t}" for t in out_toks) + ")"
+        q = f"{s_clause} AND {o_clause} AND FIRST_PDATE:[1800-01-01 TO {cutoff_iso}]"
         resp = self.cache.get(
             "europe_pmc_search", f"{EUROPE_PMC}/search",
-            params={"query": q, "format": "json", "resultType": "lite", "pageSize": max(limit, 10), "sort": "CITED desc"},
+            params={"query": q, "format": "json", "resultType": "lite", "pageSize": max(limit, 15)},
             cutoff=self.cutoff, allow_newer_snapshot=True,
         )
         trace.append({**resp.provenance(), "query": q})
         if resp.status != "ok":
+            self._epmc_failures = getattr(self, "_epmc_failures", 0) + 1
             return []
+        self._epmc_failures = 0
         pmids: list[str] = []
         for row in (resp.json().get("resultList") or {}).get("result") or []:
             fpub = str(row.get("firstPublicationDate") or "")
@@ -489,6 +501,44 @@ class ExternalSources:
             p = str(row.get("pmid") or "").strip()
             if p.isdigit() and p not in pmids:
                 pmids.append(p)
+            if len(pmids) >= limit:
+                break
+        return pmids
+
+    def openalex_leads(self, claim, card, trace: list[dict], *, limit: int = 20) -> list[str]:
+        """Free OpenAlex `/works` search returning pre-cutoff PMIDs (`to_publication_date <= cutoff`,
+        `has_pmid:true`), proven on Stage 3 ablation to recover primary papers missed by PubMed + elink."""
+        subj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "subject", None), "label", "") or "").strip()
+        obj = re.sub(r"[\"'()\[\]/]+", " ", getattr(getattr(claim, "object", None), "label", "") or "").strip()
+        measure = re.sub(r"[\"'()\[\]/]+", " ", (getattr(claim, "qualifiers", None) or {}).get("measure", "") or "").strip()
+        outcome = measure if (obj.lower() in ("human", "humans", "mouse", "mice", "rat", "rats", "worm", "fly") and measure) else obj
+        parts = [x for x in (subj, outcome) if len(x) >= 3 and x.lower() != "unknown"]
+        if not parts:
+            return []
+        cutoff_iso = (self.cutoff or self.cache.today).isoformat()
+        q = " ".join(parts)
+        resp = self.cache.get(
+            "openalex_search", f"{OPENALEX_API}/works",
+            params={
+                "search": q,
+                "filter": f"has_pmid:true,to_publication_date:{cutoff_iso}",
+                "per-page": min(50, max(limit, 15)),
+                "select": "ids,publication_date,type",
+            },
+            cutoff=self.cutoff, allow_newer_snapshot=True,
+        )
+        trace.append({**resp.provenance(), "query": q})
+        if resp.status != "ok":
+            return []
+        pmids: list[str] = []
+        for w in resp.json().get("results") or []:
+            pdate = str(w.get("publication_date") or "")
+            if self.cutoff and pdate and pdate[:10] > self.cutoff.isoformat():
+                continue
+            pmid_url = str((w.get("ids") or {}).get("pmid") or "")
+            m = re.search(r"(\d+)$", pmid_url)
+            if m and m.group(1) not in pmids:
+                pmids.append(m.group(1))
             if len(pmids) >= limit:
                 break
         return pmids

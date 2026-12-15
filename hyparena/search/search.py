@@ -301,11 +301,19 @@ def _collect_external_leads(
 
     if hasattr(sources, "europe_pmc_leads"):
         try:
-            ep_pmids = sources.europe_pmc_leads(claim, card, source_trace, limit=8) or []
+            ep_pmids = sources.europe_pmc_leads(claim, card, source_trace, limit=15) or []
             if ep_pmids:
                 backfill_opt["europe_pmc"] = [str(p) for p in ep_pmids]
         except Exception:  # noqa: BLE001
             source_trace.append({"source": "europe_pmc", "status": "unavailable"})
+
+    if hasattr(sources, "openalex_leads"):
+        try:
+            oa_pmids = sources.openalex_leads(claim, card, source_trace, limit=20) or []
+            if oa_pmids:
+                backfill_opt["openalex"] = [str(p) for p in oa_pmids]
+        except Exception:  # noqa: BLE001
+            source_trace.append({"source": "openalex", "status": "unavailable"})
 
     return curated_opt, backfill_opt
 
@@ -337,6 +345,7 @@ def _gather_filtered_candidates(
 
     source_trace: list[dict] = []
     curated_dated: list[str] = []
+    ext_protected_dated: list[str] = []
     ext_origin: dict[str, str] = {}
     if sources is not None:
         seed_q = (two_stage_queries(claim, card).get("stage_1_mechanism") or [""])[0]
@@ -353,12 +362,15 @@ def _gather_filtered_candidates(
                     if h not in curated_raw:
                         curated_raw.append(h)
         backfill_raw: list[str] = []
+        ext_broad_raw: list[str] = []
         for origin, hits in backfill_opt.items():
             for h in hits:
                 if h and h.isascii() and h.isdigit():
                     ext_origin.setdefault(h, origin)
                     if h not in curated_raw and h not in backfill_raw:
                         backfill_raw.append(h)
+                    if origin in ("openalex", "europe_pmc") and h not in curated_raw and h not in ext_broad_raw:
+                        ext_broad_raw.append(h)
         all_ext_raw = curated_raw + backfill_raw
         if all_ext_raw:
             try:
@@ -367,6 +379,7 @@ def _gather_filtered_candidates(
                 ext_dated_set = set()
                 source_trace.append({"source": "pubmed", "status": "lead_date_check_unavailable"})
             curated_dated = [p for p in curated_raw if p in ext_dated_set]
+            ext_protected_dated = curated_dated + [p for p in ext_broad_raw if p in ext_dated_set]
             for p in all_ext_raw:
                 if p in ext_dated_set and p not in cand:
                     cand.append(p)
@@ -391,21 +404,31 @@ def _gather_filtered_candidates(
             "fallback_keywords": out[:CAP],
         }
 
+    from hyparena.search import pool_expand as pe
+
     terms = rank.query_terms(qs)
     recs = pubmed.fetch(cand)
     doc = lambda p: rank.tokens(f"{(recs.get(p) or {}).get('title', '')} {(recs.get(p) or {}).get('abstract', '')}")
     order = rank.bm25(terms, {p: doc(p) for p in cand})
     linked: Counter = Counter()
+    # Expand top-5 primary/general seeds via Related Articles (PMRA), refs, and citedin (<= as_of)
     for s in order[:TOP_SEEDS]:
-        for name in ("pubmed_pubmed_refs", "pubmed_pubmed_citedin"):
-            linked.update(_links(s, name))
+        for name in ("pubmed_pubmed", "pubmed_pubmed_refs", "pubmed_pubmed_citedin"):
+            hits = _links(s, name)
+            if name == "pubmed_pubmed":
+                hits = hits[:30]
+            linked.update(hits)
+    # Review-donor reference mining: extract primary studies cited by top pre-cutoff reviews/MAs in `cand`
+    review_donors = [p for p in order if pe.is_review_record(recs.get(p))][:3]
+    for rv in review_donors:
+        linked.update(_links(rv, "pubmed_pubmed_refs"))
     new = _dated([p for p, _ in linked.most_common() if p not in cand][:LINKED_MAX], as_of)
     if new:
         recs.update(pubmed.fetch(new))
         order = rank.bm25(terms, {p: doc(p) for p in cand + new})
 
     top = list(order[:RATED])
-    must_rate = [p for p in curated_dated if p in recs and p not in top][:15]
+    must_rate = [p for p in ext_protected_dated if p in recs and p not in top][:25]
     if must_rate:
         keep_n = max(0, RATED - len(must_rate))
         top = top[:keep_n] + must_rate
@@ -471,7 +494,8 @@ def retrieve_filtered(client, family: str, avoid, claim, card, as_of: Optional[s
                 mc_scores = {p: float(s) for p, s in zip(top, raw_sc)}
                 fused = medcpt.fuse_order_and_scores(top, mc_scores)
                 keep_cap = min(CAP, 15)
-                chosen = fused[:keep_cap]
+                from hyparena.search import pool_expand as pe
+                chosen = pe.select_primary_first_with_review_backfill(fused, recs, keep_cap, min_review_slots=2)
                 # Preserve dated curated CT.gov/DrugAge leads inside the chosen cap
                 cur_set = set(curated_dated)
                 cur_keep = [p for p in fused if p in cur_set and p in recs][: min(5, keep_cap)]
@@ -561,14 +585,16 @@ def retrieve_unified_medcpt(
                 curated_all.append(p)
 
     q_text = medcpt.hypothesis_query(card)
-    selected, mc_scores = medcpt.select_unified(
+    selected_raw, mc_scores = medcpt.select_unified(
         bm25_orders,
         all_recs,
         q_text,
         curated_pmids=curated_all,
-        top_k=top_k,
+        top_k=max(top_k * 2, top_k + 20),
         score_fn=score_fn,
     )
+    from hyparena.search import pool_expand as pe
+    selected = pe.select_primary_first_with_review_backfill(selected_raw, all_recs, top_k, min_review_slots=2)
     selected_set = set(selected)
     rank_pos = {p: i for i, p in enumerate(selected)}
 
