@@ -75,6 +75,10 @@ conventions:
       - the axis is the condition of the population, not the endpoint: a condition field that only names a measured
         quantity (intraocular pressure, cognition, nail growth) with no disease in the field or the title = healthy
         population = unrelated; if the title names a disease, that disease is the condition.
+      - source of a trial's condition: the CT.gov condition MeSH terms count, including terms CT.gov adds beyond the
+        sponsor's condition field (e.g. urinary incontinence added to an overactive-bladder trial, overactive bladder
+        added to a multiple-sclerosis trial); the field and title are read in addition, not instead. Known CT.gov
+        over-mappings are corrected only by an explicit list (MESH_NEEDS_TEXT: Hydrophthalmos for childhood glaucoma).
     implementation: >
       longevity-kg reviews/novelty-dated-benchmark-2026-12-13/icd_rule.py (SAME_GROUPS, ADJACENT_PAIRS, ORGAN_BLOCKS,
       GRAB_BAG_BLOCKS, MANUAL_ICD, MESH_NOT_BELOW). Agreement with the old D2 table: 99.6 % of 39,063 pairs; the rest
