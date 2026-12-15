@@ -211,20 +211,30 @@ def _extract_ctgov_protocol(study_json: dict[str, Any]) -> dict[str, Any]:
 
 def _fetch_ctgov_protocols(nct_ids: list[str], cache_path: Path) -> dict[str, dict[str, Any]]:
     cache: dict[str, dict[str, Any]] = json.loads(cache_path.read_text(encoding="utf-8")) if cache_path.exists() else {}
-    missing = [n for n in sorted(set(nct_ids)) if n not in cache]
+    missing = [
+        n for n in sorted(set(nct_ids))
+        if n not in cache or cache[n].get("error") or cache[n].get("rate_limited") or cache[n].get("not_found")
+    ]
     if missing:
         client = httpx.Client(timeout=20.0)
         try:
             for nct in missing:
-                try:
-                    r = client.get(f"{CTGOV_API}/{nct}")
-                    if r.status_code == 200:
-                        cache[nct] = _extract_ctgov_protocol(r.json())
-                    else:
-                        cache[nct] = {"nct_id": nct, "not_found": True}
-                except httpx.HTTPError:
-                    cache[nct] = {"nct_id": nct, "error": True}
-                time.sleep(0.15)
+                got = None
+                for attempt in range(4):
+                    try:
+                        r = client.get(f"{CTGOV_API}/{nct}")
+                        if r.status_code == 429:
+                            time.sleep(2.5 * (attempt + 1))
+                            continue
+                        if r.status_code == 200:
+                            got = _extract_ctgov_protocol(r.json())
+                        else:
+                            got = {"nct_id": nct, "not_found": True}
+                        break
+                    except httpx.HTTPError:
+                        time.sleep(1.5 * (attempt + 1))
+                cache[nct] = got if got is not None else {"nct_id": nct, "error": True}
+                time.sleep(0.25)
         finally:
             client.close()
         cache_path.parent.mkdir(parents=True, exist_ok=True)
@@ -547,6 +557,193 @@ def score_benchmark(bench: dict[str, Any], pred_doc: dict[str, Any]) -> dict[str
     }
 
 
+_NCT_RE = re.compile(r"\bNCT\d{8}\b", re.I)
+_TITLE_STOP = frozenset({
+    "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "randomized",
+    "randomised", "controlled", "trial", "study", "clinical", "double", "blind", "placebo",
+    "patients", "adults", "effect", "effects", "efficacy", "safety", "phase", "multicenter",
+    "open", "label", "parallel", "group", "prospective", "comparing", "comparison", "versus",
+})
+
+
+def _fetch_pubmed_xml_ncts(pmids: list[str]) -> dict[str, str]:
+    """Batch-fetch PubMed XML `<DataBankList>` + abstract text to extract exact `NCTxxxxxxxx` IDs."""
+    import xml.etree.ElementTree as ET
+
+    out: dict[str, str] = {}
+    client = httpx.Client(timeout=30.0)
+    try:
+        for i in range(0, len(pmids), 120):
+            batch = pmids[i : i + 120]
+            try:
+                r = client.get(
+                    "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/efetch.fcgi",
+                    params={"db": "pubmed", "id": ",".join(batch), "retmode": "xml"},
+                )
+                r.raise_for_status()
+                root = ET.fromstring(r.text)
+            except Exception:  # noqa: BLE001
+                continue
+            for art in root.findall(".//PubmedArticle"):
+                p_el = art.find(".//MedlineCitation/PMID")
+                pmid = (p_el.text or "").strip() if p_el is not None else ""
+                if not pmid:
+                    continue
+                found_nct = ""
+                for acc in art.findall(".//DataBankList/DataBank/AccessionNumberList/AccessionNumber"):
+                    txt = (acc.text or "").strip().upper()
+                    if _NCT_RE.fullmatch(txt):
+                        found_nct = txt
+                        break
+                if not found_nct:
+                    all_txt = " ".join(
+                        (el.text or "") for el in art.findall(".//AbstractText")
+                    ) + " " + "".join(art.findtext(".//ArticleTitle") or "")
+                    m = _NCT_RE.search(all_txt)
+                    if m:
+                        found_nct = m.group(0).upper()
+                if found_nct:
+                    out[pmid] = found_nct
+            time.sleep(0.35)
+    finally:
+        client.close()
+    return out
+
+
+def _title_tokens(s: str) -> set[str]:
+    return {
+        w for w in re.findall(r"[a-z0-9]{3,}", (s or "").lower())
+        if w not in _TITLE_STOP and not w.isdigit()
+    }
+
+
+def _match_ctgov_by_title(title: str, pub_year: int, client: httpx.Client) -> Optional[str]:
+    """Conservative title-based CT.gov v2 lookup: requires >=4 shared content tokens AND >=0.55 Jaccard."""
+    toks = _title_tokens(title)
+    if len(toks) < 4:
+        return None
+    q_words = [w for w in re.findall(r"[A-Za-z0-9]{3,}", title) if w.lower() not in _TITLE_STOP][:7]
+    if len(q_words) < 3:
+        return None
+    try:
+        r = client.get(
+            "https://clinicaltrials.gov/api/v2/studies",
+            params={"query.titles": " ".join(q_words), "pageSize": 5, "format": "json"},
+        )
+        if r.status_code != 200:
+            return None
+        studies = r.json().get("studies") or []
+    except Exception:  # noqa: BLE001
+        return None
+
+    best_nct: Optional[str] = None
+    best_score = 0.0
+    for st in studies:
+        proto = st.get("protocolSection") or {}
+        ident = proto.get("identificationModule") or {}
+        st_mod = proto.get("statusModule") or {}
+        nct = str(ident.get("nctId") or "").strip().upper()
+        if not nct:
+            continue
+        sub_y = str(st_mod.get("studyFirstSubmitDate") or (st_mod.get("startDateStruct") or {}).get("date") or "")[:4]
+        if pub_year and sub_y.isdigit() and int(sub_y) > pub_year + 1:
+            continue
+        for cand_t in (ident.get("briefTitle") or "", ident.get("officialTitle") or ""):
+            ctoks = _title_tokens(cand_t)
+            if not ctoks:
+                continue
+            inter = len(toks & ctoks)
+            if inter < 4:
+                continue
+            jacc = inter / len(toks | ctoks)
+            cov = inter / min(len(toks), len(ctoks))
+            score = max(jacc, 0.85 * cov if inter >= 5 else jacc)
+            if score >= 0.55 and score > best_score:
+                best_score = score
+                best_nct = nct
+    return best_nct
+
+
+def enrich_ctgov_links(bench_path: Path, *, max_title_lookups: int = 250) -> dict[str, Any]:
+    """Deepen CT.gov pre-results protocol linkage on an existing `rob-threats-benchmark` JSON."""
+    bench = json.loads(bench_path.read_text(encoding="utf-8"))
+    cases = bench["cases"]
+    unlinked = [c for c in cases if not c.get("has_ctgov_protocol") and c.get("pmid")]
+    n_before = sum(1 for c in cases if c.get("has_ctgov_protocol"))
+
+    # Pass 1: PubMed XML DataBankList + Abstract NCT extraction
+    xml_ncts = _fetch_pubmed_xml_ncts([c["pmid"] for c in unlinked])
+    matched_by_xml = 0
+    for c in unlinked:
+        nct = xml_ncts.get(c["pmid"])
+        if nct:
+            c["nct_id"] = nct
+            c["nct_link_method"] = "pubmed_xml_databank"
+            matched_by_xml += 1
+
+    # Pass 2: Conservative CT.gov v2 title matching for post-2004 unlinked RCTs
+    still_unlinked = [
+        c for c in unlinked
+        if not c.get("nct_id") and str(c.get("pub_date") or "")[:4].isdigit() and int(str(c.get("pub_date"))[:4]) >= 2005
+    ][:max_title_lookups]
+    matched_by_title = 0
+    client = httpx.Client(timeout=15.0)
+    try:
+        for c in still_unlinked:
+            py = int(str(c.get("pub_date"))[:4])
+            nct = _match_ctgov_by_title(c.get("title", ""), py, client)
+            if nct:
+                c["nct_id"] = nct
+                c["nct_link_method"] = "ctgov_title_match"
+                matched_by_title += 1
+            time.sleep(0.08)
+    finally:
+        client.close()
+
+    # Fetch full pre-results CT.gov v2 protocols for all newly linked NCTs
+    new_ncts = [c["nct_id"] for c in cases if c.get("nct_id") and not c.get("has_ctgov_protocol")]
+    cache_path = bench_path.parent / "ctgov_protocol_cache.json"
+    protos = _fetch_ctgov_protocols(new_ncts, cache_path)
+    newly_attached = 0
+    for c in cases:
+        if not c.get("has_ctgov_protocol") and c.get("nct_id"):
+            p = protos.get(c["nct_id"])
+            if p and not p.get("not_found") and not p.get("error"):
+                c["ctgov_protocol"] = p
+                c["has_ctgov_protocol"] = True
+                newly_attached += 1
+
+    n_after = sum(1 for c in cases if c.get("has_ctgov_protocol"))
+    bench["n_with_ctgov_protocol"] = n_after
+    bench["ctgov_enrichment"] = {
+        "n_before": n_before,
+        "n_after": n_after,
+        "matched_by_pubmed_xml": matched_by_xml,
+        "matched_by_ctgov_title": matched_by_title,
+        "newly_attached_protocols": newly_attached,
+    }
+    bench_path.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    new_sha = hashlib.sha256(bench_path.read_bytes()).hexdigest()[:12]
+
+    # Re-run deterministic CT.gov + threats.checklist_v5 baseline & score
+    pred = evaluate_ctgov_baseline(bench)
+    sc = score_benchmark(bench, pred)
+    (bench_path.parent / "baseline_ctgov_v5.json").write_text(
+        json.dumps(pred, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    (bench_path.parent / "score_ctgov_v5.json").write_text(
+        json.dumps(sc, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
+    )
+    return {
+        "sha256": new_sha,
+        "n_before": n_before,
+        "n_after": n_after,
+        "matched_by_pubmed_xml": matched_by_xml,
+        "matched_by_ctgov_title": matched_by_title,
+        "score": sc,
+    }
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description="Stage 7B human RoB methodological threats benchmark")
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -560,10 +757,16 @@ def main() -> None:
     p_s.add_argument("benchmark")
     p_s.add_argument("predictions")
     p_s.add_argument("--out", default="")
+    p_en = sub.add_parser("enrich-ctgov")
+    p_en.add_argument("benchmark")
+    p_en.add_argument("--max-title-lookups", type=int, default=250)
     args = ap.parse_args()
 
     if args.cmd == "build":
         info = build_benchmark(Path(args.reviews_dir), Path(args.out_dir))
+        print(json.dumps(info, indent=2, ensure_ascii=False))
+    elif args.cmd == "enrich-ctgov":
+        info = enrich_ctgov_links(Path(args.benchmark), max_title_lookups=args.max_title_lookups)
         print(json.dumps(info, indent=2, ensure_ascii=False))
     elif args.cmd == "evaluate":
         b = json.loads(Path(args.benchmark).read_text(encoding="utf-8"))

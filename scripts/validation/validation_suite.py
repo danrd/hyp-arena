@@ -367,6 +367,7 @@ def verify_all(kg_dir: Path, *, ranking_k: int = 1000) -> dict[str, Any]:
     """Verify SHA-256 integrity and run every fast deterministic offline v5 benchmark check."""
     from scripts.validation import (
         card_grid,
+        card_main_bench,
         card_traps_bench,
         confounders_bench,
         ctgov_adequacy_bench,
@@ -427,6 +428,15 @@ def verify_all(kg_dir: Path, *, ranking_k: int = 1000) -> dict[str, Any]:
         return {"ok": ok, "metrics": {"n": sc["n_cases"], "pass_rate": sc["pass_rate"]}}
 
     _run_check("stage2_card_traps", rev / "card-traps-benchmark-2026-12-15" / "benchmark.json", _chk_card_traps)
+
+    # 2b. Stage 2 Card Main Benchmark (210 objective CT.gov + 90 Argon)
+    def _chk_card_main(doc):
+        pred = card_main_bench.verify_reference_cards(doc)
+        sc = card_main_bench.score_ref_check(doc, pred)
+        ok = sc["n_cases"] == 210 and sc["all_pass_rate"] == 1.0
+        return {"ok": ok, "metrics": {"n_layer_a": sc["n_cases"], "pass_rate": sc["all_pass_rate"]}}
+
+    _run_check("stage2_card_main", rev / "card-main-benchmark-2026-12-15" / "benchmark.json", _chk_card_main)
 
     # 3. Stage 3 Search Benchmark Integrity & Cutoff Grid Monotonicity (166 targets, 100x5 grid, 60 traps)
     def _chk_search(doc):
@@ -497,12 +507,12 @@ def verify_all(kg_dir: Path, *, ranking_k: int = 1000) -> dict[str, Any]:
 
     _run_check("stage7c_confounders", rev / "confounders-benchmark-2026-12-15" / "benchmark.json", _chk_conf)
 
-    # 8. Stage 8 COMET Clinicality & Surrogate Traps (115 real + 40 traps)
+    # 8. Stage 8 COMET Clinicality & Surrogate Traps (300 real + 40 traps)
     def _chk_stage8(doc):
         pred = stage8_bench.evaluate_clinicality_baseline(doc)
         sc = stage8_bench.score_clinicality(doc, pred)
         ok = (
-            sc["n_real"] == 115
+            sc["n_real"] == 300
             and sc["real_exact_rate"] == 1.0
             and sc["n_surrogate_traps"] == 40
             and sc["surrogate_trap_exact_rate"] == 1.0

@@ -222,12 +222,21 @@ def build_pubmed_queries(raw_query: str, *, use_mesh: bool = True) -> dict[str, 
     }
 
 
+_REVIEW_TITLE_RE = re.compile(
+    r"\b(?:systematic\s+review|meta[- ]analysis|network\s+meta[- ]analysis|scoping\s+review|umbrella\s+review|narrative\s+review)\b",
+    re.I,
+)
+
+
 def is_review_record(rec: Optional[dict[str, Any]]) -> bool:
-    """True when PubMed pubtypes classify the record as a secondary review or meta-analysis."""
+    """True when PubMed pubtypes OR title explicitly classify the record as a secondary review or meta-analysis."""
     if not isinstance(rec, dict):
         return False
     pts = [str(x).strip().lower() for x in (rec.get("pubtypes") or [])]
-    return any(pt in _REVIEW_PUBTYPES for pt in pts)
+    if any(pt in _REVIEW_PUBTYPES for pt in pts):
+        return True
+    title = str(rec.get("title") or "")
+    return bool(title and _REVIEW_TITLE_RE.search(title))
 
 
 def select_primary_first_with_review_backfill(

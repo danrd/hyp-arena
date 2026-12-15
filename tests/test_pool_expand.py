@@ -56,6 +56,7 @@ def test_select_primary_first_with_review_backfill() -> None:
 def test_is_review_record() -> None:
     assert pe.is_review_record({"pubtypes": ["Journal Article", "Meta-Analysis"]}) is True
     assert pe.is_review_record({"pubtypes": ["Review"]}) is True
+    assert pe.is_review_record({"pubtypes": ["Journal Article"], "title": "Exercise in frailty: a systematic review and meta-analysis"}) is True
     assert pe.is_review_record({"pubtypes": ["Randomized Controlled Trial", "Journal Article"]}) is False
     assert pe.is_review_record(None) is False
 

@@ -174,8 +174,9 @@ SURROGATE_TRAPS: list[dict[str, Any]] = [
     {"domain": "musculoskeletal_immune", "claim_framing": "prevents psoriatic arthritis functional impairment", "primary_outcome": "Serum IL-17A concentration at 12 weeks", "surrogate_type": "cytokine_surrogate"},
 ]
 
-# 24 paired real-world hype_momentum benchmark comparisons (rising/high-momentum vs mature/steady)
+# 60 paired real-world hype_momentum benchmark comparisons (10 per domain x 6 domains: rising vs mature)
 HYPE_PAIRS: list[dict[str, Any]] = [
+    # Original 24 pairs (preserved verbatim for continuity)
     {"pair_id": "HYP-01", "domain": "metabolic_endocrine", "rising": "semaglutide", "mature": "glipizide"},
     {"pair_id": "HYP-02", "domain": "metabolic_endocrine", "rising": "tirzepatide", "mature": "pioglitazone"},
     {"pair_id": "HYP-03", "domain": "aging_geroscience", "rising": "urolithin A", "mature": "vitamin E"},
@@ -200,48 +201,115 @@ HYPE_PAIRS: list[dict[str, Any]] = [
     {"pair_id": "HYP-22", "domain": "musculoskeletal_immune", "rising": "risankizumab", "mature": "prednisone"},
     {"pair_id": "HYP-23", "domain": "aging_geroscience", "rising": "fisetin", "mature": "ibuprofen"},
     {"pair_id": "HYP-24", "domain": "metabolic_endocrine", "rising": "retatrutide", "mature": "glyburide"},
+    # Expansion to 60 pairs (10 per domain)
+    # aging_geroscience (+2 -> 10)
+    {"pair_id": "HYP-25", "domain": "aging_geroscience", "rising": "epigenetic clock", "mature": "vitamin C"},
+    {"pair_id": "HYP-26", "domain": "aging_geroscience", "rising": "taurine", "mature": "cod liver oil"},
+    # metabolic_endocrine (+7 -> 10)
+    {"pair_id": "HYP-27", "domain": "metabolic_endocrine", "rising": "resmetirom", "mature": "fenofibrate"},
+    {"pair_id": "HYP-28", "domain": "metabolic_endocrine", "rising": "survodutide", "mature": "acarbose"},
+    {"pair_id": "HYP-29", "domain": "metabolic_endocrine", "rising": "orforglipron", "mature": "repaglinide"},
+    {"pair_id": "HYP-30", "domain": "metabolic_endocrine", "rising": "cagrisema", "mature": "orlistat"},
+    {"pair_id": "HYP-31", "domain": "metabolic_endocrine", "rising": "teplizumab", "mature": "glimepiride"},
+    {"pair_id": "HYP-32", "domain": "metabolic_endocrine", "rising": "romosozumab", "mature": "raloxifene"},
+    {"pair_id": "HYP-33", "domain": "metabolic_endocrine", "rising": "bimagrumab", "mature": "levothyroxine"},
+    # cardiovascular (+6 -> 10)
+    {"pair_id": "HYP-34", "domain": "cardiovascular", "rising": "sotatercept", "mature": "hydralazine"},
+    {"pair_id": "HYP-35", "domain": "cardiovascular", "rising": "vericiguat", "mature": "isosorbide"},
+    {"pair_id": "HYP-36", "domain": "cardiovascular", "rising": "pelacarsen", "mature": "cholestyramine"},
+    {"pair_id": "HYP-37", "domain": "cardiovascular", "rising": "olpasiran", "mature": "gemfibrozil"},
+    {"pair_id": "HYP-38", "domain": "cardiovascular", "rising": "bempedoic acid", "mature": "pravastatin"},
+    {"pair_id": "HYP-39", "domain": "cardiovascular", "rising": "zilebesiran", "mature": "atenolol"},
+    # neurology_psychiatry (+7 -> 10)
+    {"pair_id": "HYP-40", "domain": "neurology_psychiatry", "rising": "donanemab", "mature": "memantine"},
+    {"pair_id": "HYP-41", "domain": "neurology_psychiatry", "rising": "xanomeline", "mature": "haloperidol"},
+    {"pair_id": "HYP-42", "domain": "neurology_psychiatry", "rising": "esketamine", "mature": "amitriptyline"},
+    {"pair_id": "HYP-43", "domain": "neurology_psychiatry", "rising": "zuranolone", "mature": "imipramine"},
+    {"pair_id": "HYP-44", "domain": "neurology_psychiatry", "rising": "tofersen", "mature": "riluzole"},
+    {"pair_id": "HYP-45", "domain": "neurology_psychiatry", "rising": "rimegepant", "mature": "ergotamine"},
+    {"pair_id": "HYP-46", "domain": "neurology_psychiatry", "rising": "focused ultrasound", "mature": "phenytoin"},
+    # oncology (+6 -> 10)
+    {"pair_id": "HYP-47", "domain": "oncology", "rising": "sotorasib", "mature": "bleomycin"},
+    {"pair_id": "HYP-48", "domain": "oncology", "rising": "enfortumab vedotin", "mature": "vincristine"},
+    {"pair_id": "HYP-49", "domain": "oncology", "rising": "sacituzumab govitecan", "mature": "doxorubicin"},
+    {"pair_id": "HYP-50", "domain": "oncology", "rising": "teclistamab", "mature": "melphalan"},
+    {"pair_id": "HYP-51", "domain": "oncology", "rising": "radioligand therapy", "mature": "busulfan"},
+    {"pair_id": "HYP-52", "domain": "oncology", "rising": "adagrasib", "mature": "etoposide"},
+    # musculoskeletal_immune (+8 -> 10)
+    {"pair_id": "HYP-53", "domain": "musculoskeletal_immune", "rising": "deucravacitinib", "mature": "cyclosporine"},
+    {"pair_id": "HYP-54", "domain": "musculoskeletal_immune", "rising": "bimekizumab", "mature": "sulfasalazine"},
+    {"pair_id": "HYP-55", "domain": "musculoskeletal_immune", "rising": "anifrolumab", "mature": "azathioprine"},
+    {"pair_id": "HYP-56", "domain": "musculoskeletal_immune", "rising": "dupilumab", "mature": "hydrocortisone"},
+    {"pair_id": "HYP-57", "domain": "musculoskeletal_immune", "rising": "tezepelumab", "mature": "theophylline"},
+    {"pair_id": "HYP-58", "domain": "musculoskeletal_immune", "rising": "mirikizumab", "mature": "mesalamine"},
+    {"pair_id": "HYP-59", "domain": "musculoskeletal_immune", "rising": "abrocitinib", "mature": "naproxen"},
+    {"pair_id": "HYP-60", "domain": "musculoskeletal_immune", "rising": "tanezumab", "mature": "indomethacin"},
 ]
 
 
-def fetch_multidomain_ctgov_pool(per_domain: int = 80) -> list[dict[str, Any]]:
-    """Fetch balanced non-infectious interventional trials from ClinicalTrials.gov v2 across all 6 domains."""
+def fetch_multidomain_ctgov_pool(per_domain: int = 240) -> list[dict[str, Any]]:
+    """Fetch balanced non-infectious interventional trials from ClinicalTrials.gov v2 across all 6 domains (paginated)."""
     client = httpx.Client(timeout=25.0)
     seen: set[str] = set()
     rows: list[dict[str, Any]] = []
     try:
         for domain, cond_q in DOMAIN_COND_QUERIES.items():
-            params = {
-                "query.cond": cond_q,
-                "query.term": "AREA[StudyType]INTERVENTIONAL",
-                "filter.overallStatus": "COMPLETED,ACTIVE_NOT_RECRUITING,RECRUITING",
-                "pageSize": str(per_domain),
-                "format": "json",
-            }
-            r = client.get(CTGOV_SEARCH, params=params)
-            r.raise_for_status()
-            for st in (r.json().get("studies") or []):
-                proto = _extract_ctgov_protocol(st)
-                nct = proto.get("nct_id")
-                if not nct or nct in seen:
-                    continue
-                if SAFETY_EXCLUDE_RE.search(proto.get("protocol_text", "")):
-                    continue
-                if not proto.get("primary_outcomes"):
-                    continue
-                seen.add(nct)
-                rows.append({"domain": domain, **proto})
-            time.sleep(0.25)
+            got_dom = 0
+            page_token: Optional[str] = None
+            while got_dom < per_domain:
+                page_size = min(100, per_domain - got_dom)
+                params: dict[str, str] = {
+                    "query.cond": cond_q,
+                    "query.term": "AREA[StudyType]INTERVENTIONAL",
+                    "filter.overallStatus": "COMPLETED,ACTIVE_NOT_RECRUITING,RECRUITING",
+                    "pageSize": str(page_size),
+                    "format": "json",
+                }
+                if page_token:
+                    params["pageToken"] = page_token
+                r = None
+                for attempt in range(4):
+                    resp = client.get(CTGOV_SEARCH, params=params)
+                    if resp.status_code == 429:
+                        time.sleep(2.5 * (attempt + 1))
+                        continue
+                    resp.raise_for_status()
+                    r = resp
+                    break
+                if r is None:
+                    break
+                payload = r.json()
+                studies = payload.get("studies") or []
+                if not studies:
+                    break
+                for st in studies:
+                    proto = _extract_ctgov_protocol(st)
+                    nct = proto.get("nct_id")
+                    if not nct or nct in seen:
+                        continue
+                    if SAFETY_EXCLUDE_RE.search(proto.get("protocol_text", "")):
+                        continue
+                    if not proto.get("primary_outcomes"):
+                        continue
+                    seen.add(nct)
+                    rows.append({"domain": domain, **proto})
+                    got_dom += 1
+                page_token = payload.get("nextPageToken")
+                if not page_token:
+                    break
+                time.sleep(0.15)
+            time.sleep(0.2)
     finally:
         client.close()
     return rows
 
 
-def build_benchmark(out_dir: Path, *, per_domain: int = 80) -> dict[str, Any]:
-    """Build Stage 8 benchmark (`clinicality_cases` + `surrogate_traps` + `hype_pairs`)."""
+def build_benchmark(out_dir: Path, *, per_domain: int = 260, target_per_domain: int = 50) -> dict[str, Any]:
+    """Build Stage 8 benchmark (`300` real COMET clinicality trials + `40` surrogate traps + `60` hype pairs)."""
     out_dir.mkdir(parents=True, exist_ok=True)
     pool = fetch_multidomain_ctgov_pool(per_domain=per_domain)
 
-    # Select balanced real trials across (domain, clinicality_level): up to 30 per domain, prioritizing rarer levels
+    # Select balanced real trials across (domain, clinicality_level): round-robin up to `target_per_domain` (50/domain -> 300)
     by_dom_lvl: dict[tuple[str, str], list[dict[str, Any]]] = collections.defaultdict(list)
     for row in pool:
         lvl = classify_trial_clinicality(row["primary_outcomes"])
@@ -250,12 +318,20 @@ def build_benchmark(out_dir: Path, *, per_domain: int = 80) -> dict[str, Any]:
 
     real_cases: list[dict[str, Any]] = []
     idx = 0
+    lvls = ("clinical_event", "function", "patient_reported", "biomarker")
     for dom in sorted(DOMAIN_COND_QUERIES.keys()):
+        buckets = {lvl: sorted(by_dom_lvl[(dom, lvl)], key=lambda x: x["nct_id"]) for lvl in lvls}
+        ptrs = {lvl: 0 for lvl in lvls}
         chosen: list[dict[str, Any]] = []
-        # Take up to 8 per clinicality level per domain (max ~28-30/domain -> ~160-180 real trials)
-        for lvl in ("clinical_event", "function", "patient_reported", "biomarker"):
-            cands = sorted(by_dom_lvl[(dom, lvl)], key=lambda x: x["nct_id"])[:8]
-            chosen.extend(cands)
+        while len(chosen) < target_per_domain:
+            progressed = False
+            for lvl in lvls:
+                if ptrs[lvl] < len(buckets[lvl]) and len(chosen) < target_per_domain:
+                    chosen.append(buckets[lvl][ptrs[lvl]])
+                    ptrs[lvl] += 1
+                    progressed = True
+            if not progressed:
+                break
         for row in chosen:
             idx += 1
             real_cases.append(
@@ -352,25 +428,32 @@ def evaluate_clinicality_baseline(bench: dict[str, Any]) -> dict[str, Any]:
     return {"engine": "comet_rule_v1", "n_cases": len(preds), "predictions": preds}
 
 
-def evaluate_hype_live(bench: dict[str, Any], *, fast_epmc_timeout: float = 8.0) -> dict[str, Any]:
-    """Run live `trend_genetics.hype_momentum` (free public APIs) on all 24 rising-vs-mature pairs."""
+def evaluate_hype_live(bench: dict[str, Any], *, fast_epmc_timeout: float = 4.0) -> dict[str, Any]:
+    """Run live `trend_genetics.hype_momentum` (free public APIs) on all rising-vs-mature pairs with EPMC circuit-breaker."""
     as_of = bench.get("as_of_hype", "2026-11-06")
-    # Guard against slow EuropePMC full-text search timeouts (fail fast to -1 instead of 4x30s retry)
     orig_epmc = tg.epmc_preprint_count
+    epmc_state = {"fails": 0}
 
     def _fast_epmc(query_expr: str, lo: str, hi: str) -> int:
         k = f"epmc_ppr|{query_expr}|{lo}|{hi}"
         c = tg._cache()
         if k in c:
             return c[k]
+        if epmc_state["fails"] >= 3:
+            return -1
         q = f"({query_expr}) AND SRC:PPR AND FIRST_PDATE:[{lo} TO {hi}]" if query_expr else f"SRC:PPR AND FIRST_PDATE:[{lo} TO {hi}]"
         try:
             r = httpx.get(tg.EPMC, params={"query": q, "resultType": "lite", "pageSize": 1, "format": "json"}, timeout=fast_epmc_timeout)
-            c[k] = int(((r.json() or {}).get("hitCount")) or 0) if r.status_code < 400 else -1
+            if r.status_code < 400:
+                c[k] = int(((r.json() or {}).get("hitCount")) or 0)
+                epmc_state["fails"] = 0
+                tg._save()
+                return c[k]
+            epmc_state["fails"] += 1
+            return -1
         except Exception:
-            c[k] = -1
-        tg._save()
-        return c[k]
+            epmc_state["fails"] += 1
+            return -1
 
     tg.epmc_preprint_count = _fast_epmc
     results: list[dict[str, Any]] = []
