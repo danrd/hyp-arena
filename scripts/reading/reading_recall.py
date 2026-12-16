@@ -1,4 +1,4 @@
-"""Reading recall diagnostics (docs/plans/reading-recall-2026-11-08.md, steps 1-2, free).
+"""Reading recall diagnostics (archive/docs/reading-recall-2026-11-08.md, steps 1-2, free).
 
     python -m scripts.reading.reading_recall      # -> calibration/reading_recall.json
 """

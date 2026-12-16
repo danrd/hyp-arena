@@ -17,6 +17,11 @@ See the [method index](../docs/method/README.md) for the current method. Checks 
 calculations in [`scripts/`](../scripts/README.md). Task texts for the outside reader (Argon) and its answers are only in the
 private `longevity-kg` (`reviews/argon-<date>/`).
 
+## Superseded documentation
+
+- [November stage benchmark register](docs/stage-benchmarks-november-2026.md) and [registry benchmark v2/v2.1](docs/registry-benchmark-v2.md) preserve the earlier datasets, rules and results.
+- Completed investigations through 1 December are in [archived documents](docs/README.md). Current entry points are the [stage benchmark register](../docs/validation/benchmarks/README.md) and [project plans](../docs/plans/README.md).
+
 ## Replay checks
 
 From the repository root, run the archived experiment tests explicitly.

@@ -1,7 +1,6 @@
 # Method v4.4 manual
 
-This manual describes the current rules of the method (version **v4.4**, adopted 3 Dec 2026) as one self-contained text: a reader, a model or
-an outside reviewer can score a hypothesis and read its report from it alone. Each stage has its own detailed manual in
+This is the consolidated reference for **Method v4.4**, adopted 3 Dec 2026. For a Method v5.0 run, use the [working configuration](../../configs/v5-flash.yaml), [v5 changes](../plans/adequacy-axis-v5-2026-12-04.md), [scorer](../../hyparena/scoring/rules_v5.py), and [ranking profiles](../../configs/profiles_v5.yaml). The v4.4 scoring and report examples below reproduce that release. Each stage has its own detailed manual in
 [`docs/method/`](./) ([the card](card.md), [the search](search.md), [the reading](reading.md), [from a record to the evidence balance](evidence.md), [novelty](novelty.md), [indicators and ranking](ranking.md), [experiment and alternatives](alternatives.md), [improvements and versions](versions.md), [judge v4.1 instructions](judge-instructions-v4.1.md)); this manual is their compressed aggregate. How the rules
 came to be what they are is in the [change log](changelog.md). The changes in this release are in the
 [v4.4 change log](changelog-v4.4.md) (previous releases: [v4.3](changelog-v4.3.md), [v4.2](changelog-v4.2.md), [v4.1](changelog-v4.1.md), [v4.0](changelog-v4.0.md), [v3.13](changelog-v3.13.md)).

@@ -53,7 +53,7 @@ gold_correction_2026_11_14:   # scripts/search/bench_search.py described, score;
   mesh_and_blocks_rerun: "original 0.32, MeSH synonyms 0.32, at most three blocks 0.30 (unchanged conclusions)"
   simple_queries: "scripts/search/search_simple_check.py: code-built untagged queries (intervention AND outcome; intervention AND population; intervention alone; PubMed's automatic term mapping) find 0.10-0.12 alone at 100 per query and add nothing to the model-written ones; 11 of 30 trials give an empty intervention-AND-outcome query (card labels are long phrases)"
   to_do: "the gold needs the right PMIDs for the 49 (a task for Argon with the title and first author required, or a code search by the description); thresholds stay unmet (0.36 < 0.6)"
-free_experiments_2026_11_14:   # written BEFORE the experiments; plan docs/plans/search-2026-11-14.md, step 2
+free_experiments_2026_11_14:   # written BEFORE the experiments; plan archive/docs/search-2026-11-14.md, step 2
   set: "the saved model-written queries of the 30 trials of pack 18, each with up to 500 PubMed ids before T (cached); gold: the 103 papers that pass the described-check (pack 21 will restore the others)"
   budget: "20 papers per claim, as the pipeline reads now; recall of the gold in the union over the claims of a trial"
   baselines: "the lists the saved run gave to the reader (with its citation step and keyword fallback); the round-robin merge of the queries re-run today"

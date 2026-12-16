@@ -1,0 +1,11 @@
+# Project plans
+
+| Area | Entry point |
+| --- | --- |
+| Method v5 scoring | [Adequacy, informativeness, and feasibility](adequacy-axis-v5-2026-12-04.md) |
+| Literature search and reading | [Search guide](../method/search.md) · [Reading guide](../method/reading.md) · [Specialized reader](specialized-reader-model-2026-12-11.md) |
+| Full-text annotation | [Annotation plan](kg-fulltext-annotation-plan-2026-12-10.md) · [Exchange format](../spec/paper-exchange.md) |
+| Validation | [Stage benchmark register](../validation/benchmarks/README.md) · [Deferred work](../backlog.md) |
+| Generation | [Generation arena](../validation/generation-arena.md) · [v7](generation-prompt-v7-2026-12-01.md) · [v8](generation-prompt-v8-2026-12-07.md) · [v9](generation-prompt-v9-2026-12-08.md) |
+
+Dated plans in this directory record proposals and the setup of individual runs. The method configuration, relevant specification and run manifest define what was actually used. Completed investigations through 1 December moved to the [archive](../../archive/README.md).

@@ -1,7 +1,7 @@
 # Archive
 
 Documents kept for their ideas and history, not as a description of the current system. The current method is the
-[manual](../../docs/method-v3-manual.md); every check is a file in [`specs/`](../../specs) with its result; deferred work is in
+[method index](../../docs/method/README.md); every check is a file in [`specs/`](../../specs) with its result; deferred work is in
 [`docs/backlog.md`](../../docs/backlog.md); hand-offs between sessions are in [`archive/handoffs/`](../handoffs/).
 
 | File | What it is | Why kept |
@@ -17,3 +17,15 @@ Documents kept for their ideas and history, not as a description of the current 
 | [demo.md](demo.md) | The Gradio demo of v2 | the demo app (archived code: [`archive/code/`](../code/README.md)) |
 | [bioarena.md](bioarena.md), [co-scientist-reference.md](co-scientist-reference.md) | Notes on Bio Arena and on how Co-Scientist works | background of the comparison lines (`docs/backlog.md`) |
 | [itp_2010_changes_after_first_run.csv](itp_2010_changes_after_first_run.csv) | Changes of the ITP 2010 pool after its first run | history of `specs/whole-system/itp-backtest-2010.yaml` |
+
+## November 2026 investigations
+
+- [Generation and scoring audit](generation-and-scoring-audit-2026-11-18.md)
+- [Fixes report](next-fixes-report-2026-11-19.md)
+- [Prompt variants](prompt-variants-2026-11-19.md)
+- [Reading recall diagnostics](reading-recall-2026-11-08.md)
+- [leadership-2026-11-12](leadership-2026-11-12.md)
+- [search-2026-11-14](search-2026-11-14.md)
+- [reading-2026-11-14](reading-2026-11-14.md)
+- [creativity-generation-pilot-2026-11-25](creativity-generation-pilot-2026-11-25.md)
+- [scoring-similarity-surrogates-informativeness-2026-12-01](scoring-similarity-surrogates-informativeness-2026-12-01.md)

@@ -4,10 +4,12 @@
 другая модель. Как метод проверяется, — в [`docs/validation/`](../validation/testing.md); код — в
 [`hyparena/`](../../hyparena/README.md); исходники схем и скрипты их сборки — в [`scripts/docs/`](../../scripts/docs/).
 
+Рабочая конфигурация **Method v5.0** закрепляет карточку v20, ридер v24, поиск `unified_medcpt` и новизну `v6_rel_pm`. Правила v5 выделяют информативность, адекватность и реализуемость эксперимента в отдельные показатели. [Конфигурация](../../configs/v5-flash.yaml) · [Изменения v5](../plans/adequacy-axis-v5-2026-12-04.md) · [Скоринг](../../hyparena/scoring/rules_v5.py) · [Профили](../../configs/profiles_v5.yaml)
+
 **Порядок чтения.**
 
 1. [`manual.md`](manual.md) — сводный мануал: все правила метода в сжатом виде, как читать отчёт, известные ограничения и
-   состояние проверки. Его достаточно, чтобы применить метод.
+   состояние проверки. Он фиксирует выпуск v4.4.
 2. [`steps.md`](steps.md) и схемы в [`schemes/`](schemes/) — система по шагам на одной странице; самая подробная схема —
    [`schemes/flow_full.png`](schemes/flow_full.png).
 3. Мануалы этапов, по порядку схемы — подробности, источники решений и слабые места каждого этапа:
@@ -25,6 +27,6 @@
 
 4. [`foundations.md`](foundations.md) — принятые схемы и стандарты, на которые опирается метод.
 5. [`judge-instructions-v4.1.md`](judge-instructions-v4.1.md) — текущая инструкция парного судьи. Эффект оценивается при допущении, что тезис верен. Выполнимость и качество авторского эксперимента учитываются в проверяемости. Предыдущая редакция — [Judge v4](judge-instructions-v4.md).
-6. [`changelog-v4.4.md`](changelog-v4.4.md) — изменения текущего выпуска (**Method v4.4**). [`changelog.md`](changelog.md) — полный журнал метода (предыдущие выпуски: [`changelog-v4.3.md`](changelog-v4.3.md), [`changelog-v4.2.md`](changelog-v4.2.md), [`changelog-v4.1.md`](changelog-v4.1.md), [`changelog-v4.0.md`](changelog-v4.0.md), [`changelog-v3.13.md`](changelog-v3.13.md)).
+6. [`changelog-v4.4.md`](changelog-v4.4.md) — изменения выпуска **Method v4.4**. [`changelog.md`](changelog.md) — полный журнал метода (предыдущие выпуски: [`changelog-v4.3.md`](changelog-v4.3.md), [`changelog-v4.2.md`](changelog-v4.2.md), [`changelog-v4.1.md`](changelog-v4.1.md), [`changelog-v4.0.md`](changelog-v4.0.md), [`changelog-v3.13.md`](changelog-v3.13.md)).
 
 Всё, что меняет метод, сначала записывается в мануал этапа, затем в сводный мануал и в журнал изменений.

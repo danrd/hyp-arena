@@ -247,12 +247,12 @@ external_judge_with_dossier_2026_11_18:
   output: "one JSON with a verdict per pair_id and one closest-prior-work entry per hypothesis_id. Record a preference per criterion, an overall choice and reasons; allow ties and insufficient information. Earlier judge runs retain their original protocol."
 post_pilot_audit_2026_11_18:
   status: "original judging output, dossier and baseline case files checked from the private evaluation bundle; alternative ASPID estimates in the feedback remain unreproduced"
-  follow_up: "docs/plans/generation-and-scoring-audit-2026-11-18.md"
+  follow_up: "archive/docs/generation-and-scoring-audit-2026-11-18.md"
   decision: "prepare separate experiments for scoring invariants on frozen input and for a critical-evidence check in generation. No rule or weight adopted."
 prompt_revision_2026_11_19:
   judge: "v2 wording approved by user; the repeat on the archived pilot is recorded below"
   instructions: "docs/method/judge-instructions-v2.md"
-  design: "docs/plans/prompt-variants-2026-11-19.md"
+  design: "archive/docs/prompt-variants-2026-11-19.md"
   generation: "User confirmed the scope of the prompt revision for this run. Keep the existing bioelectricity topic and base wording in all four conditions. Add the same brief explanation of the four broad requirements to A1 and BS1. Reuse the existing BS procedure verbatim in BS0 and BS1."
 judge_v2_repeat_2026_11_19:
   scope: "Same archived 25 pairs and ten anonymised hypotheses. Single run per instruction version; pairs reuse hypotheses and are not independent replicates."
