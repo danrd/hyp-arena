@@ -162,6 +162,61 @@ STOPS = ["Secondary Outcome Measures?", "Other Outcome Measures?", "Original Pri
          "Investigators", "Publications", "Responsible Party", "Outcome Measures", "Conditions?", "Interventions?"]
 
 
+def _cell_lines(cell: str) -> list[str]:
+    cell = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", cell)
+    cell = re.sub(r"(?i)<br\s*/?>|</(p|li|div|span)>", "\n", cell)
+    cell = htmlmod.unescape(re.sub(r"<[^>]+>", " ", cell))
+    return [" ".join(x.split()) for x in cell.split("\n") if x.strip()]
+
+
+ARM_TYPES = r"Experimental|Active Comparator|Placebo Comparator|Sham Comparator|No Intervention|Other"
+INTERVENTION_TYPES = (r"Drug|Device|Biological|Procedure|Radiation|Behavioral|Genetic|Dietary Supplement|"
+                      r"Combination Product|Diagnostic Test|Other")
+
+
+def arms_from_table(raw: str) -> list[dict]:
+    """Legacy 'Arm | Intervention/treatment' table (classic site, ~2017-2023): one row per arm group."""
+    for m in re.finditer(r"(?is)<table\b(.*?)</table>", raw):
+        tab = m.group(1)
+        heads = [" ".join(_cell_lines(h)) for h in re.findall(r"(?is)<th[^>]*>(.*?)</th>", tab)]
+        idx = next((i for i in range(len(heads) - 1) if re.match(r"(?i)^arms?$", heads[i])
+                    and re.search(r"(?i)intervention", heads[i + 1])), None)
+        if idx is None:
+            continue
+        arms = []
+        for tr in re.findall(r"(?is)<tr[^>]*>(.*?)</tr>", tab):
+            cells = re.findall(r"(?is)<td[^>]*>(.*?)</td>", tr)
+            if not cells:
+                continue
+            first = _cell_lines(cells[0])
+            if not first:
+                continue
+            hm = re.match(rf"(?i)^({ARM_TYPES})\s*:\s*(.+)$", first[0])
+            label = hm.group(2).strip() if hm else first[0]
+            inter = []
+            for line in (_cell_lines(cells[1]) if len(cells) > 1 else []):
+                im = re.match(rf"(?i)^({INTERVENTION_TYPES})\s*:\s*(.+)$", line)
+                if im:
+                    inter.append(f"{im.group(1)}: {im.group(2).strip()}")
+            arms.append({"label": label, "type": hm.group(1).upper().replace(" ", "_") if hm else None,
+                         "description": " ".join(first[1:]) or None, "interventions": inter})
+        if arms:
+            return arms
+    return []
+
+
+def is_spa_shell(raw: str) -> bool:
+    """Page of the 2023+ site: an application shell whose record data is loaded by script, absent from the HTML."""
+    return ("<app-root" in raw or "ng-version" in raw or "CTG Labs" in raw[:4000]) and "Primary Outcome" not in raw
+
+
+def decode_body(data: bytes) -> str:
+    if data[:2] == b"\x1f\x8b":
+        import gzip
+        data = gzip.decompress(data)
+    return data.decode("utf-8", "replace")
+
+
 def meta_from_legacy(raw: str) -> dict:
     text = page_text(raw)
     stops = STOPS
@@ -173,6 +228,8 @@ def meta_from_legacy(raw: str) -> dict:
                          r"\s*:\s*(.+)$", arms_block):
         arms.append({"label": m.group(2).strip(), "type": m.group(1).upper().replace(" ", "_"), "description": None,
                      "interventions": []})
+    if not arms:
+        arms = arms_from_table(raw)
     inter = [{"type": m.group(1).upper(), "name": m.group(2).strip(), "description": None} for m in re.finditer(
         r"(?im)^(Drug|Device|Biological|Procedure|Radiation|Behavioral|Genetic|Dietary Supplement|Combination Product|"
         r"Diagnostic Test|Other)\s*:\s*(.+)$", arms_block or text)]
@@ -239,7 +296,11 @@ def build_meta(snapshot_zips: list[Path], raw_zips: list[Path], raw_logs: list[P
                 lb = look.get(nct)
                 row = {"nct_id": nct, "timestamp": ts, "final_timestamp": final_ts, "public_date": date,
                        "source": L.get("final_url") or L.get("url"), "before_disclosure": bool(lb) and date < lb}
-                body = Z.read(n).decode("utf-8", "replace")
+                try:
+                    body = decode_body(Z.read(n))
+                except OSError as ex:
+                    yield {**row, "kind": "unreadable", "parse_error": f"decode: {ex}"[:200]}
+                    continue
                 try:
                     st = json.loads(body)
                     if isinstance(st, dict) and "protocolSection" in st:
@@ -247,6 +308,9 @@ def build_meta(snapshot_zips: list[Path], raw_zips: list[Path], raw_logs: list[P
                         continue
                 except ValueError:
                     pass
+                if is_spa_shell(body):
+                    yield {**row, "kind": "spa_shell", "parse_error": "spa_shell_no_record_data"}
+                    continue
                 try:
                     m = meta_from_legacy(body)
                     yield {**row, "kind": "legacy_html", **m,
