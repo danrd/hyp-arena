@@ -20,4 +20,4 @@ result:
   live_lookup_diagnostic: "Separate from the frozen comparison: of six pilot positions, three positions resolved to two distinct compounds with no reported phase, two returned no match, one timed out. No historical phase inferred."
   predecessor: "four synthetic controls pass; pilot reference recall at 3 goes from 1/10 to 3/10, pack 26 from 6/30 to 8/30. At rank 1 neither improves. The strict subject anchor misses a documented pilot precedent."
   interpretation: "Recognition remains a candidate separate from aggregation. Lower-bound ranking is robust to field deletion but sensitive to incomplete reference data. Preserve predecessor output as diagnostic leads without changing novelty."
-  report: "docs/plans/next-fixes-report-2026-11-19.md"
+  report: "archive/docs/next-fixes-report-2026-11-19.md"

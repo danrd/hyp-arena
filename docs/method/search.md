@@ -1,10 +1,12 @@
 # Поиск статей
 
+В конфигурации v5 поиск работает в режиме `unified_medcpt` с глобальным целевым лимитом 45 статей после ранжирования. Код расширяет пул через OpenAlex и связи PubMed, отдаёт приоритет первичным исследованиям и использует обзоры для добора. Состояние новых проверок поиска приведено в реестре бенчмарков. [Конфигурация](../../configs/v5-flash.yaml) · [Расширение пула](../../hyparena/search/pool_expand.py) · [Бенчмарки](../validation/benchmarks/README.md)
+
 Мануал этапа «Поиск» — третьего этапа схемы метода ([схема](schemes/flow_full.png)). Сводный мануал метода
 ([`docs/method/manual.md`](manual.md)) — сжатая агрегация мануалов этапов; поиск в нём — начало раздела 4.
 Как этап пришёл к текущим правилам — в [журнале изменений](changelog.md#этап-3-поиск). На какие принятые схемы опираются
-поиск и чтение — [`foundations.md`](foundations.md#этапы-34-поиск-и-чтение). Подробный план работы над этапом и все опыты —
-[`docs/plans/search-2026-11-14.md`](../plans/search-2026-11-14.md).
+поиск и чтение — [`foundations.md`](foundations.md#этапы-34-поиск-и-чтение). Ноябрьский план и результаты опытов —
+[`archive/docs/search-2026-11-14.md`](../../archive/docs/search-2026-11-14.md).
 
 Код: [`hyparena/search/search.py`](../../hyparena/search/search.py) (`retrieve_unified_medcpt` и `retrieve_filtered` — объединённый поиск в Method v5 с `ExternalSources` и `ClinicalTrials.gov`; `retrieve_two_stage` оставлен для совместимости с v4),
 [`hyparena/search/medcpt.py`](../../hyparena/search/medcpt.py) (локальный CPU ONNX реранкер `ncbi/MedCPT-Cross-Encoder` + RRF с BM25),

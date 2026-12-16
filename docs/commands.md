@@ -4,9 +4,15 @@ The command-level reference moved out of the README. Tests: `pip install -e . py
 call models need `ALLOW_PAID=1` and an API key (see [`configs/`](../configs/); [`configs/v2-direct.yaml`](../configs/v2-direct.yaml)
 skips families whose key is not set; the aggregators CometAPI and OpenRouter are supported).
 
-## Registry benchmark
+## Method v5 and December validation
 
-Current revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The [benchmark protocol](validation/benchmark.md) also describes the original v2 dataset. Texts are private
+The working method is selected by [`configs/v5-flash.yaml`](../configs/v5-flash.yaml). See the [method index](method/README.md) for its scoring and versioned components. The stage validation commands and artifact locations are indexed in the [benchmark register](validation/benchmarks/README.md). Inspect available commands with `python -m scripts.validation.validation_suite --help`.
+
+For the biomedical CT.gov expansion, use the [ledger specification](../specs/data/ctgov-ledger-2026-12-12.yaml) and inspect `python -m scripts.data.ctgov_ledger --help` and `python -m scripts.data.ctgov_plan_gate --help`.
+
+## Frozen registry benchmarks v2 and v2.1
+
+Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The [benchmark protocol](validation/benchmark.md) also describes the original v2 dataset. Texts are private
 (`$KG_DIR/hypothesis_sources`); the public repository holds ids, labels, dates and flags only.
 
 - Unit list: `python -m scripts.whole_system.benchmark_v1` (writes `data/benchmark/v2.1_units.json` and prints its sha256)
@@ -19,7 +25,7 @@ Current revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). Th
   `umin_outcomes.py`, `anzctr_outcomes.py` (paid steps behind `ALLOW_PAID=1`); flags and recomputed tests: `scripts/data/ctgov_flags.py`,
   `scripts/data/ctgov_recompute.py`
 
-## Calibration and method v3
+## Historical calibration and method v3
 
 - Calibration on trials outside the benchmark, in steps: `scripts/whole_system/calibration.py` (pick, units, run, score, score-v3; usage in its docstring)
 - Retrieval evaluation (gold from CT.gov background references and DrugAge): `scripts/search/retrieval_eval.py`

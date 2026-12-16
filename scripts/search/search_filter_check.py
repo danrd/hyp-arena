@@ -1,4 +1,4 @@
-"""Paid experiment: a cheap LLM as the relevance filter before reading (plan docs/plans/search-2026-11-14.md, option Б4; rule
+"""Paid experiment: a cheap LLM as the relevance filter before reading (plan archive/docs/search-2026-11-14.md, option Б4; rule
 in specs/search/benchmark-search-2026-11-12.yaml, filter_experiment_2026_11_14).
 
     python -m scripts.search.search_filter_check dry                 # free: calls, tokens, price
