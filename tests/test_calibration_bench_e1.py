@@ -208,3 +208,54 @@ def test_echelon1_negative_control_catches_known_risks():
     assert "12_REVIEWER_MONOTONICITY_PAIR" in failed_names
     assert "16_THREATS_WDR_NOT_CONSTANT" in failed_names
     assert "17_ADEQUACY_ASPID_ADMISSION" in failed_names
+
+
+def test_funding_profile_uses_hype_momentum_with_legacy_fallback():
+    """Method v5 `funding` profile uses 3-pillar `hype_momentum` and gracefully falls back to `trend_pubmed`."""
+    from hyparena.scoring import aspid_v3
+
+    prof, ids = aspid_v3.load(aspid_v3.PROFILES_V5)["funding"]
+    assert "hype_momentum" in ids
+    assert "trend_pubmed" not in ids
+
+    base_v5 = {"P": 0.8, "scope": "organ", "I": 0.6, "headroom_I": 0.8, "adequacy": "direct_rigorous", "gate": "pass"}
+    base_ex = {
+        "chain_state": 0.5, "feasibility": 0.8, "ai_role": "none", "N": "analog",
+        "endpoint_clinical": "function", "best_design_outcome": "rct", "independent_outcome": 2,
+    }
+    res = aspid_v3.rank_v5(
+        {
+            "H_HIGH": (base_v5, {**base_ex, "hype_momentum": 1.2}),
+            "H_LOW": (base_v5, {**base_ex, "hype_momentum": -0.8}),
+        },
+        "funding",
+        K=500,
+        seed=0,
+    )
+    assert res is not None and res.order[0] == "H_HIGH"
+
+    # Legacy input with only trend_pubmed still resolves cleanly via fallback
+    vals = aspid_v3.values_of(base_v5, {**base_ex, "trend_pubmed": 0.75})
+    assert vals["hype_momentum"] == 0.75
+
+
+def test_deduplicate_reviews_preserves_meta_analysis_against_non_rct_primary():
+    """`deduplicate_reviews_with_primary` drops narrative `review` on any primary, drops `meta_analysis`
+    only when primary `rct` exists, and preserves `meta_analysis` against animal/non_randomised/cells."""
+    from hyparena.card.models import ClaimVerification, EvidenceRecord
+    from hyparena.scoring import rules_v5
+
+    def _rec(rid: str, design: str) -> EvidenceRecord:
+        return EvidenceRecord(source="PubMed", record_id=rid, quote="q", quote_role="finding", design=design)
+
+    # Case 1: meta_analysis + animal + review -> drop review, KEEP meta_analysis
+    cv1 = ClaimVerification(id="c1", evidence=[_rec("PMID:1", "meta_analysis"), _rec("PMID:2", "animal"), _rec("PMID:3", "review")])
+    out1, n1 = rules_v5.deduplicate_reviews_with_primary([cv1])
+    assert n1 == 1
+    assert [r.design for r in out1[0].evidence] == ["meta_analysis", "animal"]
+
+    # Case 2: meta_analysis + primary rct -> drop meta_analysis to prevent double-counting
+    cv2 = ClaimVerification(id="c2", evidence=[_rec("PMID:10", "meta_analysis"), _rec("PMID:11", "rct")])
+    out2, n2 = rules_v5.deduplicate_reviews_with_primary([cv2])
+    assert n2 == 1
+    assert [r.design for r in out2[0].evidence] == ["rct"]

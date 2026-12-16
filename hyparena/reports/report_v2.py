@@ -67,7 +67,7 @@ DESIGN_RU = {"rct": "рандомизированное контролируем
 CONTROL_RU = {"placebo": "плацебо", "active": "активный контроль", "usual_care": "обычная помощь", "none": "без контроля",
               "unknown": "не указан"}
 RESULT_KEY = {"chain_state": "chain_state", "N": "N", "I": "I", "adequacy": "adequacy", "W": "W",
-              "feasibility": "feasibility", "trend_pubmed": "trend",
+              "feasibility": "feasibility", "trend_pubmed": "trend", "hype_momentum": "trend",
               "ai_role": "ai_role", "best_design_outcome": "best_design", "independent_outcome": "independent",
               "endpoint_clinical": "endpoint"}
 
