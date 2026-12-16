@@ -249,10 +249,12 @@ class ProposedAlternative(BaseModel):
     target_engagement_span: str = ""
     prediction_hypothesis: str = ""
     prediction_alternative: str = ""
+    prediction_hypothesis_struct: Optional[dict[str, str]] = None   # v5: {contrast_id, outcome_id, timepoint_id, direction}
+    prediction_alternative_struct: Optional[dict[str, str]] = None  # v5: {contrast_id, outcome_id, timepoint_id, direction}
     loophole: str = ""
     loophole_ruled_out_why: str = ""
     required_positive_result: str = ""
-    discrimination_version: Literal["v3", "v4"] | None = None
+    discrimination_version: Literal["v3", "v4", "v5"] | None = None
     contrast_id: str = ""                        # diagnostic: which contrast on_positive / on_negative applies to
     target_engagement_required: bool = False     # diagnostic: whether null inference requires verified target engagement
     pilot_placeholder: bool = False              # v4.4: control/excuse defers an unbuilt tool to an unperformed pilot

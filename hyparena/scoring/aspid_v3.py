@@ -41,6 +41,8 @@ SPECS = {
     "trend_pubmed": IndicatorSpec("trend_pubmed", "cardinal", bounds=(-0.5, 1.5),
                                   note="rising attention: log ratio of PubMed records on the intervention, last 3 years vs the "
                                        "3 before, net of PubMed growth (specs/scoring/trend-genetics-2026-11-06.yaml); clipped to the bounds"),
+    "hype_momentum": IndicatorSpec("hype_momentum", "cardinal", bounds=(-1.5, 1.5),
+                                   note="3-pillar pre-cutoff Hype Momentum (1/3 Science + 1/3 NIH RePORTER Grants + 1/3 Community/Wikimedia, [-1.5, +1.5])"),
     "chain_state": IndicatorSpec("chain_state", "cardinal", bounds=(-1.0, 1.0),
                                  note="v3.5: mean over the chain's slots of 2S - 1 (-1 refuted, 0 unknown, +1 supported)"),
     "support_share": IndicatorSpec("support_share", "cardinal", bounds=(0.0, 1.0),
@@ -74,12 +76,16 @@ def values_of(v3: dict, extra: Optional[dict] = None) -> dict:
     """The indicator values of one hypothesis from its v3/v4/v5 result dict and its additional indicators
     (v3_extra.extras); a missing additional value is unknown and drawn over its range."""
     e = extra or {}
+    raw_hype = e.get("hype_momentum")
+    if raw_hype is None:
+        raw_hype = e.get("trend_pubmed")  # graceful fallback for legacy saved runs without 3-pillar hype_momentum
     return {"P": max(P_FLOOR, v3["P"]), "W": v3["scope"], "I": v3["I"], "I_headroom": v3["headroom_I"],
             "adequacy": v3.get("adequacy") if v3.get("adequacy") is not None else e.get("adequacy"),
             **{k: e.get(k) for k in ("feasibility", "best_design_outcome", "independent_outcome", "against_share",
                                     "endpoint_clinical", "ai_role", "support_share", "chain_state", "N", "N_score", "leverage",
                                     "W_potential", "literature_density")},
-            "trend_pubmed": None if e.get("trend_pubmed") is None else min(1.5, max(-0.5, e["trend_pubmed"]))}
+            "trend_pubmed": None if e.get("trend_pubmed") is None else min(1.5, max(-0.5, e["trend_pubmed"])),
+            "hype_momentum": None if raw_hype is None else min(1.5, max(-1.5, float(raw_hype)))}
 
 
 def endpoint_level(value: Optional[str]) -> Optional[str]:

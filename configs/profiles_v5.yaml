@@ -10,10 +10,10 @@ profiles:
     indicators: [chain_state, I, adequacy, W, best_design_outcome, independent_outcome, endpoint_clinical]
     tiers: [[chain_state], [I, adequacy], [W], [best_design_outcome, independent_outcome, endpoint_clinical]]
   funding:
-    version: "v5-1"
-    description: "Ready to fund: the state of the chain, then operational feasibility, then informativeness, adequacy and reach, then attention, AI leverage and novelty, then refinements."
-    indicators: [chain_state, feasibility, I, adequacy, W, trend_pubmed, ai_role, N, endpoint_clinical, best_design_outcome, independent_outcome]
-    tiers: [[chain_state], [feasibility], [I, adequacy, W], [trend_pubmed, ai_role, N], [endpoint_clinical, best_design_outcome, independent_outcome]]
+    version: "v5-2"
+    description: "Ready to fund: the state of the chain, then operational feasibility, then informativeness, adequacy and reach, then hype momentum, AI leverage and novelty, then refinements."
+    indicators: [chain_state, feasibility, I, adequacy, W, hype_momentum, ai_role, N, endpoint_clinical, best_design_outcome, independent_outcome]
+    tiers: [[chain_state], [feasibility], [I, adequacy, W], [hype_momentum, ai_role, N], [endpoint_clinical, best_design_outcome, independent_outcome]]
   frontier:
     version: "v5-1"
     description: "Exploratory programmes: novelty first, then chain state, then informativeness and adequacy, then feasibility, then reach."

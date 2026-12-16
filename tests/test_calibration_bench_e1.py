@@ -208,3 +208,190 @@ def test_echelon1_negative_control_catches_known_risks():
     assert "12_REVIEWER_MONOTONICITY_PAIR" in failed_names
     assert "16_THREATS_WDR_NOT_CONSTANT" in failed_names
     assert "17_ADEQUACY_ASPID_ADMISSION" in failed_names
+
+
+def test_funding_profile_uses_hype_momentum_with_legacy_fallback():
+    """Method v5 `funding` profile uses 3-pillar `hype_momentum` and gracefully falls back to `trend_pubmed`."""
+    from hyparena.scoring import aspid_v3
+
+    prof, ids = aspid_v3.load(aspid_v3.PROFILES_V5)["funding"]
+    assert "hype_momentum" in ids
+    assert "trend_pubmed" not in ids
+
+    base_v5 = {"P": 0.8, "scope": "organ", "I": 0.6, "headroom_I": 0.8, "adequacy": "direct_rigorous", "gate": "pass"}
+    base_ex = {
+        "chain_state": 0.5, "feasibility": 0.8, "ai_role": "none", "N": "analog",
+        "endpoint_clinical": "function", "best_design_outcome": "rct", "independent_outcome": 2,
+    }
+    res = aspid_v3.rank_v5(
+        {
+            "H_HIGH": (base_v5, {**base_ex, "hype_momentum": 1.2}),
+            "H_LOW": (base_v5, {**base_ex, "hype_momentum": -0.8}),
+        },
+        "funding",
+        K=500,
+        seed=0,
+    )
+    assert res is not None and res.order[0] == "H_HIGH"
+
+    # Legacy input with only trend_pubmed still resolves cleanly via fallback
+    vals = aspid_v3.values_of(base_v5, {**base_ex, "trend_pubmed": 0.75})
+    assert vals["hype_momentum"] == 0.75
+
+
+def test_deduplicate_reviews_preserves_meta_analysis_against_non_rct_primary():
+    """`deduplicate_reviews_with_primary` drops narrative `review` on any primary, drops `meta_analysis`
+    only when primary `rct` exists, and preserves `meta_analysis` against animal/non_randomised/cells."""
+    from hyparena.card.models import ClaimVerification, EvidenceRecord
+    from hyparena.scoring import rules_v5
+
+    def _rec(rid: str, design: str) -> EvidenceRecord:
+        return EvidenceRecord(source="PubMed", record_id=rid, quote="q", quote_role="finding", design=design)
+
+    # Case 1: meta_analysis + animal + review -> drop review, KEEP meta_analysis
+    cv1 = ClaimVerification(id="c1", evidence=[_rec("PMID:1", "meta_analysis"), _rec("PMID:2", "animal"), _rec("PMID:3", "review")])
+    out1, n1 = rules_v5.deduplicate_reviews_with_primary([cv1])
+    assert n1 == 1
+    assert [r.design for r in out1[0].evidence] == ["meta_analysis", "animal"]
+
+    # Case 2: meta_analysis + primary rct -> drop meta_analysis to prevent double-counting
+    cv2 = ClaimVerification(id="c2", evidence=[_rec("PMID:10", "meta_analysis"), _rec("PMID:11", "rct")])
+    out2, n2 = rules_v5.deduplicate_reviews_with_primary([cv2])
+    assert n2 == 1
+    assert [r.design for r in out2[0].evidence] == ["rct"]
+
+
+def test_strong_refutation_requires_power_for_null_rcts_but_keeps_negative_weight():
+    """Underpowered null RCTs (N=12..30, power<0.50) must NOT fire the hard `refuted` gate under v36/v5,
+    while keeping their power-scaled negative weight in chain_state. Powered null RCTs (N>=100),
+    meta-analyses, and present opposite-direction RCTs still fire the hard gate."""
+    from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
+    from hyparena.scoring import rules_v32 as r32
+
+    card = HypothesisCard(
+        id="H_PWR",
+        hypothesis_type="interventional",
+        claim_plain="Drug X improves gait speed in older adults.",
+        pico={
+            "population": {"species": "human", "label": "older adults"},
+            "intervention": [{"type": "compound", "label": "Drug X"}],
+            "outcome": {"metric": "gait speed", "label": "gait speed"},
+        },
+        claims=[
+            Claim(
+                id="c1", subject="Drug X", relation="improves_healthspan_in", object="humans",
+                qualifiers={"species": "human", "measure": "gait speed"}, link="outcome",
+            )
+        ],
+    )
+
+    def _ce(n_total, *, design="rct", effect="no_effect", effect_class="none"):
+        return ClaimVerification(
+            id="c1",
+            counterevidence=[
+                EvidenceRecord(
+                    source="PubMed", record_id="PMID:999", quote="No difference between groups.",
+                    quote_role="finding", design=design, comparison="between_groups",
+                    n_total=n_total, effect=effect, effect_class=effect_class,
+                    qualifiers_match={"intervention_match": "exact", "species": "yes"},
+                )
+            ],
+        )
+
+    # 1. Underpowered null RCT N=12 (power=0.103): gate stays pass, negative weight preserved
+    r_12 = r32.evaluate(card, [_ce(12)], {}, v36=True)
+    assert r_12.gate == "pass"
+    assert r_12.links["c1"][4] > 0.08 and r_12.links["c1"][4] < 0.15
+    assert r_12.chain_state < 0.0
+
+    # 2. Underpowered null RCT N=30 (power=0.194): gate stays pass
+    r_30 = r32.evaluate(card, [_ce(30)], {}, v36=True)
+    assert r_30.gate == "pass"
+
+    # 3. Well-powered null RCT N=1200 (power=1.0): hard gate fires
+    r_1200 = r32.evaluate(card, [_ce(1200)], {}, v36=True)
+    assert r_1200.gate == "filtered"
+
+    # 4. Meta-analysis or significant opposite-direction RCT (even N=30): hard gate fires
+    r_ma = r32.evaluate(card, [_ce(None, design="meta_analysis")], {}, v36=True)
+    assert r_ma.gate == "filtered"
+    r_harm = r32.evaluate(card, [_ce(30, effect="decrease", effect_class="medium")], {}, v36=True)
+    assert r_harm.gate == "filtered"
+
+
+def test_structured_predictions_v5_code_decides_discrimination():
+    """`ground_discrimination_v4` with structured v5 predictions rejects paraphrased identical directions,
+    unknown directions, and mismatched targets, while accepting strictly conflicting directions on the same target."""
+    from hyparena.alternatives import alternatives_v3 as av
+    from hyparena.card.llm import render
+
+    exp_txt = "Double-blind RCT comparing active Drug X vs matched placebo on gait speed at 24 weeks."
+    base_alt = {
+        "discrimination_version": "v5",
+        "control_span": "active Drug X vs matched placebo",
+        "loophole": "",
+        "loophole_ruled_out_why": "Matched placebo eliminates expectancy bias.",
+        "prediction_hypothesis": "Gait speed declines less under Drug X",
+        "prediction_alternative": "Decline in gait speed is also reduced via nonspecific placebo",
+        "on_positive": "eliminated",
+        "on_negative": "unchanged",
+    }
+
+    # 1. Paraphrased free text, but structured directions BOTH 'decrease' on (C1, O1, T1) -> downgraded!
+    g_same = av.ground_discrimination_v4(
+        {
+            **base_alt,
+            "prediction_hypothesis_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "decrease"},
+            "prediction_alternative_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "decrease"},
+        },
+        exp_txt,
+    )
+    assert g_same["on_positive"] == "weakened"
+    assert g_same["discrimination_downgrade_reason"] == "identical_structured_prediction_direction"
+
+    # 2. Alternative direction 'unknown' -> downgraded!
+    g_unk = av.ground_discrimination_v4(
+        {
+            **base_alt,
+            "prediction_hypothesis_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "decrease"},
+            "prediction_alternative_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "unknown"},
+        },
+        exp_txt,
+    )
+    assert g_unk["on_positive"] == "weakened"
+    assert g_unk["discrimination_downgrade_reason"] == "prediction_direction_unknown"
+
+    # 3. Different outcome_id (O1 vs O2) -> downgraded!
+    g_diff_o = av.ground_discrimination_v4(
+        {
+            **base_alt,
+            "prediction_hypothesis_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "increase"},
+            "prediction_alternative_struct": {"contrast_id": "C1", "outcome_id": "O2", "timepoint_id": "T1", "direction": "no_effect"},
+        },
+        exp_txt,
+    )
+    assert g_diff_o["on_positive"] == "weakened"
+    assert g_diff_o["discrimination_downgrade_reason"] == "predictions_different_outcome_id"
+
+    # 4. Same target (C1, O1, T1), strictly different concrete directions (increase vs no_effect) -> eliminated!
+    g_ok = av.ground_discrimination_v4(
+        {
+            **base_alt,
+            "prediction_hypothesis_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "increase"},
+            "prediction_alternative_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "no_effect"},
+        },
+        exp_txt,
+    )
+    assert g_ok["on_positive"] == "eliminated"
+    assert g_ok["discrimination_downgrade_reason"] == ""
+
+    # 5. Template propose_alternatives/v5 renders cleanly
+    rendered = render(
+        "propose_alternatives", "v5",
+        as_of="2026-10-01", claim_plain="Drug X improves gait speed.", chain=[],
+        experiment="RCT", registry_text=exp_txt, abstracts=[], relations="other",
+        experiment_elements_hint="Outcomes: O1=gait speed | Timepoint: T1=24 weeks",
+        history_text="",
+    )
+    assert "prediction_hypothesis_struct" in rendered
+    assert "experiment_elements" in rendered

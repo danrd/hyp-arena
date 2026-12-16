@@ -134,6 +134,74 @@ PILOT_PLACEHOLDER_RE = re.compile(
 )
 
 
+_PRED_DIRECTIONS = frozenset({"increase", "decrease", "no_effect", "unknown"})
+_PRED_DIR_ALIASES = {
+    "up": "increase", "positive": "increase", "higher": "increase", "improve": "increase", "improves": "increase", "increases": "increase",
+    "down": "decrease", "negative": "decrease", "lower": "decrease", "reduce": "decrease", "reduces": "decrease", "decreases": "decrease",
+    "none": "no_effect", "null": "no_effect", "unchanged": "no_effect", "zero": "no_effect", "no_change": "no_effect", "no difference": "no_effect",
+    "unclear": "unknown", "ambiguous": "unknown", "indeterminate": "unknown",
+}
+
+
+def _norm_pred_struct(val) -> Optional[dict[str, str]]:
+    """Normalize a structured prediction object `{contrast_id, outcome_id, timepoint_id, direction}`."""
+    if not isinstance(val, dict) or not val:
+        return None
+    raw_dir = str(val.get("direction") or "").strip().lower().replace("-", "_").replace(" ", "_")
+    direction = raw_dir if raw_dir in _PRED_DIRECTIONS else _PRED_DIR_ALIASES.get(raw_dir, "unknown" if raw_dir else "")
+    if not direction:
+        return None
+    return {
+        "contrast_id": str(val.get("contrast_id") or "").strip().upper(),
+        "outcome_id": str(val.get("outcome_id") or "").strip().upper(),
+        "timepoint_id": str(val.get("timepoint_id") or "").strip().upper(),
+        "direction": direction,
+    }
+
+
+def structured_predictions_distinct(
+    pred_h_struct: Optional[dict[str, str]],
+    pred_a_struct: Optional[dict[str, str]],
+) -> tuple[Optional[bool], str]:
+    """Deterministic code-level discrimination check over structured predictions (v5).
+
+    Returns `(True|False|None, reason)`:
+      - `(None, "")` when neither structured prediction is present (caller falls back to legacy v4 text check).
+      - `(False, ...)` if incomplete, different target `(contrast_id / outcome_id / timepoint_id)`,
+        either direction is `"unknown"`, or both predict the exact same direction.
+      - `(True, "distinct_structured_direction")` only when both refer to the same target and predict
+        strictly different concrete directions among `{"increase", "decrease", "no_effect"}`.
+    """
+    if pred_h_struct is None and pred_a_struct is None:
+        return None, ""
+    if pred_h_struct is None or pred_a_struct is None:
+        return False, "incomplete_structured_prediction"
+    for key in ("contrast_id", "outcome_id", "timepoint_id"):
+        vh, va = pred_h_struct.get(key) or "", pred_a_struct.get(key) or ""
+        if vh and va and vh != va:
+            return False, f"predictions_different_{key}"
+    dh, da = pred_h_struct.get("direction") or "", pred_a_struct.get("direction") or ""
+    if dh not in ("increase", "decrease", "no_effect") or da not in ("increase", "decrease", "no_effect"):
+        return False, "prediction_direction_unknown"
+    if dh == da:
+        return False, "identical_structured_prediction_direction"
+    return True, "distinct_structured_direction"
+
+
+def _experiment_elements_hint(card: HypothesisCard) -> str:
+    """Summarize pre-known experiment contrasts, outcomes, and timepoints from the card so v5 uses stable IDs."""
+    e = card.decisive_experiment
+    parts = []
+    if e.arms:
+        parts.append("Arms: " + "; ".join(f"{a}" for a in e.arms[:6]))
+    outs = e.primary_outcomes or ([e.primary_outcome] if e.primary_outcome and e.primary_outcome != "unknown" else [])
+    if outs:
+        parts.append("Outcomes: " + "; ".join(f"O{i}={o}" for i, o in enumerate(outs[:4], start=1)))
+    if e.duration and e.duration != "unknown":
+        parts.append(f"Timepoint: T1={e.duration}")
+    return " | ".join(parts) if parts else "extract C1.., O1.., T1.. directly from Author's original text"
+
+
 def ground_discrimination_v4(
     raw: dict,
     experiment_text: str,
@@ -142,14 +210,16 @@ def ground_discrimination_v4(
     null_inference_supported: Optional[bool] = None,
     pseudoreplication_risk: bool = False,
 ) -> dict:
-    """Method v4.4 / v5 deterministic grounding for competing alternatives and multi-contrast nulls:
+    """Method v4.4 / v5 / v6 deterministic grounding for competing alternatives and multi-contrast nulls:
     1. Requires verbatim `control_span` in `experiment_text` for any credit (`weakened`/`eliminated`).
     2. `on_positive == 'eliminated'` requires empty `loophole`, non-empty `loophole_ruled_out_why`,
        no unperformed pilot-placeholder deferral (`PILOT_PLACEHOLDER_RE`) in `control_span` or
-       `loophole_ruled_out_why`, AND distinct `prediction_hypothesis` vs `prediction_alternative`
-       whenever `discrimination_version == 'v4'` or either prediction field is populated (legacy/prepared
-       cards that omit both prediction fields and are not marked `v4` preserve `eliminated` with
-       `predictions_omitted_legacy=True` instead of silently collapsing the entire pool to `weakened`).
+       `loophole_ruled_out_why`, AND distinct hypothesis vs alternative predictions:
+       - When `discrimination_version == 'v5'` OR structured prediction dicts (`prediction_hypothesis_struct` /
+         `prediction_alternative_struct`) are present: decided purely by code via `structured_predictions_distinct`
+         (same `(contrast_id, outcome_id, timepoint_id)`, strictly different concrete directions among
+         `increase / decrease / no_effect`).
+       - Otherwise (`v4` text-only): distinct normalized `prediction_hypothesis` vs `prediction_alternative`.
     3. Unconditional `on_negative` credit (`weakened`/`eliminated`) requires a verbatim
        `target_engagement_span` grounded in `experiment_text` AND either:
        - Method v5 (`null_inference_supported is not None`): `null_inference_supported == True` and
@@ -167,11 +237,31 @@ def ground_discrimination_v4(
 
     loophole = (raw.get("loophole") or "").strip() if isinstance(raw.get("loophole"), str) else ""
     ruled_out_why = (raw.get("loophole_ruled_out_why") or "").strip() if isinstance(raw.get("loophole_ruled_out_why"), str) else ""
-    pred_h = (raw.get("prediction_hypothesis") or "").strip() if isinstance(raw.get("prediction_hypothesis"), str) else ""
-    pred_a = (raw.get("prediction_alternative") or "").strip() if isinstance(raw.get("prediction_alternative"), str) else ""
+    raw_ph, raw_pa = raw.get("prediction_hypothesis"), raw.get("prediction_alternative")
+    pred_h_struct = _norm_pred_struct(raw.get("prediction_hypothesis_struct") or (raw_ph if isinstance(raw_ph, dict) else None))
+    pred_a_struct = _norm_pred_struct(raw.get("prediction_alternative_struct") or (raw_pa if isinstance(raw_pa, dict) else None))
+    pred_h = raw_ph.strip() if isinstance(raw_ph, str) else (
+        f"{pred_h_struct['contrast_id']}/{pred_h_struct['outcome_id']}/{pred_h_struct['timepoint_id']}:{pred_h_struct['direction']}"
+        if pred_h_struct else ""
+    )
+    pred_a = raw_pa.strip() if isinstance(raw_pa, str) else (
+        f"{pred_a_struct['contrast_id']}/{pred_a_struct['outcome_id']}/{pred_a_struct['timepoint_id']}:{pred_a_struct['direction']}"
+        if pred_a_struct else ""
+    )
     disc_ver = str(raw.get("discrimination_version") or "").strip().lower()
-    distinct_preds = bool(pred_h and pred_a and _norm(pred_h) != _norm(pred_a))
-    require_distinct_preds = (disc_ver == "v4") or bool(pred_h or pred_a)
+    struct_distinct, struct_reason = structured_predictions_distinct(pred_h_struct, pred_a_struct)
+    if struct_distinct is not None:
+        distinct_preds = struct_distinct
+        require_distinct_preds = True
+        pred_fail_reason = struct_reason or "missing_or_identical_predictions"
+    elif disc_ver == "v5":
+        distinct_preds = False
+        require_distinct_preds = True
+        pred_fail_reason = "missing_structured_predictions"
+    else:
+        distinct_preds = bool(pred_h and pred_a and _norm(pred_h) != _norm(pred_a))
+        require_distinct_preds = (disc_ver == "v4") or bool(pred_h or pred_a)
+        pred_fail_reason = "missing_or_identical_predictions"
     pilot_placeholder = bool(
         PILOT_PLACEHOLDER_RE.search(ruled_out_why) or PILOT_PLACEHOLDER_RE.search(cspan)
     )
@@ -207,7 +297,7 @@ def ground_discrimination_v4(
                 downgrade_reason = "pilot_placeholder"
             elif require_distinct_preds and not distinct_preds:
                 pos = "weakened"
-                downgrade_reason = "missing_or_identical_predictions"
+                downgrade_reason = pred_fail_reason
             elif not require_distinct_preds:
                 predictions_omitted_legacy = True
         if neg in ("eliminated", "weakened"):
@@ -229,6 +319,10 @@ def ground_discrimination_v4(
         **raw,
         "control_span": cspan if ctrl_grounded else "",
         "target_engagement_span": espan if eng_grounded else "",
+        "prediction_hypothesis": pred_h,
+        "prediction_alternative": pred_a,
+        "prediction_hypothesis_struct": pred_h_struct,
+        "prediction_alternative_struct": pred_a_struct,
         "loophole": loophole,
         "loophole_ruled_out_why": ruled_out_why,
         "on_positive": pos,
@@ -253,8 +347,9 @@ def propose(client, family: str, card: HypothesisCard, abstracts: dict[str, dict
     precision_status = getattr(card.decisive_experiment, "precision_status", None) or "missing"
     variables = {"as_of": as_of or "today", "claim_plain": card.claim_plain, "chain": chain, "experiment": _experiment(card) or "not stated",
                  "abstracts": items, "relations": ", ".join(typing.get_args(Relation)),
-                 "registry_text": experiment_text if version in (GROUNDED_VERSION, "v4") else registry_text,
-                 "precision_status": precision_status}
+                 "registry_text": experiment_text if version in (GROUNDED_VERSION, "v4", "v5") else registry_text,
+                 "precision_status": precision_status,
+                 "experiment_elements_hint": _experiment_elements_hint(card)}
 
     def validate(v):
         alts = v.get("alternatives")
@@ -269,9 +364,9 @@ def propose(client, family: str, card: HypothesisCard, abstracts: dict[str, dict
                                                      if str(p).replace("PMID:", "").strip() in allowed]}
         if raw.get("relation") not in typing.get_args(Relation):
             raw["relation"] = "other"
-        if version == "v4":
+        if version in ("v4", "v5"):
+            raw["discrimination_version"] = version
             raw = ground_discrimination_v4(raw, experiment_text, precision_status=precision_status)
-            raw["discrimination_version"] = "v4"
         elif version == GROUNDED_VERSION:
             raw = ground_discrimination(raw, experiment_text)
         try:

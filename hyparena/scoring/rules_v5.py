@@ -68,29 +68,38 @@ class V5Result:
 
 
 _PRIMARY_DESIGNS = frozenset({"rct", "non_randomised", "observational", "animal", "cells"})
-_SECONDARY_REVIEW_DESIGNS = frozenset({"review", "meta_analysis"})
 
 
 def deduplicate_reviews_with_primary(
     ver_claims: list[ClaimVerification],
 ) -> tuple[list[ClaimVerification], int]:
-    """Remove secondary `review` / `meta_analysis` records on any link that already has primary study
-    records (`rct`, `non_randomised`, `observational`, `animal`, `cells`), preventing double-counting
-    of trials and the reviews summarising them. Links with ONLY reviews stay untouched.
+    """Prevent double-counting of secondary summaries alongside primary studies without dropping
+    stronger evidence:
+      - Narrative/systematic `review` records are dropped whenever ANY primary study exists on the link.
+      - Pooled `meta_analysis` records are dropped ONLY when at least one primary `rct` exists on the link
+        (an `animal`, `cells`, `observational`, or `non_randomised` paper must not erase an RCT meta-analysis).
+      - Links with only reviews/meta-analyses stay untouched.
     """
     out: list[ClaimVerification] = []
     dropped = 0
     for cv in ver_claims:
         cv_copy = copy.deepcopy(cv)
         all_recs = list(cv_copy.evidence) + list(cv_copy.counterevidence)
-        has_primary = any(str(getattr(r, "design", "") or "") in _PRIMARY_DESIGNS for r in all_recs)
-        if has_primary:
+        designs = {str(getattr(r, "design", "") or "") for r in all_recs}
+        has_any_primary = bool(designs & _PRIMARY_DESIGNS)
+        has_primary_rct = "rct" in designs
+        drop_designs: set[str] = set()
+        if has_any_primary:
+            drop_designs.add("review")
+        if has_primary_rct:
+            drop_designs.add("meta_analysis")
+        if drop_designs:
             ev_before, ce_before = len(cv_copy.evidence), len(cv_copy.counterevidence)
             cv_copy.evidence = [
-                r for r in cv_copy.evidence if str(getattr(r, "design", "") or "") not in _SECONDARY_REVIEW_DESIGNS
+                r for r in cv_copy.evidence if str(getattr(r, "design", "") or "") not in drop_designs
             ]
             cv_copy.counterevidence = [
-                r for r in cv_copy.counterevidence if str(getattr(r, "design", "") or "") not in _SECONDARY_REVIEW_DESIGNS
+                r for r in cv_copy.counterevidence if str(getattr(r, "design", "") or "") not in drop_designs
             ]
             dropped += (ev_before - len(cv_copy.evidence)) + (ce_before - len(cv_copy.counterevidence))
         out.append(cv_copy)
