@@ -589,3 +589,36 @@ def test_cross_link_reads_the_other_searches_papers_rated_for_the_claim(monkeypa
     assert added[claim.id]["read"] == ["3", "5"] and added[claim.id]["extra"] == 3
     v = xl.refinalize(card, Verification(card_id=card.id, claims=cvs, searched_pmids=[]), cvs)
     assert [c.id for c in v.claims] == [claim.id]
+
+
+def test_cross_link_uses_local_medcpt_when_enabled(monkeypatch):
+    from hyparena.card.models import ClaimVerification
+    from hyparena.reading import cross_link as xl
+    from hyparena.search import search as srch
+
+    card = _fixture_card("ex3_rapamycin_mechanism")
+    claim = next(c for c in card.claims if c.part != "premise")
+    searched = {claim.id: ["1"], "p1": ["1", "2", "3", "4"]}
+    monkeypatch.setattr(pubmed, "fetch", lambda pm: {p: {**ABSTRACT, "pmid": p, "title": f"Paper {p}"} for p in pm})
+
+    def fail_llm(*a, **kw):
+        raise AssertionError("LLM search_relevance must not be called when reranker='medcpt'")
+
+    monkeypatch.setattr(srch, "relevance", fail_llm)
+    read = []
+
+    def vc(client, family, avoid, c, card, as_of, log=None, fallback=None, expert_pmids=None, search="", template_version="", sources=None):
+        read.append([p for p, _ in expert_pmids])
+        cv = ClaimVerification(id=c.id)
+        cv.evidence = []
+        return cv
+
+    monkeypatch.setattr(verifier, "verify_claim", vc)
+    # logits for ["2", "3", "4"]: 2.5 -> rating 3, 0.4 -> rating 2, -0.5 -> rating 1 (skipped)
+    cvs, added = xl.cross_read(
+        None, "meta", frozenset(), card, [ClaimVerification(id=claim.id)], searched, None, "v24",
+        reranker="medcpt", score_fn=lambda q, docs: [2.5, 0.4, -0.5],
+    )
+    assert added[claim.id]["reranker"] == "medcpt"
+    assert added[claim.id]["read"] == ["2", "3"]
+    assert read == [["2", "3"]]

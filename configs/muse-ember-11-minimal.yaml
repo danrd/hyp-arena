@@ -1,0 +1,15 @@
+# Meta Muse Ember 1.1 (reasoning effort: minimal) — optimal cheap reader/extractor mode
+# Validated 2026-12-16 on holdout_200 ($0.0785 exact, 75/76 pos, 20/20 null, 0% forbidden, 100% quotes)
+# and Stage 7B ($0.025 protocol / $0.0295 abstract_v24, 0 truncations, 100% quotes).
+# NOTE: OpenRouter fallback only until `muse-ember-1.1` is added to CometAPI (default paid provider).
+rpm: 120
+concurrency: 6
+generation:
+  temperature: 0.0
+  max_tokens: 8000
+timeout: 180
+max_retries: 1
+deadline: 240
+models:
+  - {family: meta, provider: openrouter, model: "meta/muse-ember-1.1", tier: paid, api_key_env: OPENROUTER_API_KEY,
+     generation: {max_tokens: 8000, extra_body: {reasoning: {effort: minimal}}}}

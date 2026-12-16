@@ -26,7 +26,8 @@
 | улучшения и версии гипотез | [`versions.md`](versions.md) |
 
 4. [`foundations.md`](foundations.md) — принятые схемы и стандарты, на которые опирается метод.
-5. [`judge-instructions-v4.1.md`](judge-instructions-v4.1.md) — текущая инструкция парного судьи. Эффект оценивается при допущении, что тезис верен. Выполнимость и качество авторского эксперимента учитываются в проверяемости. Предыдущая редакция — [Judge v4](judge-instructions-v4.md).
-6. [`changelog-v4.4.md`](changelog-v4.4.md) — изменения выпуска **Method v4.4**. [`changelog.md`](changelog.md) — полный журнал метода (предыдущие выпуски: [`changelog-v4.3.md`](changelog-v4.3.md), [`changelog-v4.2.md`](changelog-v4.2.md), [`changelog-v4.1.md`](changelog-v4.1.md), [`changelog-v4.0.md`](changelog-v4.0.md), [`changelog-v3.13.md`](changelog-v3.13.md)).
+5. [`cost-and-models.md`](cost-and-models.md) — карта вызовов LLM по этапам (v5), политика провайдеров (CometAPI по умолчанию), выбор моделей (сильное ядро + дешёвая рабочая лошадка), режимы `muse-ember-1.1` и дешёвые альтернативы.
+6. [`judge-instructions-v4.1.md`](judge-instructions-v4.1.md) — текущая инструкция парного судьи. Эффект оценивается при допущении, что тезис верен. Выполнимость и качество авторского эксперимента учитываются в проверяемости. Предыдущая редакция — [Judge v4](judge-instructions-v4.md).
+7. [`changelog-v4.4.md`](changelog-v4.4.md) — изменения выпуска **Method v4.4**. [`changelog.md`](changelog.md) — полный журнал метода (предыдущие выпуски: [`changelog-v4.3.md`](changelog-v4.3.md), [`changelog-v4.2.md`](changelog-v4.2.md), [`changelog-v4.1.md`](changelog-v4.1.md), [`changelog-v4.0.md`](changelog-v4.0.md), [`changelog-v3.13.md`](changelog-v3.13.md)).
 
 Всё, что меняет метод, сначала записывается в мануал этапа, затем в сводный мануал и в журнал изменений.

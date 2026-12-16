@@ -276,9 +276,11 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                 from hyparena.reading import cross_link as xl
                 own_log = log[log_start:]
                 searched = xl.searched_by_claim(own_log)
+                xl_reranker = "medcpt" if search_mode.replace("+fulltext", "") in ("unified_medcpt", "filtered_medcpt") else "llm"
                 cvs, x["cross_link"] = xl.cross_read(client, checker, frozenset({writer}), card, x["verification"].claims,
                                                      searched, as_of, verify_version, log=log, fallback=None,
-                                                     queries={c: xl.queries_of(own_log, c) for c in searched}, sources=sources)
+                                                     queries={c: xl.queries_of(own_log, c) for c in searched}, sources=sources,
+                                                     reranker=xl_reranker)
                 x["verification"] = xl.refinalize(card, x["verification"], cvs)
             x["v3"] = rules_v3.evaluate(card, x["verification"].claims, alt_ver).as_dict()
             x["v3_alternatives"] = {k: v.model_dump(by_alias=True) for k, v in alt_ver.items()}
