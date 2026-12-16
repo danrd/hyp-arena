@@ -25,7 +25,8 @@ from typing import Any
 
 
 def sha256_file(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+    """LF-normalized SHA-256[:12] so hashes are identical across Windows CRLF and Linux/Git LF."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()[:12]
 
 
 def sha256_obj(obj: Any) -> str:

@@ -714,16 +714,20 @@ def enrich_ctgov_links(bench_path: Path, *, max_title_lookups: int = 250) -> dic
                 newly_attached += 1
 
     n_after = sum(1 for c in cases if c.get("has_ctgov_protocol"))
+    method_counts = collections.Counter(
+        c.get("nct_link_method", "original_review_or_abstract")
+        for c in cases
+        if c.get("has_ctgov_protocol")
+    )
     bench["n_with_ctgov_protocol"] = n_after
     bench["ctgov_enrichment"] = {
-        "n_before": n_before,
+        "n_initial": method_counts.get("original_review_or_abstract", 0),
         "n_after": n_after,
-        "matched_by_pubmed_xml": matched_by_xml,
-        "matched_by_ctgov_title": matched_by_title,
-        "newly_attached_protocols": newly_attached,
+        "linked_by_method": dict(sorted(method_counts.items())),
     }
-    bench_path.write_text(json.dumps(bench, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    new_sha = hashlib.sha256(bench_path.read_bytes()).hexdigest()[:12]
+    raw_text = json.dumps(bench, indent=2, ensure_ascii=False) + "\n"
+    bench_path.write_bytes(raw_text.encode("utf-8"))
+    new_sha = hashlib.sha256(raw_text.encode("utf-8")).hexdigest()[:12]
 
     # Re-run deterministic CT.gov + threats.checklist_v5 baseline & score
     pred = evaluate_ctgov_baseline(bench)
