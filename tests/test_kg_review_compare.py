@@ -226,3 +226,15 @@ def test_a_row_about_another_outcome_in_another_passage_does_not_cover_a_referen
     cand = reading([row("c1", "o1", A1, "no_effect", "not_tested")], arms, outs)
     rep = k.score(T3, k.Reading(ref, T3, "r"), k.Reading(cand, T3, "c"))
     assert rep["paired"] == 1 and rep["merged"] == 0
+
+
+def test_empty_vector_spellings_share_a_token():
+    assert k.arm_tokens("wild-type N2; empty-vector RNAi") & k.arm_tokens("Wild-type; empty vector RNAi L4440 control")
+    assert "emptyvector" in k.arm_tokens("empty  vector") and "emptyvector" in k.arm_tokens("Empty-Vector")
+    assert "daf-16" in k.arm_tokens("daf-16 mutant; empty-vector RNAi")   # gene tokens keep their hyphen
+
+
+def test_empty_vector_rnai_is_a_control_label():
+    for label in ("wild-type N2; empty-vector RNAi", "empty vector L4440 RNAi control", "L4440"):
+        assert k.CONTROL.search(k.norm(label))
+    assert not k.CONTROL.search(k.norm("daf-16 mutant; dve-1 RNAi"))
