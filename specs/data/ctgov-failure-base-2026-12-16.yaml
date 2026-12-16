@@ -1,0 +1,30 @@
+name: ctgov-failure-base
+version: pilot 2026-12-16
+code: scripts/data/ctgov_failure_base.py
+purpose: >
+  Why a completed registry trial failed, from registry fields only, so that failure patterns of similar earlier trials
+  can be shown as records when a hypothesis is evaluated or generated. No model calls; no probabilities.
+input:
+  label: three-class effect label (ctgov-effect-label draft-1; margins not approved)
+  plan: design of the pre-disclosure plan version that passed the funnel (planned enrollment, arms, model)
+  current_record: API v2 status (overallStatus, whyStopped, dates), actual enrollment, participant flow, MeSH terms
+modes (first that holds):
+  effect: the interval excludes no effect (direction of benefit not decided here; may include harm)
+  futility_stop: stopped early for efficacy or futility
+  premise_refuted: informative null
+  execution_failure: insufficient, and stopped early for another reason, or actual enrollment < 0.8 x planned, or
+    attrition > 20% in the first period of the participant flow
+  design_failure: insufficient, no execution problem, planned precision coarse or worse (MDE at 80% power > 0.65 SD,
+    method's own classes)
+  insufficient_unexplained: insufficient without any of the above
+  unlabelled: no_basis label
+stop_reason_classes: efficacy_or_futility > safety > drug_supply > recruitment > funding_or_sponsor > logistics_or_staff > other
+  (keyword rules on whyStopped; first match)
+dated_similarity: >
+  For each trial, similar trials (sharing an intervention MeSH term and a condition MeSH term, or one of them, or a
+  condition ancestor) whose results were posted before this trial was first posted. Reported: share of insufficient
+  outcomes among trials whose earlier similar trials were mostly insufficient, against the rest. Only earlier results
+  are used, so the check is free of leakage by construction.
+limits: >
+  Pilot on the 2468 trials ready for model acceptance only (trials with posted results and a dated plan); trials
+  that never posted results are not here. Current record fields describe execution after the plan, not the plan.
