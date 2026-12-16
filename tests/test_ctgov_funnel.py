@@ -68,3 +68,28 @@ def test_discrepancy_sub_reasons():
     recs = {r["nct_id"]: r for r in run(ledger, gate, dates, {}, {"b": ([cap("T"), cap("O")], vs)})}
     assert recs["T"]["reason"] == "discrepancy_time_point_only"
     assert recs["O"]["reason"] == "discrepancy_other_outcomes_named"
+
+
+def test_metadata_step_maps_groups_from_the_historical_version():
+    import scripts.data.ctgov_funnel as F
+    ledger = [L(n, "verified_draft", [{**EST, "locator": "/studies/1/resultsSection/outcomeMeasuresModule/outcomeMeasures/0/analyses/0"}])
+              for n in ("OK", "AMB", "RAW")]
+    gate = [G(n) for n in ("OK", "AMB", "RAW")]
+    vs = [ver(n, "exact") for n in ("OK", "AMB")] + [{**ver("RAW", "exact"), "version_kind": "legacy_html"}]
+    for v in vs:
+        v["version_source"] = "http://web.archive.org/web/20110101000000/x"
+    res = {"outcome_measures": [{"groups": [{"id": "OG000", "title": "Drug A"}, {"id": "OG001", "title": "Placebo"}],
+                                 "analyses": [{"groupIds": ["OG000", "OG001"]}]}]}
+    meta = {"arms": [{"label": "Drug A", "interventions": []}, {"label": "Placebo", "interventions": []}],
+            "eligibility": {"criteria": "Adults"}, "design": {"allocation": "RANDOMIZED"}}
+    F.META = {("OK", "20110101000000"): meta,
+              ("AMB", "20110101000000"): {**meta, "arms": [{"label": "Low dose"}, {"label": "High dose"}]}}
+    F.RESULTS = {n: res for n in ("OK", "AMB", "RAW")}
+    try:
+        recs = {r["nct_id"]: r for r in run(ledger, gate, [], {}, {"b": ([cap(n) for n in ("OK", "AMB", "RAW")], vs)})}
+    finally:
+        F.META = F.RESULTS = None
+    assert recs["OK"]["decision"] == "ready_for_model_acceptance"
+    assert recs["OK"]["steps"][-1]["reason"] == "groups_mapped_equal"
+    assert recs["AMB"]["reason"] == "semantic:groups_not_mapped_by_label"
+    assert recs["RAW"]["reason"] == "legacy_version_metadata_pending_raw"

@@ -24,8 +24,8 @@ def test_timeframe_relation():
 def test_grades():
     plan = [{"measure": "HbA1c", "timeFrame": "12 weeks"}]
     assert g("HbA1c", "12 weeks", plan) == "exact"
-    assert g("HbA1c", "Week 12", plan) == "paraphrase"
-    assert g("Change From Baseline in HbA1c", "12 weeks", plan) == "paraphrase"
+    assert g("HbA1c", "Week 12", plan) == "exact_normalized"
+    assert g("Change From Baseline in HbA1c", "12 weeks", plan) == "exact_normalized"
     assert g("HbA1c", "52 weeks", plan) == "discrepancy"
     assert g("Six-minute walk distance", "12 weeks", plan) == "discrepancy"
     assert g("HbA1c", "12 weeks", []) == "unclear"
@@ -35,7 +35,21 @@ def test_grades():
              [{"measure": "AUC of paracetamol by the trapezoidal rule; blood samples before dosing and at intervals for "
                           "maximum plasma concentration and elimination half life", "timeFrame": "2 days"}]) == "unclear"
     sans = [{"measure": "Scale for the Assessment of Negative Symptoms", "timeFrame": "Baseline, Week 4, Week 8"}]
-    assert g("Scale for the Assessment of Negative Symptoms (SANS)", "Baseline, Week 4, Week 8", sans) == "paraphrase"
+    assert g("Scale for the Assessment of Negative Symptoms (SANS)", "Baseline, Week 4, Week 8", sans) == "exact_normalized"
+    assert g("HbA1c", "Week 12", [{"measure": "Fasting glucose and HbA1c", "timeFrame": "12 weeks"}]) != "exact_normalized"
+
+
+def test_normalisation_entities_synonyms_and_secondary():
+    from scripts.data.ctgov_version_match import grade_version
+    assert g("Number of Participants With Grade &#8805;3 Adverse Events", "12 weeks",
+             [{"measure": "Grade ≥ 3 adverse events", "timeFrame": "12 weeks"}]) == "exact_normalized"
+    assert g("Percentage of Participants Achieving Remission", "Week 52",
+             [{"measure": "Proportion of patients achieving remission", "timeFrame": "52 weeks"}]) == "exact_normalized"
+    assert g("Overall Survival", "5 years", [{"measure": "Progression-free survival", "timeFrame": "5 years"}]) != "exact_normalized"
+    grade, ev = grade_version({"outcome": "Body weight", "timeframe": "12 weeks"},
+                              [{"measure": "HbA1c", "timeFrame": "12 weeks"}],
+                              [{"measure": "Body weight", "timeFrame": "12 weeks"}])
+    assert (grade, ev["planned_as"]) == ("exact", "secondary")
 
 
 def test_legacy_prefix_is_ignored_in_comparison():

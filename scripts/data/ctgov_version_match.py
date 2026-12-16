@@ -27,6 +27,7 @@ import argparse
 import collections
 import datetime as dt
 import gzip
+import html as htmlmod
 import json
 import re
 import zipfile
@@ -34,7 +35,20 @@ from pathlib import Path
 
 from scripts.data.ctgov_plan_gate import day, norm, parse_study
 
-GRADES = ("exact", "paraphrase", "unclear", "discrepancy")   # best first
+GRADES = ("exact", "exact_normalized", "paraphrase", "unclear", "discrepancy")   # best first
+# exact_normalized: equal titles after decoding HTML entities and removing the wording that results posting adds
+# ("Number of Participants With", "Change From Baseline in ... at Week 12"), synonyms and units; the time frame is the
+# same, equivalent or covered by the plan. Deterministic, kept apart from exact so it can be audited or dropped.
+BOILERPLATE = [r"\b(number|count) of (participants|patients|subjects|people|persons|individuals)( with| who| that| achieving| having| experiencing)?\b",
+               r"\b(percentage|percent|proportion|rate|incidence|fraction|frequency) of (participants|patients|subjects|people|persons|individuals)( with| who| that| achieving| having| experiencing)?\b",
+               r"\b(mean |average |median )?(change|changes|difference) (from|since|relative to|compared to|over) baseline( to [\w ]{0,20}?)?( in| of| for)?\b",
+               r"\b(at|by|through|to|after|over) (week|day|month|year|hour)s? \d+( and \d+)?\b",
+               r"\b(measured|assessed|evaluated|determined|quantified|defined) (by|as|with|using|at|via)\b",
+               r"^\s*(to (evaluate|assess|compare|determine|demonstrate|measure|estimate|investigate)( the)?|(efficacy|evaluation|assessment|comparison|measurement) of)\b",
+               r"\b(compared|relative) (with|to) (placebo|control|standard of care|usual care)\b"]
+SYNONYM = {"patients": "participants", "subjects": "participants", "proportion": "percentage", "percent": "percentage",
+           "rate": "percentage", "incidence": "percentage", "occurrence": "percentage", "frequency": "percentage",
+           "pts": "participants", "mg dl": "mgdl", "mmol l": "mmoll"}
 STOP = frozenset("a an the of in on at to for from by with and or as vs versus over during after before between within "
                  "per its their his her measured measure assessed assessment using via number rate score scores level "
                  "levels change changes baseline percent percentage mean total participants patients subjects".split())
@@ -116,11 +130,38 @@ def timeframe_relation(target: str, plan: str) -> str:
 LEGACY_PREFIX = re.compile(r"^.*?(?:Primary Outcome Measures?\s*(?:ICMJE)?\s*)?\(submitted:[^)]*\)\s*|^[\s)\]:;,.-]+", re.I | re.S)
 
 
+def unescape(s: str) -> str:
+    """HTML entities decoded, numeric ones too (legacy pages kept "&#8805;" for ≥); idempotent."""
+    s = s or ""
+    for _ in range(2):
+        s = htmlmod.unescape(s)
+    return s
+
+
+def canonical(s: str) -> frozenset:
+    """Title tokens after unescaping, removing results-posting boilerplate, synonyms, units and plural endings."""
+    s = unescape(acronym_free(s)).lower().replace("≥", " ge ").replace("≤", " le ").replace("%", " percentage ")
+    s = re.sub(r"[^\w\s]", " ", s)
+    s = " ".join(s.split())
+    for b in BOILERPLATE:
+        s = re.sub(b, " ", s)
+    for a, b in SYNONYM.items():
+        s = re.sub(rf"\b{a}\b", b, s)
+    out = set()
+    for w in s.split():
+        if w in STOP or w in TIME_WORDS:
+            continue
+        if len(w) > 4 and w.endswith("s") and not w.endswith("ss"):
+            w = w[:-1]
+        out.add(w)
+    return frozenset(out)
+
+
 def clean_measure(s: str) -> str:
     """Planned measure without the service prefix of the legacy tabular view
-    (") Current Primary Outcome Measures ICMJE (submitted: December 7, 2010) <measure>")."""
+    (") Current Primary Outcome Measures ICMJE (submitted: December 7, 2010) <measure>"), entities decoded."""
     prev = None
-    s = s or ""
+    s = unescape(s)
     while prev != s:
         prev, s = s, LEGACY_PREFIX.sub("", s, count=1).strip()
     return s
@@ -153,6 +194,9 @@ def grade_pair(target: dict, planned: dict) -> tuple[str, dict]:
     same_title = norm(t) == norm(p) or norm(acronym_free(t)) == norm(acronym_free(p))
     if norm(t) == norm(p) and tfr == "same":
         return "exact", ev
+    ct, cp = canonical(t), canonical(p)
+    if ct and ct == cp and tfr in ("same", "equivalent", "covered"):
+        return "exact_normalized", {**ev, "canonical_title": " ".join(sorted(ct))}
     if same_title:
         if tfr in ("same", "equivalent", "covered"):
             return "paraphrase", ev
@@ -174,15 +218,24 @@ def grade_pair(target: dict, planned: dict) -> tuple[str, dict]:
     return "discrepancy", {**ev, "reason": "plan names other outcomes"}
 
 
-def grade_version(target: dict, primary: list[dict]) -> tuple[str, dict]:
-    if not primary:
-        return "unclear", {"reason": "version without primary outcomes"}
+def grade_version(target: dict, primary: list[dict], secondary: list[dict] | None = None) -> tuple[str, dict]:
+    """Best grade against the planned primary outcomes; the version's secondary outcomes are read only when no primary
+    one matches exactly, and a match there is marked planned_as=secondary (a pre-specified secondary outcome)."""
     best = None
-    for o in primary:
+    for o in primary or []:
         g, ev = grade_pair(target, o)
         key = (GRADES.index(g), -ev["title_jaccard"])
         if best is None or key < best[0]:
-            best = (key, g, ev)
+            best = (key, g, {**ev, "planned_as": "primary"})
+    if (best is None or best[1] not in ("exact", "exact_normalized")) and secondary:
+        for o in secondary:
+            g, ev = grade_pair(target, o)
+            if g in ("exact", "exact_normalized"):
+                key = (GRADES.index(g), -ev["title_jaccard"])
+                if best is None or key < best[0]:
+                    best = (key, g, {**ev, "planned_as": "secondary"})
+    if best is None:
+        return "unclear", {"reason": "version without primary outcomes"}
     return best[1], best[2]
 
 
@@ -196,25 +249,44 @@ def read_jsonl(path: Path):
                 yield json.loads(line)
 
 
-def load_versions(snapshots: Path) -> dict[str, list[dict]]:
-    """nct -> distinct dated versions (dedup by the normalised set of primary outcomes, earliest date kept)."""
+def load_versions(snapshots: Path, meta: list[Path] | None = None) -> dict[str, list[dict]]:
+    """nct -> distinct dated versions (dedup by the normalised planned outcomes, earliest date kept). meta: rows of
+    ctgov_record_meta (a re-parsed capture with secondary outcomes); a meta row replaces the snapshot of the same
+    capture, and its date is the archive's final timestamp."""
     raw = collections.defaultdict(list)
-    if snapshots.suffix == ".zip":
+    replaced = set()
+    for mp in meta or []:
+        for m in read_jsonl(mp):
+            if m.get("parse_error") or not (m.get("primary_outcomes") or m.get("secondary_outcomes")):
+                continue
+            replaced.add(f"{m['nct_id']}-{m['timestamp']}.json")
+            raw[m["nct_id"]].append({"public_date": m["public_date"], "source": m.get("source"), "kind": m.get("kind"),
+                                     "primary_outcomes": m.get("primary_outcomes") or [],
+                                     "secondary_outcomes": m.get("secondary_outcomes") or [],
+                                     "file": f"{m['nct_id']}-{m['timestamp']}.json"})
+    if snapshots is None:
+        items = iter(())
+    elif snapshots.suffix == ".zip":
         z = zipfile.ZipFile(snapshots)
         items = ((n, z.read(n)) for n in z.namelist() if n.endswith(".json"))
     else:
         items = ((p.name, p.read_bytes()) for p in sorted(snapshots.rglob("*.json")))
     for name, data in items:
+        if name in replaced:
+            continue
         obj = json.loads(data)
         d = parse_study(obj.get("study", obj))
         nct = obj.get("nct_id") or d["nct_id"]
+        sec = (((obj.get("study", obj) or {}).get("protocolSection") or {}).get("outcomesModule") or {}).get("secondaryOutcomes") or []
         raw[nct].append({"public_date": obj.get("public_date"), "source": obj.get("source", name),
-                         "kind": obj.get("kind"), "primary_outcomes": d["primary_outcomes"], "file": name})
+                         "kind": obj.get("kind"), "primary_outcomes": d["primary_outcomes"], "secondary_outcomes": sec,
+                         "file": name})
     out = {}
     for nct, vs in raw.items():
         by_plan = {}
         for v in sorted(vs, key=lambda v: (v["public_date"] or "", v["file"])):
-            key = tuple(sorted((norm(o.get("measure")), norm(o.get("timeFrame"))) for o in v["primary_outcomes"]))
+            key = (tuple(sorted((norm(o.get("measure")), norm(o.get("timeFrame"))) for o in v["primary_outcomes"])),
+                   tuple(sorted((norm(o.get("measure")), norm(o.get("timeFrame"))) for o in v.get("secondary_outcomes") or [])))
             if key not in by_plan:
                 by_plan[key] = {**v, "duplicates": 0}
             else:
@@ -247,7 +319,7 @@ def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None)
             yield {**base, "grade": "no_target"}
             continue
         for i, t in enumerate(targets):
-            graded = [(grade_version(t, v["primary_outcomes"]), v) for v in vs]
+            graded = [(grade_version(t, v["primary_outcomes"], v.get("secondary_outcomes")), v) for v in vs]
             (best_g, best_ev), best_v = min(graded, key=lambda x: (GRADES.index(x[0][0]), x[1]["public_date"] or ""))
             (late_g, _), late_v = graded[-1]
             yield {**base, "target_index": i, "target_outcome": t.get("outcome"), "target_timeframe": t.get("timeframe"),
@@ -270,7 +342,7 @@ def summarize(rows: list[dict]) -> dict:
                 return g
         return gs[0]
     by_trial = collections.Counter(trial_grade(rs) for rs in trials.values())
-    switched = sum(1 for r in targets if r["grade"] in ("exact", "paraphrase") and r["latest_grade"] == "discrepancy")
+    switched = sum(1 for r in targets if r["grade"] in ("exact", "exact_normalized", "paraphrase") and r["latest_grade"] == "discrepancy")
     return {"trials": len(trials), "trial_grade_best_target": dict(by_trial),
             "targets": len(targets), "target_grade": dict(collections.Counter(r["grade"] for r in targets)),
             "paraphrase_time_frame_not_checked": sum(1 for r in targets if r["grade"] == "paraphrase"
@@ -286,18 +358,19 @@ def summarize(rows: list[dict]) -> dict:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--gate", type=Path, required=True)
-    ap.add_argument("--snapshots", type=Path, required=True, help="a snapshot zip or folder")
+    ap.add_argument("--snapshots", type=Path, help="a snapshot zip or folder")
+    ap.add_argument("--meta", type=Path, action="append", default=[], help="ctgov_record_meta rows (re-parsed captures)")
     ap.add_argument("--input", type=Path, help="the batch's input (nct_id per line): trials without a version are counted")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--summary", type=Path)
     x = ap.parse_args(argv)
-    versions = load_versions(x.snapshots)
+    versions = load_versions(x.snapshots, x.meta)
     assigned = {r["nct_id"] for r in read_jsonl(x.input)} if x.input else None
     rows = list(check(read_jsonl(x.gate), versions, assigned))
     with (gzip.open if str(x.out).endswith(".gz") else open)(x.out, "wt", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    s = {"snapshots": str(x.snapshots.name), "trials_with_snapshots": len(versions),
+    s = {"snapshots": str(x.snapshots.name) if x.snapshots else None, "meta": [m.name for m in x.meta], "trials_with_snapshots": len(versions),
          "distinct_versions": sum(len(v) for v in versions.values()),
          "duplicate_snapshots_collapsed": sum(v["duplicates"] for vs in versions.values() for v in vs),
          "assigned_trials": len(assigned) if assigned is not None else None, **summarize(rows)}
