@@ -379,6 +379,9 @@ THREAT_CHECKLIST = os.environ.get("THREAT_CHECKLIST", "1") != "0"
 EMPTY_SLOTS = os.environ.get("EMPTY_SLOTS", "skip")       # v3.7 (user 2026-11-09, specs/scoring/empty-slots-2026-11-09.yaml): "skip"; "count" = v3.6
 
 
+REFUTATION_MIN_POWER = 0.50  # 2026-12-16: minimum power (d=0.4, N>=97 between-groups) for a null RCT to fire hard gate
+
+
 def evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
              alt_verifications: Optional[dict[str, ClaimVerification]] = None, c: float = C_ANCHOR,
              fold: bool = False, neutral_unverified: bool = False, v34: bool = False, null_power: bool = False,
@@ -391,10 +394,14 @@ def evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
     if v35:
         v34, null_power = True, True
     NULL_POWER, V36 = null_power, v36
+    prev_gate_pwr = r3.GATE_MIN_NULL_POWER
+    if null_power:
+        r3.GATE_MIN_NULL_POWER = REFUTATION_MIN_POWER
     try:
         return _evaluate(card, ver_claims, alt_verifications, c, fold, neutral_unverified, v34)
     finally:
         NULL_POWER, V36 = False, False
+        r3.GATE_MIN_NULL_POWER = prev_gate_pwr
 
 
 def _evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],

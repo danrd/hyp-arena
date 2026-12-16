@@ -341,10 +341,10 @@ def prepare_for_v4(
                 alt_ver4[alt.id].evidence = [
                     r for r in alt_ver4[alt.id].evidence if r.record_id not in bad_set
                 ]
-        if alt.discrimination_version == "v4" or exp_txt:
+        if alt.discrimination_version in ("v4", "v5") or exp_txt:
             raw_d = alt.model_dump()
-            if alt.discrimination_version == "v4" or alt.control_span or alt.target_engagement_span or alt.loophole:
-                if not alt.loophole_ruled_out_why and alt.discrimination_version != "v4" and not alt.loophole:
+            if alt.discrimination_version in ("v4", "v5") or alt.control_span or alt.target_engagement_span or alt.loophole:
+                if not alt.loophole_ruled_out_why and alt.discrimination_version not in ("v4", "v5") and not alt.loophole:
                     raw_d.setdefault("loophole_ruled_out_why", "addressed by explicit control_span" if alt.control_span else "")
                 g_d = alternatives_v3.ground_discrimination_v4(
                     raw_d,

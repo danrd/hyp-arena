@@ -96,6 +96,9 @@ def _independent(records: list[EvidenceRecord]) -> int:
 GATE_OUTCOME_NAMED = False                  # G1: a record against counts only when its quote names the claim's outcome
 GATE_SUPPORT_CONTEXTS = ("exact", "class")   # G2, adopted 2026-11-15: the same class of intervention is a counterweight too (was exact only);
                                               # not an adjacent population: a small trial elsewhere must not cancel a large null in the claim's own
+GATE_MIN_NULL_POWER: Optional[float] = None  # Set by rules_v32.evaluate(..., null_power=True / v36=True) to 0.50:
+                                              # prevents an underpowered null RCT (e.g. N=12..30, power=0.10..0.19) from firing
+                                              # the nuclear hard filter while keeping its power-scaled negative weight in chain_state.
 
 
 def _names_outcome(rec: EvidenceRecord, claim: Claim) -> bool:
@@ -105,14 +108,37 @@ def _names_outcome(rec: EvidenceRecord, claim: Claim) -> bool:
     return not stems or any(s in quote for s in stems)
 
 
-def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3") -> bool:
+def _sufficient_refutation_power(rec: EvidenceRecord, min_power: Optional[float]) -> bool:
+    """When `min_power` is active (Method v5+/v6), an underpowered null RCT (`no_effect` / `effect_class=='none'`
+    with `null_power < min_power`) must NOT trigger the hard `refuted` gate; it keeps its negative power-scaled
+    weight in `chain_state` / `contested` instead. Pooled `meta_analysis` records and RCTs showing a statistically
+    present opposite-direction effect still trigger hard refutation regardless of N."""
+    if min_power is None:
+        return True
+    if record_design(rec) == "meta_analysis":
+        return True
+    # Present opposite-direction effect (actual harm / opposite sign, not an underpowered null): always counts
+    eff = str(getattr(rec, "effect", "") or "").strip().lower()
+    ecls = str(getattr(rec, "effect_class", "") or "").strip().lower()
+    if eff in ("increase", "decrease") and ecls in ("present", "small", "medium", "large"):
+        return True
+    from hyparena.scoring.rules_v32 import null_power as _null_power
+    return _null_power(rec.n_total, rec.comparison) >= min_power
+
+
+def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3",
+                      min_null_power: Optional[float] = None) -> bool:
     """The gate (section 3): a top-design, between-group record against in the claim's population (exact context), and no
-    top-design between-group record for the link in the exact context or of the same class of intervention (since 2026-11-15)."""
+    top-design between-group record for the link in the exact context or of the same class of intervention (since 2026-11-15).
+    Under power-weighted scoring (`min_null_power` or `GATE_MIN_NULL_POWER`), a null RCT requires adequate statistical
+    power (`>= 0.50` for d=0.4, i.e. N >= 97 between-groups) to trigger the hard filter."""
+    eff_min_power = GATE_MIN_NULL_POWER if min_null_power is None else min_null_power
     def top(r, contexts=("exact",)):
         return usable(r, variant) and record_design(r) in TOP_DESIGNS and r.comparison in ("between_groups", "unknown") \
             and context_level(r) in contexts
     against = [r for r in cv.counterevidence if top(r) and (r.comparison == "between_groups" or r.reports_trial)
-               and (not GATE_OUTCOME_NAMED or _names_outcome(r, claim))]
+               and (not GATE_OUTCOME_NAMED or _names_outcome(r, claim))
+               and _sufficient_refutation_power(r, eff_min_power)]
     support = [r for r in cv.evidence if top(r, GATE_SUPPORT_CONTEXTS) and r.comparison == "between_groups"]
     return bool(against) and not support
 

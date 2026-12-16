@@ -1,0 +1,44 @@
+List up to three substantive competing scientific explanations (alternatives) that matter for interpreting the stated decisive experiment (Method v6 / structured predictions v5). Do not judge whether the hypothesis is true.
+Literature date: use only findings on or before {{ as_of }}.
+Hypothesis: {{ claim_plain }}
+Claimed chain:
+{% for c in chain %}- {{ c.subject.label }} — {{ c.relation }} — {{ c.object.label }}
+{% endfor %}
+Experiment summary for orientation: {{ experiment }}
+Pre-indexed experiment elements hint: {{ experiment_elements_hint or "extract C1.., O1.., T1.. from Author's original text" }}
+Author's original text:
+"""
+{{ registry_text or "unavailable" }}
+"""
+Abstracts available for supporting the alternative:
+{% for a in abstracts %}
+[PMID {{ a.pmid }}] {{ a.year }}. {{ a.title }}
+{{ a.abstract }}
+{% endfor %}
+Use the following closed list of relations: {{ relations }}. Cite support_pmids only from the supplied abstracts ([] when none). Leave generic methodological bias (blinding, attrition, randomization) to the separate design checklist unless the alternative names a specific biological/physical mechanism or co-intervention.
+
+Structured contrast-bound rules (complete in order):
+0. First enumerate `experiment_elements` directly from the stated experiment:
+   - `contrasts`: list of decisive arm comparisons (`C1`, `C2`, ...), e.g. `{"id": "C1", "label": "active vs sham"}`.
+   - `outcomes`: list of measured outcomes (`O1`, `O2`, ...), e.g. `{"id": "O1", "label": "gait speed"}`.
+   - `timepoints`: list of evaluation timepoints (`T1`, `T2`, ...), e.g. `{"id": "T1", "label": "24 weeks"}`.
+1. For each alternative, first check whether a supplied paper directly contradicts a core link of the hypothesis on the exact same question; if so, note it in `rationale` rather than treating direct refutation as a competing confounder.
+2. Specify:
+   - `alt_kind`: "positive_confounder" (explains an apparent positive result without the claimed mechanism) | "negative_barrier" (explains why the intervention fails to show benefit despite the hypothesis mechanism being valid in principle).
+   - `contrast_id`: ID from `experiment_elements.contrasts` (e.g. `"C1"`).
+   - `control_span`: ONE contiguous verbatim phrase copied from the experimental part of the author's original text that names the active control, sham, crossover/factorial arm, or specific discriminating measurement. "" if absent.
+   - `target_engagement_span`: ONE contiguous verbatim phrase copied from the author's original text showing how the experiment verifies that the intervention actually engaged its target/field/pathway in the tested system. "" if absent.
+   - `prediction_hypothesis_struct` and `prediction_alternative_struct`: structured observable predictions referencing ONLY IDs from `experiment_elements`:
+     `{"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "increase|decrease|no_effect|unknown"}`
+     Code decides whether the predictions actually conflict: both MUST refer to the same `(contrast_id, outcome_id, timepoint_id)` and predict strictly different concrete directions among `increase`, `decrease`, `no_effect`. If both predict the same direction (e.g. both `"decrease"`), or either is `"unknown"`, or they refer to different outcomes/contrasts, code caps `on_positive` at `"weakened"`.
+   - `prediction_hypothesis` and `prediction_alternative`: concise human-readable explanations matching the structured predictions.
+   - `loophole`: state how this alternative (or a physical/biological co-effect of the manipulation) could STILL produce the predicted positive contrast under the stated protocol. Leave `loophole` as "" ONLY if no plausible biological/physical loophole remains AND explain why in `loophole_ruled_out_why`.
+3. Assign verdicts (`eliminated` | `weakened` | `unchanged`):
+   - `on_positive`: "eliminated" ONLY when `control_span` is verbatim, `prediction_hypothesis_struct` and `prediction_alternative_struct` predict strictly different concrete directions on the same `(contrast_id, outcome_id, timepoint_id)`, AND `loophole` is genuinely "" (with `loophole_ruled_out_why` filled). Whenever a plausible `loophole` remains or directions match/are unknown, `on_positive` is at most "weakened". Without a discriminating `control_span`, use "unchanged".
+   - `on_negative` (primary contrast null) and `null_outcomes`: separate distinct null contrasts in `null_outcomes`. Unconditional "weakened" or "eliminated" on a null requires BOTH verified target engagement (`target_engagement_span`) AND concrete stated precision/power. Otherwise put the conditional judgment in `conditional_on_negative` and explain the precision caveat in `null_outcomes[].why`.
+
+Reply with one JSON object in this field order:
+{"experiment_elements": {"contrasts": [{"id": "C1", "label": ""}], "outcomes": [{"id": "O1", "label": ""}], "timepoints": [{"id": "T1", "label": ""}]}, "alternatives": [{"id": "p1", "subject": {"label": ""}, "relation": "other", "object": {"label": ""}, "qualifiers": {}, "rationale": "", "support_pmids": [], "alt_kind": "positive_confounder", "contrast_id": "C1", "control_span": "", "target_engagement_span": "", "prediction_hypothesis_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "increase"}, "prediction_alternative_struct": {"contrast_id": "C1", "outcome_id": "O1", "timepoint_id": "T1", "direction": "no_effect"}, "prediction_hypothesis": "", "prediction_alternative": "", "loophole": "", "loophole_ruled_out_why": "", "on_positive": "unchanged", "on_negative": "unchanged", "conditional_on_negative": "unchanged", "null_outcomes": [{"contrast_id": "C1", "null_definition": "", "prediction_alternative": "", "on_null": "unchanged", "why": ""}]}]}
+{% if history_text %}
+{{ history_text }}
+{% endif %}

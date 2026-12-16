@@ -255,7 +255,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
             read = list(dict.fromkeys(ver.searched_pmids))
             card.proposed_alternatives = propose(
                 client, checker, card, _pm.fetch(read), as_of, avoid=frozenset({writer}), log=log,
-                version=proposal_version, registry_text=x["text"] if proposal_version in (GROUNDED_VERSION, "v4") else "",
+                version=proposal_version, registry_text=x["text"] if proposal_version in (GROUNDED_VERSION, "v4", "v5") else "",
             )
         x["verification"] = finalize(card, ver)
         if v3_like:                                         # v3/v4 rules: alternatives with support are checked like claims
