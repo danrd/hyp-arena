@@ -34,7 +34,7 @@ STOP = {"the", "of", "in", "and", "a", "an", "to", "at", "on", "for", "by", "wit
         "groups", "worms", "mice", "rats", "flies", "animals", "treated", "treatment", "control", "mean", "rate"}
 EFFECT = {"increase", "decrease"}
 PAIR_THRESHOLD = 0.45
-CONTROL = re.compile(r"\b(control|untreated|vehicle|placebo|sham|alone)\b")
+CONTROL = re.compile(r"\b(control|untreated|vehicle|placebo|sham|alone|empty[\s\-]+vector|l4440)\b")   # empty-vector RNAi is the RNAi control
 VOTE_BELOW = 0.34   # arms whose best label similarity is below this are mapped with row votes as well
 
 
@@ -139,6 +139,7 @@ def arm_tokens(text: str) -> set[str]:
     text = re.sub(r"\b(no|without)\s+[^,;|+()]+", " ", norm(text))   # 'no chicoric acid', 'no ZnO NPs': the whole phrase
     text = re.sub(r"\b(untreated|non-treated|vehicle)\s+[\w\-]+", " ", text)
     text = re.sub(r"[()\[\]]|::|[Δδ]", " ", text)   # daf-16(mu86), DAF-16::GFP and Δdaf-16 all share daf-16
+    text = re.sub(r"\bempty[\s\-]+vector\b", "emptyvector", text)   # 'empty vector' = 'empty-vector' (RNAi control)
     return tokens(text) - {"rnai", "activated", "uprmt", "uprer", "wild", "type", "wild-type", "fed"}
 
 
