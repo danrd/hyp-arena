@@ -1,0 +1,57 @@
+id: wording-invariance-dev-v1
+baseline: db4a59cc33cf92250de729799480dbd2e2780323
+status: synthetic development probes, informed by exploratory cases, no holdout
+question: Do surface edits change decisions with other inputs frozen? Do true changes survive?
+conditions: >
+  No network, LLM or papers. Human active two-arm RCT, total N=100, direct functional
+  endpoint, confirmed delivery, no evidence unless specified. Vary only the indicated
+  input. Fixed canonical fields outrank prose. For free fields require the stated
+  diagnostic, including polarity and scope. No fuzzy repair of identifiers.
+languages: [en, ru, de, es]
+mutations: >
+  Strip brackets. Compare clean translations to English. Within each language,
+  delete each single letter or transpose adjacent unequal letters inside the one
+  bracketed word, deduplicating within edit type and case. This is a stress test
+  of presumed recoverable edits, not an instruction to autocorrect. Review real-word
+  collisions separately. Do not edit negators, numbers, codes or units.
+metrics: >
+  Count exact target changes per group and language and families with any change.
+  Translation and typo success requires equality AND the fixed target on both sides.
+  Clean anchors must hit the target independently. Controls require both specified
+  outputs and a change. Report ID and query guards separately. A query collision is
+  a construction failure only. Never pool edits as independent samples.
+decision: All checks must pass. Exceptions stop the run. No population inference.
+# id, adapter, expected diagnostic, EN, RU, DE, ES
+cases:
+  - [paired, pairing, paired, "[Paired] measurements.", "[Парные] измерения.", "[Gepaarte] Messungen.", "Mediciones [pareadas]."]
+  - [parallel, pairing, parallel, "Parallel groups, [unpaired] analysis.", "Параллельные группы, [непарный] анализ.", "Parallele Gruppen, [ungepaarte] Analyse.", "Grupos paralelos, análisis [independiente]."]
+  - [background, background, parallel, "Prior studies included people with [impaired] mobility.", "Ранее изучали людей с [ограниченной] подвижностью.", "Frühere Studien untersuchten Menschen mit [eingeschränkter] Mobilität.", "Estudios previos incluyeron personas con movilidad [reducida]."]
+  - [mask, blind, addressed, "[Blinded] outcome assessors.", "[Ослеплённые] оценщики исходов.", "[Verblindete] Endpunktprüfer.", "Evaluadores de resultados [cegados]."]
+  - [no_mask, blind, violated, "Open-label trial, no [blinded] outcome assessors.", "Открытое исследование без [ослепления] оценщиков исходов.", "Offene Studie ohne [Verblindung] der Endpunktprüfer.", "Ensayo abierto sin [cegamiento] de los evaluadores de resultados."]
+  - [fixed_mask, fixed_blind, violated, "Open-label trial, no [blinded] outcome assessors.", "Открытое исследование без [ослепления] оценщиков исходов.", "Offene Studie ohne [Verblindung] der Endpunktprüfer.", "Ensayo abierto sin [cegamiento] de los evaluadores de resultados."]
+  - [power, power, true, "The trial is [powered] to detect a difference of 500 steps.", "Мощность исследования [достаточна] для выявления разницы в 500 шагов.", "Die [Teststärke] reicht aus, um einen Unterschied von 500 Schritten zu erkennen.", "El ensayo tiene [potencia] para detectar una diferencia de 500 pasos."]
+  - [no_power, power, false, "The trial is not [powered] to detect a difference of 500 steps.", "Мощность исследования [недостаточна] для выявления разницы в 500 шагов.", "Die [Teststärke] reicht nicht aus, um einen Unterschied von 500 Schritten zu erkennen.", "El ensayo no tiene [potencia] para detectar una diferencia de 500 pasos."]
+  - [monitor, safety, 0.5, "Safety [monitoring] is planned.", "Запланирован [мониторинг] безопасности.", "[Sicherheitsüberwachung] ist geplant.", "Se prevé [vigilancia] de la seguridad."]
+  - [no_monitor, safety, 0.0, "No safety [monitoring] is planned.", "Не запланирован [мониторинг] безопасности.", "Keine [Sicherheitsüberwachung] ist geplant.", "No se prevé [vigilancia] de la seguridad."]
+  - [sample, gate, filtered, "Participants undergo procedure A or B. Blood is [analysed] ex vivo.", "Участники проходят процедуру A или B. Кровь [исследуют] вне организма.", "Teilnehmer erhalten Eingriff A oder B. Blut wird außerhalb des Körpers [untersucht].", "Los participantes reciben el procedimiento A o B. La sangre se [analiza] fuera del cuerpo."]
+  - [replication, pseudo, false, "Three [measurements] per participant were averaged before analysis.", "Три [измерения] каждого участника усредняли до анализа.", "Drei [Messungen] pro Teilnehmer wurden vor der Analyse gemittelt.", "Antes del análisis se promediaron tres [mediciones] por participante."]
+  - [equipment, pilot, 1.0, "Equipment was selected in a [pilot] completed last year.", "Оборудование выбрали в [пилотном] исследовании, завершённом в прошлом году.", "Das Gerät wurde in einer letztes Jahr abgeschlossenen [Pilotstudie] ausgewählt.", "El equipo se eligió en un estudio [piloto] terminado el año pasado."]
+  - [walk, measure, "gait speed", "[walking] speed", "скорость [ходьбы]", "[Gehgeschwindigkeit]", "velocidad de [marcha]"]
+  - [cycle, measure, null, "Distance [cycled] in six minutes", "Расстояние на [велосипеде] за шесть минут", "In sechs Minuten mit dem [Fahrrad] zurückgelegte Strecke", "Distancia en [bicicleta] en seis minutos"]
+  - [count, size, 50, "50 per arm, 100 [total]", "50 на группу, 100 [всего]", "50 pro Gruppe, 100 [insgesamt]", "50 por grupo, 100 en [total]"]
+  - [effect, effect, medium, "[standardized] mean difference = 0.6", "[стандартизованная] разность средних = 0.6", "[standardisierte] Mittelwertdifferenz = 0.6", "diferencia de medias [estandarizada] = 0.6"]
+# The two members must use the same adapter. Check in each language.
+contrasts: [[paired, parallel], [mask, no_mask], [power, no_power], [monitor, no_monitor], [walk, cycle]]
+# group, adapter, input A, input B, target A, target B
+extra:
+  - [format, size, "100 total, 50 per arm", "50 per arm, 100 total", 50, 50]
+  - [format, effect, "SMD = 0.6", "standardized mean difference = 0.6", medium, medium]
+  - [format, measure, "walking speed", "walking velocity", "gait speed", "gait speed"]
+  - [format, age, "12 months old", "one year old", "middle-aged (mouse)", "middle-aged (mouse)"]
+  - [format, registry, NCT01234567, NCT 01234567, NCT01234567, NCT01234567]
+  - [format, registry, NCT01234567, nct01234567, NCT01234567, NCT01234567]
+  - [contrast, size, "100 total", "50 total", 50, 25]
+  - [identifier, registry, NCT01234567, NCT0123456O, NCT01234567, null]
+  - [identifier, registry, NCT01234567, NCT01234568, NCT01234567, NCT01234568]
+# Distinct conditions must not collapse to the same nonempty query.
+queries: [["type 1 diabetes", "type 2 diabetes"]]
