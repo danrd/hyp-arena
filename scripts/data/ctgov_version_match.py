@@ -343,7 +343,27 @@ def load_versions(snapshots: Path, meta: list[Path] | None = None) -> dict[str, 
     return out
 
 
-def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None, rules: bool = False):
+def load_descriptions(path: Path | None) -> dict[str, list[dict]]:
+    """nct -> outcome measures of the results section (ctgov_record_meta results --descriptions)."""
+    if not path:
+        return {}
+    return {r["nct_id"]: r.get("outcome_measures") or [] for r in read_jsonl(path) if not r.get("error")}
+
+
+def with_description(t: dict, measures: list[dict]) -> dict:
+    """The target with the posted description of its results measure: the one measure with the same title (and, when
+    titles repeat, the same time frame); none when that is not unique."""
+    key = lambda x: " ".join((x or "").lower().split())
+    same = [m for m in measures if key(m.get("title")) == key(t.get("outcome"))]
+    if len(same) > 1:
+        same = [m for m in same if key(m.get("timeFrame")) == key(t.get("timeframe"))]
+    if len(same) != 1 or not same[0].get("description"):
+        return t
+    return {**t, "results_description": same[0]["description"]}
+
+
+def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None, rules: bool = False,
+          descriptions: dict[str, list[dict]] | None = None):
     """One row per (trial, target outcome); trials assigned to the batch without a usable version get one row."""
     for g in gate_rows:
         nct = g["nct_id"]
@@ -367,6 +387,8 @@ def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None,
             yield {**base, "grade": "no_target"}
             continue
         for i, t in enumerate(targets):
+            if rules and descriptions and nct in descriptions:
+                t = with_description(t, descriptions[nct])
             graded = [(grade_version(t, v["primary_outcomes"], v.get("secondary_outcomes"), rules), v) for v in vs]
             (best_g, best_ev), best_v = min(graded, key=lambda x: (GRADES.index(x[0][0]), x[1]["public_date"] or ""))
             (late_g, _), late_v = graded[-1]
@@ -413,10 +435,12 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--summary", type=Path)
     ap.add_argument("--rules", action="store_true", help="apply ctgov_outcome_rules (exact_rule, meaning check)")
+    ap.add_argument("--target-descriptions", type=Path,
+                    help="results measure descriptions (ctgov_record_meta results --descriptions), read with --rules")
     x = ap.parse_args(argv)
     versions = load_versions(x.snapshots, x.meta)
     assigned = {r["nct_id"] for r in read_jsonl(x.input)} if x.input else None
-    rows = list(check(read_jsonl(x.gate), versions, assigned, x.rules))
+    rows = list(check(read_jsonl(x.gate), versions, assigned, x.rules, load_descriptions(x.target_descriptions)))
     with (gzip.open if str(x.out).endswith(".gz") else open)(x.out, "wt", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")

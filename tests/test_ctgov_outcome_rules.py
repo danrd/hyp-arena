@@ -153,3 +153,35 @@ def test_defining_durations_and_baseline_anchor():
 def title_times_points(s):
     from scripts.data.ctgov_outcome_rules import title_times
     return title_times(s)[0]
+
+
+def test_results_description_settles_a_planned_change_reported_by_name():
+    t = {"outcome": "Score Q at Week 12", "timeframe": "Week 12"}
+    p = {"measure": "Change in Score Q", "timeFrame": "Baseline and Week 12"}
+    assert compare(t, p)["verdict"] != "accept"
+    said = {**t, "results_description": "Change from baseline in Score Q was calculated as the Week 12 value minus baseline."}
+    r = compare(said, p)
+    assert r["verdict"] == "accept" and "results_description_change" in r["rules"]
+    pct = {**t, "results_description": "Percent change from baseline in Score Q."}
+    assert compare(pct, p)["verdict"] != "accept"
+    level = {**t, "results_description": "Score Q measured at Week 12; higher scores mean worse outcome."}
+    assert compare(level, p)["verdict"] != "accept"
+
+
+def test_target_description_is_taken_only_from_a_unique_results_measure():
+    from scripts.data.ctgov_version_match import with_description
+    t = {"outcome": "Score Q", "timeframe": "Week 12"}
+    ms = [{"title": "Score Q", "timeFrame": "Week 12", "description": "change from baseline"},
+          {"title": "Score Q", "timeFrame": "Week 24", "description": "value"}]
+    assert with_description(t, ms)["results_description"] == "change from baseline"
+    assert "results_description" not in with_description(t, ms + [{"title": "score q", "timeFrame": "week 12", "description": "x"}])
+
+
+def test_results_description_by_subtraction_and_explicit_value():
+    t = {"outcome": "Score Q", "timeframe": "Week 4"}
+    p = {"measure": "Change in Score Q", "timeFrame": "Baseline and Week 4"}
+    for d in ("The change in Q total score is the score at week 4 minus the score at baseline.",
+              "The change was determined by subtracting the total score at baseline from the score at week 4."):
+        assert compare({**t, "results_description": d}, p)["verdict"] == "accept", d
+    r = compare({**t, "results_description": "Absolute values, not change scores."}, p)
+    assert r["verdict"] == "mismatch" and r["reason"] == "results_description_value_not_change"

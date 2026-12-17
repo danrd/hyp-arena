@@ -21,6 +21,8 @@ Rewrites (each one is recorded in `rules`):
   summary_word  "mean", "average", "median" or "level" named on one side only (a summary of the same measure)
   score_word    "score" named on one side only ("SPPB score" vs "SPPB")
   change_reference_baseline  "from baseline" / "(BL)" when both sides name a change of the same kind
+  results_description_change  a change planned and only the measure named in the results title, when the posted
+                description of that results measure says it is the change from baseline (not a percent change)
   results_form  the wording results posting adds: "Number / Percentage of Participants With" (when the other side
                 names no other kind of measure), "Change From Baseline in" in the results title (only when the planned
                 time frame includes the baseline; a change planned and a value reported is a one-side difference),
@@ -364,7 +366,30 @@ def _tokens(s: str) -> list[str]:
     return toks
 
 
-def _meaning(t: str, p: str, tf: str, ptf: str) -> tuple[dict[str, str], list[str], str, str]:
+DESC_CHANGE = re.compile(r"\bchanges?\b[^.;]{0,120}?\bfrom\s+(?:the\s+|their\s+)?(?:baseline|bl)\b|"
+                         r"\bfrom\s+(?:the\s+)?baseline\b[^.;]{0,60}?\bchanges?\b|\bchange\s+from\s+baseline\b|"
+                         r"\bminus\s+(?:the\s+)?(?:\w+\s+){0,3}(?:at\s+)?(?:baseline|bl)\b|"
+                         r"\bsubtract\w*\b[^.;]{0,80}?\b(?:baseline|bl)\b|\bbaseline\s+(?:value|score|measurement)s?\s+"
+                         r"(?:was\s+|were\s+)?subtracted\b", re.I)
+DESC_NOT_CHANGE = re.compile(r"\bnot\s+(?:the\s+)?change(?:\s+(?:scores?|from\s+baseline))?\b|\brather\s+than\s+(?:the\s+)?change\b",
+                             re.I)
+
+
+def results_says_value(desc: str | None) -> bool:
+    """The posted description says the measure is a value, not a change ("absolute values, not change scores")."""
+    return bool(desc) and bool(DESC_NOT_CHANGE.search(" ".join(desc.split())))
+
+
+def results_says_change(desc: str | None) -> bool:
+    """The posted description of a results measure says, in so many words, that it is the (absolute) change from
+    baseline; a percent change is not the planned change, and a description naming both is not read."""
+    if not desc:
+        return False
+    d = " ".join(htmlmod.unescape(desc).split())
+    return bool(DESC_CHANGE.search(d)) and not PCT_CHANGE.search(d.lower()) and not re.search(r"%\s*change", d, re.I)
+
+
+def _meaning(t: str, p: str, tf: str, ptf: str, tdesc: str | None = None) -> tuple[dict[str, str], list[str], str, str]:
     """Meaning checks of two normalised titles: (flags, rules, the rest of each title once the kinds of measure,
     comparisons and time points have been read off)."""
     flags: dict[str, str] = {}
@@ -392,6 +417,11 @@ def _meaning(t: str, p: str, tf: str, ptf: str) -> tuple[dict[str, str], list[st
                 rules.append("results_form")
             else:
                 flags["change_without_baseline_in_plan_one_side"] = "one_side"
+        elif k == "change" and results_says_value(tdesc):
+            flags["results_description_value_not_change"] = "mismatch"      # the results say so in so many words
+        elif k == "change" and results_says_change(tdesc):
+            # the results title names the measure only; its description says it is the change from baseline
+            rules.append("results_description_change")
         elif k == "change":
             flags["change_in_plan_value_in_results_one_side"] = "one_side"     # a level reported for a planned change
         else:
@@ -479,10 +509,11 @@ def compare(target: dict, planned: dict) -> dict:
     if et or ep:
         rules.append("acronym")
     t0, p0 = t, p
-    flags, mrules, t, p = _meaning(t0, p0, tf, ptf)
+    tdesc = target.get("results_description")
+    flags, mrules, t, p = _meaning(t0, p0, tf, ptf, tdesc)
     tb, pb = _brackets_off(t0), _brackets_off(p0)
     if (tb != t0) != (pb != p0):            # a bracketed detail (definition, range) on one side only
-        kept, _, _, _ = _meaning(tb, pb, tf, ptf)
+        kept, _, _, _ = _meaning(tb, pb, tf, ptf, tdesc)
         for k in [k for k in flags if k not in kept]:
             del flags[k]
             flags["bracket_detail_one_side"] = "one_side"

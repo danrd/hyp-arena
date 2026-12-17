@@ -84,6 +84,16 @@ def slim_measurements(study: dict) -> dict:
     return {"outcome_measures": out}
 
 
+def slim_descriptions(study: dict) -> dict:
+    """Title, type, description, parameter and unit of every outcome measure of the results section: what the posted
+    measure is (a change from baseline or a value at a visit), read with the outcome rules."""
+    oms = ((study.get("resultsSection") or {}).get("outcomeMeasuresModule") or {}).get("outcomeMeasures") or []
+    return {"outcome_measures": [{"i": i, "type": om.get("type"), "title": om.get("title"),
+                                  "description": om.get("description"), "timeFrame": om.get("timeFrame"),
+                                  "paramType": om.get("paramType"), "unit": om.get("unitOfMeasure")}
+                                 for i, om in enumerate(oms)]}
+
+
 def fetch_results(ncts: list[str], out: Path, pause=0.35, slim=None) -> dict:
     done = set()
     if out.exists():
@@ -494,13 +504,15 @@ def main(argv=None):
     r = sub.add_parser("results"); r.add_argument("--ncts", type=Path, required=True); r.add_argument("--out", type=Path, required=True)
     r.add_argument("--pause", type=float, default=0.35)
     r.add_argument("--measurements", action="store_true", help="group values of the outcome measures instead")
+    r.add_argument("--descriptions", action="store_true", help="titles and descriptions of the outcome measures instead")
     m = sub.add_parser("meta"); m.add_argument("--snapshots", type=Path, action="append", default=[])
     m.add_argument("--raw", type=Path, action="append", default=[]); m.add_argument("--raw-log", type=Path, action="append", default=[])
     m.add_argument("--decisions", type=Path, required=True); m.add_argument("--out", type=Path, required=True)
     a = ap.parse_args(argv)
     if a.cmd == "results":
         ncts = [x.strip() for x in a.ncts.read_text().split() if x.strip()]
-        print(json.dumps(fetch_results(ncts, a.out, a.pause, slim_measurements if a.measurements else None)))
+        slim = slim_measurements if a.measurements else slim_descriptions if a.descriptions else None
+        print(json.dumps(fetch_results(ncts, a.out, a.pause, slim)))
     else:
         n = collections.Counter()
         op = gzip.open if a.out.suffix == ".gz" else open
