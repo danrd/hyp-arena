@@ -103,7 +103,7 @@ def report(path):
     summary["unsupported_acceptances"] = sum(e["accepted"] for e in edits)
     files = [Path(m.__file__) for m in (p1, po, statements, support)] + [Path(__file__)]
     files += sorted((ROOT / "hyparena/normalization").glob("*.py"))
-    return dict(id="support-p1-1", baseline=PREVIOUS, inputs=hashes, rows=rows, edits=edits,
+    return dict(id="support-p1-2", baseline=PREVIOUS, inputs=hashes, rows=rows, edits=edits,
                 code={str(p.relative_to(ROOT)): digest(p.read_bytes()) for p in files},
                 summary=summary, release_eligible=False)
 

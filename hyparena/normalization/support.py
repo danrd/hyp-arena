@@ -6,7 +6,7 @@ import json
 from .statements import read
 from .suggestions import suggest
 
-VERSION = "scoped-support-1"
+VERSION = "scoped-support-2"
 
 
 @dataclass(frozen=True)
@@ -112,6 +112,8 @@ def resolve(primary: Source, sources, *, cutoff: date):
         return result("conflict", "incompatible_explicit_fields", chosen=explicit_fields)
     if direct.status == "resolved":
         return result("resolved", "direct", direct.value, [primary.ref])
+    if not confirmed and len({p.value for p in proposals}) > 1:
+        return result("ambiguous", "multiple_candidate_values")
     if not proposals or not confirmed:
         return result(direct.status, "no_candidate" if not proposals else "no_independent_evidence")
     explicit = next(iter(confirmed.values()))

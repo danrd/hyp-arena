@@ -109,3 +109,15 @@ def test_changed_baseline_stops(tmp_path):
     p.write_bytes(b"{}")
     with pytest.raises(ValueError, match="baseline"):
         support_p1.report(p)
+
+
+def test_competing_edits_do_not_silently_select_a_value():
+    observed = replace(A, raw="emale")
+    answer = resolve(observed, [], cutoff=NOW)
+    assert answer["status"] == "ambiguous" and answer["value"] is None
+    assert {s["value"] for s in answer["suggestions"]} == {"female", "male"}
+    assert answer["evidence"][observed.ref]["reading"]["status"] == "unparsed"
+    assert resolve(observed, [replace(B, lineage=observed.lineage)], cutoff=NOW)["status"] == "ambiguous"
+    for label in ("female", "male"):
+        confirmed = resolve(observed, [replace(B, raw=label)], cutoff=NOW)
+        assert confirmed["value"] == label and confirmed["refs"] == [B.ref]
