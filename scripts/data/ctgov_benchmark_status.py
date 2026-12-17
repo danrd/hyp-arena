@@ -210,9 +210,9 @@ def main(argv=None):
             if s["status"] == "ready":
                 C[("ready_plan_before_completion", str(s.get("plan_before_completion")))] += 1
             f.write(json.dumps(rec, ensure_ascii=False) + "\n")
-    out = {"trials": sum(C.values()),
-           "status": dict(collections.Counter({k[0]: 0 for k in C}) + collections.Counter(
-               {st: sum(v for (s, _), v in C.items() if s == st) for st in {k[0] for k in C}})),
+    main_ = {k: v for k, v in C.items() if k[0] in ("ready", "prospective", "irrevocable")}
+    out = {"trials": sum(main_.values()),
+           "status": {st: sum(v for (s, _), v in main_.items() if s == st) for st in ("ready", "prospective", "irrevocable")},
            "by_class": {f"{s}:{c}": v for (s, c), v in sorted(C.items(), key=lambda kv: (kv[0][0], -kv[1]))}}
     if a.summary:
         Path(a.summary).write_text(json.dumps(out, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")

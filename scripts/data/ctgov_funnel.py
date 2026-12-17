@@ -38,6 +38,7 @@ from __future__ import annotations
 import argparse
 import collections
 import gzip
+import itertools
 import json
 import re
 from pathlib import Path
@@ -270,32 +271,44 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
     if not groups:
         step("metadata", "queue", "semantic:estimate_groups_unresolved", how=how)
         return rec
-    arms = meta.get("arms") or []
-    mapping = map_groups(groups, arms)
-    ev9 = {"estimate_groups": [g["title"] for g in groups], "group_source": how,
-           "plan_arms": [a.get("label") for a in arms], "mapping": mapping,
-           "plan_eligibility": bool((meta.get("eligibility") or {}).get("criteria")),
-           "plan_allocation": (meta.get("design") or {}).get("allocation"), "version_date": meta.get("public_date")}
-    if len(arms) < 2:
+    # the version that passed step 7 first; when its arms do not map, any other version before disclosure that also
+    # passed for this target (a drug renamed from its code name between versions) - the version used is recorded
+    alts = itertools.chain([meta], other_passing_versions(nct, best, meta, (G or {}).get("disclosure")))   # lazy
+    first = None
+    for k, mv in enumerate(alts):
+        arms = mv.get("arms") or []
+        mapping = map_groups(groups, arms)
+        ev9 = {"estimate_groups": [g["title"] for g in groups], "group_source": how,
+               "plan_arms": [a.get("label") for a in arms], "mapping": mapping,
+               "plan_eligibility": bool((mv.get("eligibility") or {}).get("criteria")),
+               "plan_allocation": (mv.get("design") or {}).get("allocation"), "version_date": mv.get("public_date")}
+        if k:
+            ev9["mapped_in_other_passing_version"] = {"date": mv.get("public_date"), "kind": mv.get("kind")}
+        first = first or ev9
+        if len(arms) < 2 or not ev9["plan_eligibility"]:
+            continue
+        kinds = [x["how"] for x in mapping]
+        targets_ = [x["arm"] for x in mapping]
+        if all(k_ in ("equal", "contained", "description") for k_ in kinds) and len(set(targets_)) == len(targets_):
+            how9 = "equal" if all(k_ == "equal" for k_ in kinds) else ("description" if "description" in kinds else "contained")
+            if e.get("groups"):
+                ev9["orientation"] = orientation(e, targets_, arms)
+            step("metadata", "pass", "groups_mapped_" + how9, **ev9)
+            rec.update(stop_step="final", decision="ready_for_model_acceptance", reason="all deterministic checks passed")
+            return rec
+    ev9 = first
+    if len(ev9["plan_arms"]) < 2:
         step("metadata", "queue", "semantic:plan_has_fewer_than_two_arms", **ev9)
         return rec
     if not ev9["plan_eligibility"]:
         step("metadata", "queue", "incomplete:plan_without_eligibility", **ev9)
-        return rec
-    kinds = [x["how"] for x in mapping]
-    targets_ = [x["arm"] for x in mapping]
-    if all(k in ("equal", "contained", "description") for k in kinds) and len(set(targets_)) == len(targets_):
-        how9 = "equal" if all(k == "equal" for k in kinds) else ("description" if "description" in kinds else "contained")
-        if e.get("groups"):
-            ev9["orientation"] = orientation(e, targets_, arms)
-        step("metadata", "pass", "groups_mapped_" + how9, **ev9)
-        rec.update(stop_step="final", decision="ready_for_model_acceptance", reason="all deterministic checks passed")
         return rec
     step("metadata", "queue", "semantic:groups_not_mapped_by_label", **ev9)
     return rec
 
 
 META = None       # (nct, timestamp) -> meta row of ctgov_record_meta
+META_BY_DATE = None   # nct -> distinct meta rows (other passing versions at step 9)
 GROUP_RULES = True   # map groups by an exact copy of the arm description too (the CLI sets it from --rules)
 MEAS = None       # nct -> group values of the outcome measures (ctgov_record_meta results --measurements)
 RESULTS = None    # nct -> results groups row
@@ -413,6 +426,22 @@ def map_groups(groups: list[dict], arms: list[dict]) -> list[dict]:
     return out
 
 
+def other_passing_versions(nct: str, best: dict, used: dict, disclosure: str | None):
+    """Plan versions before disclosure, other than the one used, in which the target of step 7 also passes (graded
+    again by ctgov_version_match.grade_version with the rule check), earliest first."""
+    from scripts.data.ctgov_version_match import grade_version
+    if not META_BY_DATE or not disclosure:
+        return
+    t = {"outcome": best.get("target_outcome"), "timeframe": best.get("target_timeframe"), "pool": best.get("target_pool")}
+    for m in sorted(META_BY_DATE.get(nct) or [], key=lambda m: m.get("public_date") or ""):
+        d = m.get("public_date")
+        if m is used or not d or d[:10] >= disclosure[:10] or m.get("parse_error") or not m.get("primary_outcomes"):
+            continue
+        g, _ = grade_version(t, m["primary_outcomes"], m.get("secondary_outcomes"), GROUP_RULES)
+        if g in PASS_GRADES:
+            yield m
+
+
 def orientation(e: dict, mapped_arms: list, arms: list[dict]) -> dict:
     """A draft is computed first group minus second (registry order). With one EXPERIMENTAL arm and one comparator arm
     (placebo, sham, active, no intervention) it is stated as experimental minus comparator; otherwise the registry
@@ -517,10 +546,13 @@ def main(argv=None):
         name, paths = x.split("=", 1)
         inp, ver = paths.split(":", 1)
         batches[name] = (read_jsonl(inp), read_jsonl(ver))
-    global META, RESULTS
+    global META, RESULTS, META_BY_DATE
     if a.meta:
         META = {(r["nct_id"], r.get("final_timestamp") or r["timestamp"]): r for p in a.meta for r in read_jsonl(p)}
         META.update({(r["nct_id"], r["timestamp"]): r for p in a.meta for r in read_jsonl(p)})
+        META_BY_DATE = collections.defaultdict(list)
+        for r in {id(r): r for r in META.values()}.values():
+            META_BY_DATE[r["nct_id"]].append(r)
     if a.results:
         RESULTS = {}
         for r in read_jsonl(a.results):

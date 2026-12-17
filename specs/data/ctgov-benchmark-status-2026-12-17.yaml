@@ -1,0 +1,48 @@
+id: ctgov-benchmark-status-2026-12-17
+written_on: 2026-12-17
+status: implemented (scripts/data/ctgov_benchmark_status.py, ctgov_aact_versions.py, ctgov_group_estimate.py, aact_snapshot_zip.py, ctgov_funnel.py rule ctgov-funnel/5); first run 2026-12-17, results in the private repository
+user_decisions: >-
+  2026-12-17: bring every CT.gov trial of the ledger either to an irrevocable status or to a prospective one, without
+  model calls; irrevocable means irrevocable for the retrospective benchmark; irrevocable and reworked trials stay usable
+  as calibration and test data.
+where: "code, rules and synthetic tests here; statuses, AACT extracts, plan versions and drafts in the private repository longevity-kg and its Drive folder"
+
+question: >-
+  For each of the 76,603 trials of the ledger: can the registry route still give a retrospective benchmark point, and if
+  so what is the next deterministic or semantic step?
+
+statuses:
+  ready: "ctgov_funnel decision ready_for_model_acceptance (dated plan names the target, estimate with interval, groups mapped to planned arms)"
+  irrevocable:
+    out_of_pool: "already released, or critical error confirmed"
+    date_gate_g1: "record first posted on/after disclosure"
+    date_gate_g2: "record first posted after primary completion"
+    no_plan_copy_found: "no record copy before disclosure in the sources searched: web archive index (nearest copy before disclosure) and AACT snapshots (monthly since 2017-01-05); the registry's record history (HTTP 403 from the cloud) is named as unchecked"
+    plan_without_primary_outcomes: "the AACT snapshot before disclosure lists no primary outcome"
+    outcome_changed: "funnel step 7 real_mismatch (number, time point, kind of measure, direction, comparison, percent vs absolute, numbered identifier, time in title, time point only), or the same rules for the posted primary outcomes of trials without estimate; 'other outcomes named' stays prospective (meaning check)"
+    plan_without_time_frame: "strict mode: the planned outcome gives no time frame"
+    single_group: "every posted primary outcome has one result group"
+    no_group_data: "no group values posted for the primary outcomes"
+    plan_single_arm: "the plan version names one arm while the estimate compares two groups"
+  prospective: "every other stop, with the next action: archive_search, download_archived_copy, meaning_check, comparator_or_measure_choice, paired_analysis_source (crossover), group_mapping, plan_metadata, estimate_hold, estimate_interval, estimate_recovery, plan_version_with_outcomes"
+  use: "ready -> benchmark_candidate; irrevocable -> calibration_and_tests"
+
+sources:
+  aact_snapshots: >-
+    AACT flat-file snapshots (aact.ctti-clinicaltrials.org; monthly 2017-01..2026-12 plus the last 30 days, gaps
+    2021-06..09 and 2022-07..09). Per trial: the latest snapshot dated >= first posting and <= disclosure - 2 days
+    (pre-disclosure version) and the latest one <= the actual primary completion (pre-completion version). Read by HTTP
+    byte ranges (tables design_outcomes, design_groups, design_group_interventions, interventions, eligibilities,
+    designs); a trial whose outcome rows contain '|' inside a field gets no version (parse_error).
+  agreement_check: "trials with both an archived page and an AACT version: identical plan text 14,703; both pass 492; archive only 14; AACT only 292 (AACT version later, closer to disclosure)"
+
+group_drafts:
+  rule: "ctgov_group_estimate: exactly two result groups, one measurement row per group, analysed n >= 2 in both, not crossover; MEAN with SD or SE -> Welch mean difference; COUNT_OF_PARTICIPANTS (or NUMBER in participants, whole numbers <= n) -> Newcombe hybrid score risk difference; value first group minus second"
+  regression: "on trials of the earlier group-table pools: 11,787 equal to the pool estimate, 487 with the opposite sign (the pools oriented some pairs by arm), 149 different"
+  orientation: "after group mapping (funnel step 9): experimental minus comparator when one mapped arm is EXPERIMENTAL and the other a comparator; otherwise registry order, named"
+  status: "a draft is not accepted by itself: stage group_recomputed goes through every funnel step"
+
+strict_mode:
+  plan_before_completion: "for ready trials: true when a plan version dated on/before the actual primary completion also passes step 7; versions between completion and disclosure were written when the data existed"
+
+step9_other_versions: "funnel/5: when the arms of the version that passed step 7 do not map the estimate groups, every other version before disclosure in which the target passes again (grade_version with the rule check) is tried; the version used is recorded"

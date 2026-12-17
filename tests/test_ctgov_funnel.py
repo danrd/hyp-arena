@@ -156,3 +156,16 @@ def test_orientation_of_group_table_draft():
     assert orientation(e, ["Compound A", "Placebo"], arms)["value"] == -2.0
     both = [{"label": "A", "type": "EXPERIMENTAL"}, {"label": "B", "type": "EXPERIMENTAL"}]
     assert orientation(e, ["A", "B"], both)["how"] == "registry_order_first_minus_second"
+
+
+def test_other_passing_version_used_for_group_mapping(monkeypatch):
+    from scripts.data import ctgov_funnel as F
+    early = {"nct_id": "NCT90000003", "public_date": "2017-02-18", "primary_outcomes": [{"measure": "Walking distance", "timeFrame": "Week 12"}],
+             "arms": [{"label": "CPD-101"}, {"label": "Sham procedure"}]}
+    later = {**early, "public_date": "2017-08-15", "arms": [{"label": "Compound A"}, {"label": "Sham procedure"}]}
+    other = {**early, "public_date": "2017-09-01", "primary_outcomes": [{"measure": "Pain", "timeFrame": "Week 2"}]}
+    after = {**later, "public_date": "2019-01-01"}
+    monkeypatch.setattr(F, "META_BY_DATE", {"NCT90000003": [early, later, other, after]})
+    best = {"target_outcome": "Walking distance", "target_timeframe": "Week 12"}
+    got = list(F.other_passing_versions("NCT90000003", best, early, "2018-06-01"))
+    assert got == [later]
