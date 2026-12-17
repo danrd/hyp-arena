@@ -33,9 +33,14 @@ import re
 import zipfile
 from pathlib import Path
 
+from scripts.data import ctgov_outcome_rules as outcome_rules
 from scripts.data.ctgov_plan_gate import day, norm, parse_study
 
-GRADES = ("exact", "exact_normalized", "paraphrase", "unclear", "discrepancy")   # best first
+GRADES = ("exact", "exact_normalized", "exact_rule", "paraphrase", "unclear", "discrepancy")   # best first
+# exact_rule (only with --rules): a paraphrase / unclear / discrepancy pair that ctgov_outcome_rules accepts (the same
+# words in the same order after documented rewrites, agreeing time frames, no change of meaning). With --rules an
+# exact_normalized pair that fails the meaning check is downgraded: a stated difference -> discrepancy, a detail stated
+# on one side only -> unclear.
 # exact_normalized: equal titles after decoding HTML entities and removing the wording that results posting adds
 # ("Number of Participants With", "Change From Baseline in ... at Week 12"), synonyms and units; the time frame is the
 # same, equivalent or covered by the plan. Deterministic, kept apart from exact so it can be audited or dropped.
@@ -105,20 +110,31 @@ def time_points(s: str) -> set[float]:
     return pts
 
 
-def _close(a: float, b: float) -> bool:
+def _close(a: float, b: float, strict: bool = False) -> bool:
+    """Equal time points: within TOL of the larger one. The older form also allowed one day whatever the scale, so
+    24 and 48 hours were equal; strict (with --rules) drops that."""
+    if strict:
+        return abs(a - b) <= TOL * max(a, b) + 1e-9
     return abs(a - b) <= max(1.0, TOL * max(a, b))
 
 
-def timeframe_relation(target: str, plan: str) -> str:
+def timeframe_relation(target: str, plan: str, strict: bool = False) -> str:
     """same (normalised text), equivalent (the same time points), covered (every target point is planned), differs
-    (no target point other than baseline is planned), unknown (no time point read on one side)."""
+    (no target point other than baseline is planned), unknown (no time point read on one side), missing_in_plan (the
+    planned outcome has no time frame at all; not checked, whatever the target says)."""
+    if not norm(plan):
+        return "missing_in_plan"     # an outcome registered without a time frame: never the same as anything
+    if not norm(target):
+        return "unknown"
     if norm(target) == norm(plan):
         return "same"
+    if strict and outcome_rules.anchor_conflict(target, plan):
+        return "differs"             # before vs after the same event
     tp, pp = time_points(target), time_points(plan)
     if not tp or not pp:
         return "unknown"
-    hit = {x for x in tp if any(_close(x, y) for y in pp)}
-    if hit == tp and all(any(_close(y, x) for x in tp) for y in pp):
+    hit = {x for x in tp if any(_close(x, y, strict) for y in pp)}
+    if hit == tp and all(any(_close(y, x, strict) for x in tp) for y in pp):
         return "equivalent"
     if hit == tp:
         return "covered"
@@ -180,15 +196,17 @@ def _time_differs(tf: str, ptf: str, rel: str) -> bool:
     return rel == "differs" and simple_timeframe(tf) and simple_timeframe(ptf)
 
 
-def grade_pair(target: dict, planned: dict) -> tuple[str, dict]:
+def grade_pair(target: dict, planned: dict, strict: bool = False) -> tuple[str, dict]:
     t, tf = target.get("outcome") or "", target.get("timeframe") or ""
-    raw_p, ptf = planned.get("measure") or "", planned.get("timeFrame") or ""
+    raw_p, ptf = planned.get("measure") or "", "" if planned.get("time_frame_missing") else (planned.get("timeFrame") or "")
     p = clean_measure(raw_p)
     jac, cont = title_similarity(t, p)
-    tfr = timeframe_relation(tf, ptf)
+    tfr = timeframe_relation(tf, ptf, strict)
     ev = {"planned_measure": raw_p, "planned_timeframe": ptf, "title_jaccard": round(jac, 3),
           "title_containment": round(cont, 3), "timeframe_relation": tfr,
           "timeframe_checked": tfr in ("same", "equivalent", "covered")}
+    if tfr == "missing_in_plan":
+        ev["planned_time_frame_missing"] = True
     if p != raw_p:
         ev["planned_measure_compared"] = p
     same_title = norm(t) == norm(p) or norm(acronym_free(t)) == norm(acronym_free(p))
@@ -202,13 +220,15 @@ def grade_pair(target: dict, planned: dict) -> tuple[str, dict]:
             return "paraphrase", ev
         if _time_differs(tf, ptf, tfr):
             return "discrepancy", {**ev, "reason": "same outcome, other time point"}
+        if tfr == "missing_in_plan":
+            return "unclear", {**ev, "reason": "same outcome, time frame missing in plan"}
         return "unclear", {**ev, "reason": f"same outcome, time frame {tfr} (not directly comparable)"}
     wt, wp = len(words(t)), len(words(p))
     by_cont = cont >= 0.85 and min(wt, wp) >= 2
     if by_cont and jac < 0.6 and max(wt, wp) > MAX_LEN_RATIO * min(wt, wp):
         return "unclear", {**ev, "reason": "short outcome inside a much longer text"}
     if jac >= 0.6 or by_cont:
-        if tfr in ("same", "equivalent", "covered", "unknown"):
+        if tfr in ("same", "equivalent", "covered", "unknown", "missing_in_plan"):
             return "paraphrase", ev
         if _time_differs(tf, ptf, tfr):
             return "discrepancy", {**ev, "reason": "near-identical outcome, other time point"}
@@ -218,19 +238,47 @@ def grade_pair(target: dict, planned: dict) -> tuple[str, dict]:
     return "discrepancy", {**ev, "reason": "plan names other outcomes"}
 
 
-def grade_version(target: dict, primary: list[dict], secondary: list[dict] | None = None) -> tuple[str, dict]:
+def apply_rules(target: dict, planned: dict, g: str, ev: dict) -> tuple[str, dict]:
+    """The rule check of ctgov_outcome_rules on a graded pair (see GRADES)."""
+    if g == "exact":
+        return g, ev
+    r = outcome_rules.compare(target, planned)
+    check = {k: r[k] for k in ("verdict", "reason", "rules", "flags", "timeframe_relation", "tokens_target",
+                               "tokens_planned")}
+    ev = {**ev, "rule_check": check}
+    if g == "exact_normalized":
+        stated = sorted(k for k, v in r["flags"].items() if v == "mismatch")
+        # a bracketed definition or range stated on one side only does not change the outcome named
+        one_side = sorted(k for k, v in r["flags"].items() if v == "one_side" and k != "bracket_detail_one_side")
+        if stated:
+            return "discrepancy", {**ev, "reason": f"meaning check: {stated[0]}"}
+        if one_side:
+            return "unclear", {**ev, "reason": f"meaning check: {one_side[0]}"}
+        return g, ev
+    if r["verdict"] == "accept":
+        return "exact_rule", ev
+    return g, ev
+
+
+def grade_version(target: dict, primary: list[dict], secondary: list[dict] | None = None,
+                  rules: bool = False) -> tuple[str, dict]:
     """Best grade against the planned primary outcomes; the version's secondary outcomes are read only when no primary
     one matches exactly, and a match there is marked planned_as=secondary (a pre-specified secondary outcome)."""
+    passing = ("exact", "exact_normalized", "exact_rule")
     best = None
     for o in primary or []:
-        g, ev = grade_pair(target, o)
+        g, ev = grade_pair(target, o, rules)
+        if rules:
+            g, ev = apply_rules(target, o, g, ev)
         key = (GRADES.index(g), -ev["title_jaccard"])
         if best is None or key < best[0]:
             best = (key, g, {**ev, "planned_as": "primary"})
-    if (best is None or best[1] not in ("exact", "exact_normalized")) and secondary:
+    if (best is None or best[1] not in passing) and secondary:
         for o in secondary:
-            g, ev = grade_pair(target, o)
-            if g in ("exact", "exact_normalized"):
+            g, ev = grade_pair(target, o, rules)
+            if rules:
+                g, ev = apply_rules(target, o, g, ev)
+            if g in passing:
                 key = (GRADES.index(g), -ev["title_jaccard"])
                 if best is None or key < best[0]:
                     best = (key, g, {**ev, "planned_as": "secondary"})
@@ -295,7 +343,7 @@ def load_versions(snapshots: Path, meta: list[Path] | None = None) -> dict[str, 
     return out
 
 
-def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None):
+def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None, rules: bool = False):
     """One row per (trial, target outcome); trials assigned to the batch without a usable version get one row."""
     for g in gate_rows:
         nct = g["nct_id"]
@@ -319,7 +367,7 @@ def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None)
             yield {**base, "grade": "no_target"}
             continue
         for i, t in enumerate(targets):
-            graded = [(grade_version(t, v["primary_outcomes"], v.get("secondary_outcomes")), v) for v in vs]
+            graded = [(grade_version(t, v["primary_outcomes"], v.get("secondary_outcomes"), rules), v) for v in vs]
             (best_g, best_ev), best_v = min(graded, key=lambda x: (GRADES.index(x[0][0]), x[1]["public_date"] or ""))
             (late_g, _), late_v = graded[-1]
             yield {**base, "target_index": i, "target_outcome": t.get("outcome"), "target_timeframe": t.get("timeframe"),
@@ -342,7 +390,8 @@ def summarize(rows: list[dict]) -> dict:
                 return g
         return gs[0]
     by_trial = collections.Counter(trial_grade(rs) for rs in trials.values())
-    switched = sum(1 for r in targets if r["grade"] in ("exact", "exact_normalized", "paraphrase") and r["latest_grade"] == "discrepancy")
+    switched = sum(1 for r in targets if r["grade"] in ("exact", "exact_normalized", "exact_rule", "paraphrase")
+                   and r["latest_grade"] == "discrepancy")
     return {"trials": len(trials), "trial_grade_best_target": dict(by_trial),
             "targets": len(targets), "target_grade": dict(collections.Counter(r["grade"] for r in targets)),
             "paraphrase_time_frame_not_checked": sum(1 for r in targets if r["grade"] == "paraphrase"
@@ -363,14 +412,16 @@ def main(argv=None):
     ap.add_argument("--input", type=Path, help="the batch's input (nct_id per line): trials without a version are counted")
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--summary", type=Path)
+    ap.add_argument("--rules", action="store_true", help="apply ctgov_outcome_rules (exact_rule, meaning check)")
     x = ap.parse_args(argv)
     versions = load_versions(x.snapshots, x.meta)
     assigned = {r["nct_id"] for r in read_jsonl(x.input)} if x.input else None
-    rows = list(check(read_jsonl(x.gate), versions, assigned))
+    rows = list(check(read_jsonl(x.gate), versions, assigned, x.rules))
     with (gzip.open if str(x.out).endswith(".gz") else open)(x.out, "wt", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
-    s = {"snapshots": str(x.snapshots.name) if x.snapshots else None, "meta": [m.name for m in x.meta], "trials_with_snapshots": len(versions),
+    s = {"snapshots": str(x.snapshots.name) if x.snapshots else None, "meta": [m.name for m in x.meta], "rules": x.rules,
+         "trials_with_snapshots": len(versions),
          "distinct_versions": sum(len(v) for v in versions.values()),
          "duplicate_snapshots_collapsed": sum(v["duplicates"] for vs in versions.values() for v in vs),
          "assigned_trials": len(assigned) if assigned is not None else None, **summarize(rows)}
