@@ -162,3 +162,10 @@ coverage: >
   No credit for identical translated tokens. Non-applicable edits and identical
   translations are kept with reasons. Every applicable clean/noisy control is required.
   Four prose variants are compared to a single anchor with a fixed parallel trial span.
+# Pre-run inspection of expanded inputs. Suspected lexical collisions are not
+# labelled as recoverable nonwords, even if a human could use the sentence.
+possible_collisions:
+  en: [ale, ouse]
+  ru: [ценщики, частники, частников, вата, рыса, бычного]
+  de: [aus]
+  es: [ata, ediciones]

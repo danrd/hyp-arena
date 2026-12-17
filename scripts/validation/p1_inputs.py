@@ -56,6 +56,9 @@ def build(spec, protocol):
                     raise ValueError("collapsed contrast")
                 if target is None:
                     skip = "no_editable_token"
+                elif "typo" in variant and set(re.findall(r"\w+", target.casefold())).intersection(
+                        spec["possible_collisions"][lang]):
+                    skip = "possible_real_word"
                 elif source == target:
                     skip = "identical_surface"
                 else:
