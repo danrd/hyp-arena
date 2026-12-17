@@ -30,6 +30,14 @@ def ordered_pair(ids, index):
     return None, (index, next(i for i in ids if i != index))
 
 
+def printed_order(index, comparator):
+    """Compare two printed decimal strings without inferring an effect."""
+    if not all(isinstance(v, str) and len(v) <= 128 and _VALUE.fullmatch(v) for v in (index, comparator)):
+        return None
+    x, y = Decimal(index), Decimal(comparator)
+    return "higher" if x > y else "lower" if x < y else "equal_reported"
+
+
 def _cells(outcome, analysis, index, report):
     error, pair = ordered_pair(analysis.get("groupIds"), index)
     if error:
@@ -64,10 +72,9 @@ def _cells(outcome, analysis, index, report):
     if set(cells) != set(pair):
         return dict(report, status="measurement_mismatch")
     values = [cells[g][1] for g in pair]
-    if not all(isinstance(v, str) and len(v) <= 128 and _VALUE.fullmatch(v) for v in values):
+    order = printed_order(*values)
+    if order is None:
         return dict(report, status="invalid_value")
-    x, y = map(Decimal, values)
-    order = "higher" if x > y else "lower" if x < y else "equal_reported"
     prefix = report["path"].rsplit("/analyses/", 1)[0] + "/classes/0/categories/0/measurements/"
     return dict(report, status="linked", order=order, index=pair[0], comparator=pair[1],
                 measurements=[dict(group_id=g, raw=cells[g][1], path=prefix + str(cells[g][0]) + "/value")
