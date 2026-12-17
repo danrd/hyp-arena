@@ -395,3 +395,205 @@ def test_structured_predictions_v5_code_decides_discrimination():
     )
     assert "prediction_hypothesis_struct" in rendered
     assert "experiment_elements" in rendered
+
+
+def test_prepare_for_v4_promotes_polarity_matching_related_records_from_no_stance():
+    """v23/v24 verifier places all `related` records in `cv.no_stance`. `prepare_for_v4` must recover
+    polarity-matching `related` findings for intermediate mechanism & organismal outcome priors
+    (weighted as `adjacent` x0.5 in rules_v32), while never promoting `no_effect`, `unknown`, or
+    opposite-direction records."""
+    from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
+    from hyparena.scoring import rules_v4, rules_v5
+
+    card = HypothesisCard(
+        id="H_REL",
+        hypothesis_type="interventional",
+        claim_plain="Drug X improves gait speed in older adults via AMPK activation.",
+        pico={
+            "population": {"species": "human", "label": "older adults"},
+            "intervention": [{"type": "compound", "label": "Drug X"}],
+            "outcome": {"metric": "gait speed", "label": "gait speed"},
+        },
+        claims=[
+            Claim(
+                id="c1", subject="Drug X", relation="activates", object="AMPK",
+                role="mechanism", link="pathway", chain_role="mechanism",
+            ),
+            Claim(
+                id="c2", subject="Drug X", relation="improves_healthspan_in", object="humans",
+                qualifiers={"species": "human", "measure": "gait speed"},
+                role="outcome", link="outcome", chain_roles=["novel_contribution", "outcome"],
+            ),
+        ],
+    )
+
+    def _rel(pmid, effect, *, design="rct", system="human", im="class", quote="Same-class agent improved gait speed."):
+        return EvidenceRecord(
+            source="PubMed", record_id=f"PMID:{pmid}", quote=quote, quote_role="finding",
+            design=design, system=system, comparison="between_groups", n_total=120,
+            effect=effect, effect_class="medium", relation_to_claim="related",
+            qualifiers_match={"intervention_match": im, "species": "yes"},
+        )
+
+    cv_mech = ClaimVerification(
+        id="c1",
+        no_stance=[
+            _rel("1001", "increase", design="animal", system="mouse", im="exact", quote="Drug X activated AMPK in mouse muscle."),
+            _rel("1002", "decrease", design="animal", system="mouse", im="exact", quote="Drug X reduced AMPK in mouse muscle."),
+            _rel("1003", "no_effect", design="animal", system="mouse", im="exact", quote="Drug X did not alter AMPK."),
+        ],
+    )
+    cv_out = ClaimVerification(
+        id="c2",
+        no_stance=[
+            _rel("2001", "increase", design="rct", system="human", im="class", quote="Same-class analog improved gait speed by 0.12 m/s."),
+            _rel("2002", "increase", design="cells", system="in_vitro", im="exact", quote="Drug X improved contraction in cultured myotubes."),
+            _rel("2003", "unknown", design="rct", system="human", im="class", quote="Same-class analog was assessed for gait speed."),
+        ],
+    )
+
+    _, cvs4, _, _, _ = rules_v4.prepare_for_v4(card, [cv_mech, cv_out])
+    by_id = {cv.id: cv for cv in cvs4}
+    assert [r.record_id for r in by_id["c1"].evidence] == ["PMID:1001"]
+    assert [r.record_id for r in by_id["c2"].evidence] == ["PMID:2001"]
+
+    res = rules_v5.evaluate(card, [cv_mech, cv_out], {})
+    assert res.chain_state > 0.0
+    assert res.coverage == 1.0
+
+
+def test_precision_diagnostic_blocks_underpowered_protocol_target_by_system():
+    """`null_inference_supported` must reject coarse/underpowered human clinical pilots even when
+    a protocol power statement is present, while allowing coarse (`d_min_80power <= 1.0`) for
+    preclinical animal studies and still blocking `underpowered_for_typical` (`d > 1.0`)."""
+    from hyparena.card.models import HypothesisCard
+    from hyparena.scoring import v3_extra
+
+    def _card(system, n_planned, span):
+        return HypothesisCard(
+            id="H_PREC",
+            hypothesis_type="interventional",
+            claim_plain="Drug X improves outcome.",
+            pico={
+                "population": {"species": system, "label": system},
+                "intervention": [{"type": "compound", "label": "Drug X"}],
+                "outcome": {"metric": "outcome", "label": "outcome"},
+            },
+            decisive_experiment={
+                "system": system,
+                "design": "rct" if system == "human" else "other",
+                "control": "placebo",
+                "n_planned": n_planned,
+                "precision_basis": "80% power to detect target effect.",
+                "precision_status": "stated_for_contrast",
+                "span": span,
+            },
+        )
+
+    # 1. Human clinical pilot N=20 (10/arm, d80=1.252 -> underpowered_for_typical) -> rejected
+    p_hum_tiny = v3_extra.precision_diagnostic(_card("human", 20, "Two-arm RCT of 20 patients."))
+    assert p_hum_tiny["tier"] == "protocol_target"
+    assert p_hum_tiny["precision_class"] == "underpowered_for_typical"
+    assert p_hum_tiny["null_inference_supported"] is False
+    assert p_hum_tiny["typical_effect_underpowered"] is True
+
+    # 2. Human clinical coarse pilot N=40 (20/arm, d80=0.885 -> coarse) -> rejected for human clinical
+    p_hum_coarse = v3_extra.precision_diagnostic(_card("human", 40, "Two-arm RCT of 40 patients."))
+    assert p_hum_coarse["precision_class"] == "coarse"
+    assert p_hum_coarse["null_inference_supported"] is False
+    assert p_hum_coarse["typical_effect_underpowered"] is True
+
+    # 3. Human clinical powered RCT N=120 (60/arm, d80=0.511 -> moderate) -> accepted
+    p_hum_ok = v3_extra.precision_diagnostic(_card("human", 120, "Two-arm RCT of 120 patients."))
+    assert p_hum_ok["precision_class"] == "moderate"
+    assert p_hum_ok["null_inference_supported"] is True
+    assert p_hum_ok["typical_effect_underpowered"] is False
+
+    # 4. Preclinical mouse N=40 (20/arm, d80=0.885 -> coarse) -> accepted for preclinical
+    p_mouse_coarse = v3_extra.precision_diagnostic(_card("mouse", 40, "Two-arm study of 40 aged mice."))
+    assert p_mouse_coarse["precision_class"] == "coarse"
+    assert p_mouse_coarse["null_inference_supported"] is True
+    assert p_mouse_coarse["typical_effect_underpowered"] is False
+
+    # 5. Preclinical mouse N=12 (6/arm, d80=1.617 -> underpowered_for_typical) -> rejected
+    p_mouse_tiny = v3_extra.precision_diagnostic(_card("mouse", 12, "Two-arm study of 12 aged mice."))
+    assert p_mouse_tiny["precision_class"] == "underpowered_for_typical"
+    assert p_mouse_tiny["null_inference_supported"] is False
+    assert p_mouse_tiny["typical_effect_underpowered"] is True
+
+
+def test_trial_informativeness_fallback_prior_eliminates_i_unassessed_when_alternatives_proposed():
+    """When substantive competing alternatives were proposed (`len(groups) > 0`) yet literature search
+    returned 0 direct supporting records (`sum(a) == 0`), `trial_informativeness` evaluates `I_trial`
+    using fallback prior `a = 0.25` (`i_basis = 'proposed_prior_fallback'`, `i_unassessed = False`),
+    strictly lower than literature-supported competitors and still `unassessed` when zero alternatives exist."""
+    from hyparena.alternatives import alternatives_v3
+    from hyparena.card.models import ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative
+    from hyparena.scoring import rules_v5
+
+    def _alt(aid, subj, obj, on_pos):
+        return ProposedAlternative(
+            id=aid,
+            subject=subj,
+            relation="promotes",
+            object=obj,
+            on_positive=on_pos,
+            on_negative="unchanged",
+            control_span="matched active comparator",
+            loophole="" if on_pos == "eliminated" else "uncontrolled pathway",
+            loophole_ruled_out_why="Active comparator isolates primary pathway." if on_pos == "eliminated" else "",
+            prediction_hypothesis="Improves gait speed via AMPK",
+            prediction_alternative=f"Driven solely by {subj} affecting {obj}",
+            discrimination_version="v4",
+        )
+
+    base_card = HypothesisCard(
+        id="H_FALLBACK",
+        hypothesis_type="interventional",
+        claim_plain="Drug X improves gait speed via AMPK.",
+        pico={
+            "population": {"species": "human", "label": "older adults"},
+            "intervention": [{"type": "compound", "label": "Drug X"}],
+            "outcome": {"metric": "gait speed", "label": "gait speed"},
+        },
+        decisive_experiment={
+            "system": "human",
+            "design": "rct",
+            "control": "active",
+            "n_planned": 120,
+            "span": "Double-blind RCT with matched active comparator in 120 older adults.",
+        },
+        proposed_alternatives=[
+            _alt("a1", "nitric oxide signaling", "peripheral vasodilation", "eliminated"),
+            _alt("a2", "dopaminergic tone", "central motor arousal", "eliminated"),
+        ],
+    )
+
+    # 1. Proposed alternatives without literature support -> fallback prior evaluates I_trial (not unassessed)
+    ti_fb = alternatives_v3.trial_informativeness(base_card, {})
+    assert ti_fb["status"] == "assessed"
+    assert ti_fb["i_basis"] == "proposed_prior_fallback"
+    assert ti_fb["n_supported"] == 0 and ti_fb["n_fallback"] == 2
+    assert ti_fb["I_trial"] == 0.5  # (0.25 + 0.25) / (0.25 + 0.25 + 0.50)
+
+    ev_fb = rules_v5.evaluate(base_card, [], {}, experiment_text=base_card.decisive_experiment.span)
+    assert ev_fb.i_unassessed is False
+    assert ev_fb.I == 0.5
+
+    # 2. Literature-supported alternatives dominate fallback prior
+    sup_rec = EvidenceRecord(
+        source="PubMed", record_id="PMID:55555", quote="Vasodilation improves gait.", quote_role="finding",
+        design="rct", comparison="between_groups", n_total=200, effect="increase", effect_class="large",
+        qualifiers_match={"intervention_match": "exact", "species": "yes"},
+    )
+    ti_lit = alternatives_v3.trial_informativeness(
+        base_card,
+        {"a1": ClaimVerification(id="a1", evidence=[sup_rec]), "a2": ClaimVerification(id="a2", evidence=[sup_rec])},
+    )
+    assert ti_lit["i_basis"] == "literature_supported"
+    assert ti_lit["I_trial"] > ti_fb["I_trial"]
+
+    # 3. Literally zero proposed alternatives -> stays unassessed
+    empty_card = base_card.model_copy(deep=True, update={"proposed_alternatives": []})
+    ti_empty = alternatives_v3.trial_informativeness(empty_card, {})
+    assert ti_empty["status"] == "unassessed" and ti_empty["I_trial"] is None

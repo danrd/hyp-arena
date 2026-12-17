@@ -113,6 +113,54 @@ def _is_intermediate_mechanism(cl: Claim) -> bool:
     return ("mechanism" in roles) or (cl.role == "mechanism")
 
 
+_INCREASE_RELATIONS = frozenset({
+    "extends_lifespan_in", "slows_aging_in", "improves_healthspan_in",
+    "activates", "increases_expression", "promotes",
+})
+_DECREASE_RELATIONS = frozenset({
+    "shortens_lifespan_in", "inhibits", "decreases_expression", "suppresses",
+})
+
+
+def _expected_claim_direction(claim: Claim) -> Optional[str]:
+    """Return `'increase'`, `'decrease'`, `'no_effect'`, or `None` (undirected) from a claim's qualifiers/relation."""
+    qdir = str((claim.qualifiers or {}).get("direction") or "").strip().lower()
+    if qdir in ("increase", "increases", "up", "higher", "positive", "improve", "improves", "extend", "extends", "activate", "activates"):
+        return "increase"
+    if qdir in ("decrease", "decreases", "down", "lower", "negative", "reduce", "reduces", "shorten", "shortens", "inhibit", "inhibits", "suppress", "suppresses"):
+        return "decrease"
+    if qdir in ("no_effect", "none", "null", "unchanged"):
+        return "no_effect"
+    if claim.relation == "no_lifespan_effect_in":
+        return "no_effect"
+    if claim.relation in _INCREASE_RELATIONS:
+        return "increase"
+    if claim.relation in _DECREASE_RELATIONS:
+        return "decrease"
+    return None
+
+
+def _related_effect_supports_claim(rec: EvidenceRecord, claim: Claim) -> bool:
+    """True when a `related` finding stored in `cv.no_stance` by verifier v23/v24 has a non-null effect
+    aligned with the claim's expected polarity (never promoting `no_effect`, `unknown`, or opposite-direction rows).
+    """
+    if rec.relation_to_claim != "related":
+        return False
+    if rec.quote_role != "finding":
+        return False
+    eff = str(rec.effect or "unknown").strip().lower()
+    if eff not in ("increase", "decrease"):
+        return False
+    if "direction_mismatch" in (rec.flags or []):
+        return False
+    expected = _expected_claim_direction(claim)
+    if expected == "no_effect":
+        return False
+    if expected in ("increase", "decrease"):
+        return eff == expected
+    return str(rec.effect_class or "unknown").strip().lower() != "none"
+
+
 def _is_organismal_outcome_prior(rec: EvidenceRecord, upstream_pmids: set[str]) -> bool:
     """True when a `related` supporting record on an `outcome` claim represents an intact-organism
     clinical or animal outcome trial (e.g. same drug in a broader cohort or same-class trial) rather
@@ -279,15 +327,28 @@ def prepare_for_v4(
         for r in (cv.evidence + cv.counterevidence)
     }
 
-    # 1. Enforce v23 relation_to_claim guard on every claim verification
+    # 1. Enforce v23 relation_to_claim guard on every claim verification, and recover polarity-matching
+    #    `related` mechanism/organismal-outcome findings from `cv.no_stance` (where verifier v23/v24 places
+    #    all `related` rows) so `rules_v32.context_v34`'s adjacent-analog weighting is active on live runs.
     cvs4: list[ClaimVerification] = []
     for cv in ver_claims:
         cv_copy = copy.deepcopy(cv)
         cl = by_claim_id.get(cv_copy.id) or cv_copy.claim or Claim(
             id=cv_copy.id, subject="intervention", relation="other", object="outcome"
         )
-        cv_copy.evidence = _filter_records_v4(cv_copy.evidence, cl, against=False, upstream_pmids=upstream_pmids)
-        cv_copy.counterevidence = _filter_records_v4(cv_copy.counterevidence, cl, against=True, upstream_pmids=upstream_pmids)
+        direct_ev = _filter_records_v4(cv_copy.evidence, cl, against=False, upstream_pmids=upstream_pmids)
+        direct_ce = _filter_records_v4(cv_copy.counterevidence, cl, against=True, upstream_pmids=upstream_pmids)
+        seen_ids = {r.record_id for r in direct_ev} | {r.record_id for r in direct_ce}
+        related_candidates = [
+            r for r in (cv_copy.no_stance or [])
+            if r.record_id not in seen_ids and _related_effect_supports_claim(r, cl)
+        ]
+        promoted_related = (
+            _filter_records_v4(related_candidates, cl, against=False, upstream_pmids=upstream_pmids)
+            if related_candidates else []
+        )
+        cv_copy.evidence = direct_ev + promoted_related
+        cv_copy.counterevidence = direct_ce
         cvs4.append(cv_copy)
 
     # 2. Fold pure background claims into a single gate check, ensure novel_contribution claims are required,

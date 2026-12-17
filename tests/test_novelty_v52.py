@@ -250,9 +250,12 @@ def test_assess_novelty_v52_end_to_end_with_mock_client():
     assert res["guards_triggered"] == []
 
 
-def test_registry_precedent_with_posted_results_is_accepted_and_protocol_only_rejected():
-    """H05 regression: pre-cutoff registry results posting without PMID (e.g. NCT05660538) is a valid precedent,
-    whereas a registered protocol without posted results (`has_results=False`) must be dropped."""
+def test_registry_precedent_with_and_without_posted_results_and_thin_packet():
+    """Pre-cutoff registry results posting without PMID (e.g. NCT05660538) is a valid precedent;
+    a pre-cutoff interventional Phase 2/3 protocol without posted results is admitted as an early
+    'already asked' precedent (capped to early_same_level), whereas own NCT ID, Phase 1/PK stubs,
+    and observational protocols without results are rejected. Empty/thin packets (<3 papers) with
+    total_gap=5 flag `thin_packet=True`."""
     papers = [
         {
             "source_id": "A-NCT05660538",
@@ -268,10 +271,21 @@ def test_registry_precedent_with_posted_results_is_accepted_and_protocol_only_re
             "source_id": "NCT09999999",
             "source_type": "registry",
             "has_results": False,
+            "phase": "PHASE2",
             "design": "rct",
             "species": "human",
             "system": "human",
-            "text": "Ongoing registered protocol of suzetrigine in diabetic peripheral neuropathy without posted results.",
+            "text": "Ongoing Phase 2 registered protocol of suzetrigine in diabetic peripheral neuropathy without posted results.",
+        },
+        {
+            "source_id": "NCT08888888",
+            "source_type": "registry",
+            "has_results": False,
+            "phase": "PHASE1",
+            "design": "rct",
+            "species": "human",
+            "system": "human",
+            "text": "Phase 1 dose-escalation pharmacokinetic safety study of suzetrigine in healthy adults.",
         },
     ]
     res_ok = verify_and_reduce_novelty_v52(
@@ -295,9 +309,33 @@ def test_registry_precedent_with_posted_results_is_accepted_and_protocol_only_re
     assert res_ok["closest_precedent"]["source_type"] == "registry"
     assert res_ok["total_gap"] == 1
     assert res_ok["main_level"] == "analog"
+    assert res_ok["thin_packet"] is False
     assert 0.167 <= res_ok["novelty_score"] <= 0.327
 
-    res_no_results = verify_and_reduce_novelty_v52(
+    # Interventional Phase 2 protocol without posted results -> admitted as 'already asked' precedent, maturity capped to early_same_level
+    res_unposted_p2 = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "source_id": "NCT09999999",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "established_same_level",
+                "precedent_quote": "Ongoing Phase 2 registered protocol of suzetrigine in diabetic peripheral neuropathy",
+            },
+        },
+        papers=papers,
+        biblio={"n_xy": 5, "n_xy_rct": 0, "biblio_novelty": 0.8031},
+    )
+    assert "registry_unposted_precedent_admitted" in res_unposted_p2["guards_triggered"]
+    assert "registry_unposted_maturity_capped" in res_unposted_p2["guards_triggered"]
+    assert res_unposted_p2["closest_precedent"]["source_id"] == "NCT09999999"
+    assert res_unposted_p2["closest_precedent"]["precedent_maturity"] == "early_same_level"
+    assert res_unposted_p2["total_gap"] == 1
+
+    # Self-NCT excluded so a trial never lowers its own novelty
+    res_self = verify_and_reduce_novelty_v52(
         {
             "claim_system": "human_in_vivo",
             "closest_precedent": {
@@ -306,15 +344,41 @@ def test_registry_precedent_with_posted_results_is_accepted_and_protocol_only_re
                 "prior_condition_match": "same_condition",
                 "prior_factor_match": "exact_or_partial",
                 "precedent_maturity": "early_same_level",
-                "precedent_quote": "Ongoing registered protocol of suzetrigine in diabetic peripheral neuropathy",
+                "precedent_quote": "Ongoing Phase 2 registered protocol of suzetrigine in diabetic peripheral neuropathy",
+            },
+        },
+        papers=papers,
+        biblio={"n_xy": 5, "n_xy_rct": 0, "biblio_novelty": 0.8031},
+        exclude_source_ids={"NCT09999999"},
+    )
+    assert "self_registry_precedent_dropped" in res_self["guards_triggered"]
+    assert res_self["closest_precedent"]["source_id"] is None
+    assert res_self["total_gap"] == 5
+    # Only 2 non-excluded papers remain (< 3) -> thin_packet flagged
+    assert res_self["thin_packet"] is True
+    assert "thin_literature_packet" in res_self["guards_triggered"]
+    assert res_self["novelty_confidence"] == "low_thin_packet"
+
+    # Phase 1 / PK study without posted results is still dropped
+    res_p1 = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "source_id": "NCT08888888",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "healthy_or_unrelated",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "early_same_level",
+                "precedent_quote": "Phase 1 dose-escalation pharmacokinetic safety study",
             },
         },
         papers=papers,
         biblio={"n_xy": 5, "n_xy_rct": 0, "biblio_novelty": 0.8031},
     )
-    assert "registry_without_posted_results_dropped" in res_no_results["guards_triggered"]
-    assert res_no_results["closest_precedent"]["source_id"] is None
-    assert res_no_results["total_gap"] == 5
+    assert "registry_phase1_without_results_dropped" in res_p1["guards_triggered"]
+    assert res_p1["closest_precedent"]["source_id"] is None
+    assert res_p1["total_gap"] == 5
+    assert res_p1["thin_packet"] is False  # 3 papers were checked
 
     prompt_txt = render(
         "novelty_signals",
