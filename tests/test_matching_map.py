@@ -57,3 +57,42 @@ def test_registry_script_and_package_have_separate_paths():
     routes = m.routes_for(m.read_yaml(m.SPEC)["topics"], "hyparena/")
     assert routes["scripts/data/ctgov_outcome_rules.py"]["audit_visit"] == ["quantities"]
     assert "effect" in routes["hyparena/normalization/headers.py"]["compare"]
+
+
+def test_local_text_bindings_and_reassignments():
+    source = """
+def normalize(value) -> str:
+    raise RuntimeError("never called")
+
+def inspect(a, b, raw: str, values):
+    x, y = normalize(a), normalize(b)
+    z = x
+    q = re.sub('x', '', a)
+    items = a.split()
+    old = a.strip()
+    old = values
+    return (x in y or y not in z or x in raw or y in q or x in items or y in old)
+"""
+    hits = {expr for _, _, op, expr in m.python_sites(source, {}) if op == "derived_text_membership"}
+    assert hits == {"x in y", "y not in z", "x in raw", "y in q"}
+    assert m.layer("derived_text_membership") == "pattern"
+
+
+def test_binding_does_not_cross_function_or_lambda():
+    source = """
+def outer(s):
+    v = s.strip()
+    def inner(v):
+        return item in v
+    return lambda v: item in v
+def other(v):
+    return item in v
+"""
+    assert not any(op == "derived_text_membership" for _, _, op, _ in m.python_sites(source, {}))
+
+
+def test_strain_containment_is_visible():
+    source = (m.ROOT / "hyparena/scoring/rules.py").read_text()
+    expressions = {expr for _, scope, op, expr in m.python_sites(source, {})
+                   if scope == "strain_match" and op == "derived_text_membership"}
+    assert {"a in b", "b in a"} <= expressions

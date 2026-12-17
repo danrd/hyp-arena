@@ -18,7 +18,7 @@ import yaml
 from scripts.validation.lexical_inventory import ROOT, categories, eligible, literal
 
 SPEC = ROOT / "specs/whole-system/normalization-2026-12-17.yaml"
-DIRECT = {"regex_or_match", "literal_membership", "substring", "literal_case",
+DIRECT = {"derived_text_membership", "regex_or_match", "literal_membership", "substring", "literal_case",
           "sql_pattern", "ascii_range_candidate", "template_compare", "shell_js_pattern", "text_membership"}
 INDIRECT = {"membership", "lexical_helper", "literal_equality", "other_equality",
             "template_condition", "template_filter", "lookup", "index", "similarity"}
@@ -102,8 +102,80 @@ def vocabulary_links(sources):
             yield [symbol, *location, *ref]
 
 
+def _str_annotation(node):
+    return ((isinstance(node, ast.Name) and node.id == "str")
+            or (literal(node) and node.value == "str"))
+
+
+def _text_bindings(scope, returns_text):
+    """Single local definitions only. This is a review hint, not type inference."""
+    definitions = {}
+    writes = Counter()
+
+    def assign(target, value):
+        if isinstance(target, ast.Name):
+            definitions[target.id] = value
+        elif (isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List))
+              and len(target.elts) == len(value.elts)):
+            for left, right in zip(target.elts, value.elts):
+                assign(left, right)
+
+    def visit(node):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            writes[node.name] += 1
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            writes[node.id] += 1
+        elif isinstance(node, ast.arg):
+            writes[node.arg] += 1
+            if _str_annotation(node.annotation):
+                definitions[node.arg] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                assign(target, node.value)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            assign(node.target, node.value)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for child in ast.iter_child_nodes(scope):
+        visit(child)
+
+    def is_text(node, depth=0):
+        if depth > 8:
+            return False
+        if isinstance(node, ast.Name):
+            value = definitions.get(node.id)
+            return (writes[node.id] == 1 and value is not None and value.lineno < node.lineno
+                    and is_text(value, depth + 1))
+        if isinstance(node, (ast.JoinedStr, ast.arg)) or literal(node):
+            return True
+        if not isinstance(node, ast.Call):
+            return False
+        f = node.func
+        if isinstance(f, ast.Name):
+            return f.id in (returns_text | {"str"}) and not writes[f.id]
+        if isinstance(f, ast.Attribute):
+            if f.attr in ("lower", "casefold", "upper", "strip", "lstrip", "rstrip", "join"):
+                return True
+            return f.attr == "sub" and isinstance(f.value, ast.Name) and f.value.id == "re"
+        return False
+
+    return is_text
+
+
 def python_sites(source, scopes):
-    def walk(n, scope):
+    tree = ast.parse(source)
+    returns_text = {node.name for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and _str_annotation(node.returns)}
+
+    def walk(n, scope, is_text):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            is_text = _text_bindings(n, returns_text)
+        elif isinstance(n, (ast.ClassDef, ast.Lambda)):
+            is_text = None
         if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = (*scope, n.name)
             scopes[".".join(scope)] = n.lineno
@@ -129,6 +201,9 @@ def python_sites(source, scopes):
                 ):
                     kinds.discard("membership")
                     kinds.add("text_membership")
+                elif is_text and is_text(rhs):
+                    kinds.discard("membership")
+                    kinds.add("derived_text_membership")
         if isinstance(n, ast.Subscript) and not isinstance(n.slice, ast.Slice):
             kinds.add("index")
         if literal(n) and re.search(r"\b(?:LIKE|GLOB|REGEXP|ILIKE)\s+['?:%$]", n.value, re.I):
@@ -138,8 +213,8 @@ def python_sites(source, scopes):
             for op in sorted(kinds):
                 yield n.lineno, ".".join(scope) or "<module>", op, expr
         for child in ast.iter_child_nodes(n):
-            yield from walk(child, scope)
-    yield from walk(ast.parse(source), ())
+            yield from walk(child, scope, is_text)
+    yield from walk(tree, (), None)
 
 
 def other_sites(path, source):
