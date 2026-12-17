@@ -1,6 +1,6 @@
 # Scripts
 
-[Matching map and normalization contract](../docs/spec/normalization.md) · [Inventory and comparison tool](validation/matching_map.py)
+[Matching map and normalization contract](../docs/spec/normalization.md) · [Inventory and comparison tool](validation/matching_map.py) · [Pair outcomes and spec check](validation/pair_outcomes.py)
 
 [Offline wording probes, token loss and source inventory](../docs/validation/wording-invariance.md)
 

@@ -1,0 +1,134 @@
+id: normalization-disputes-2026-12-17
+status: open log; an entry is closed only by a recorded decision, never by a run result alone
+protocol: specs/whole-system/normalization-benchmark-2026-12-17.yaml
+# fields: id, family (protocol key), pair, question, options, interim (what the pilot does until decided),
+# blocks (what waits on the decision), decide (who/what can settle it)
+entries:
+  - id: D01
+    family: time_point
+    pair: ["1 month", "30 days"]
+    question: >
+      The normalization obligation treats these as distinct (calendar vs elapsed). The CT.gov version matcher
+      (scripts/data/ctgov_version_match.py) uses a 30.44-day month and a 10% tolerance, so "3 months" and
+      "13 weeks" are 'equivalent' there. Which rule holds for registry time points?
+    options: [distinct always, equivalent under a named visit-window profile, same]
+    interim: report as relation 'equivalent' with profile ctgov-visit-window-10pct; never as 'same'; quantities stay distinct
+    blocks: [time_point family expected values in P1, the 'equivalent' share of CT.gov acceptance candidates]
+    decide: method owner, after the model acceptance pass reports how often 'equivalent' pairs are judged same
+  - id: D02
+    family: collision
+    pair: ["trial", "trail"]
+    question: A typo that yields another valid word cannot be told from intent without outside evidence. Credit literal reading or recovery?
+    options: [literal is correct, recovery is correct, both acceptable if flagged]
+    interim: literal credited; recovery reported as recovered_unconfirmed, not failed, except in protected families where it is a failure
+    blocks: [collision guard scoring]
+    decide: method owner
+  - id: D03
+    family: entity_symbol
+    pair: ["TP53", "Trp53"]
+    question: Gene symbol case and form carry species (human upper case, mouse first capital, different stems). Casefold merges forms; is a cross-species ortholog 'same'?
+    options: [distinct genes with an ortholog relation, same concept for the hypothesis, depends on the claim's species]
+    interim: distinct at S2/S3 with relation 'ortholog'; graph and Hyp-Arena keys must not casefold gene symbols
+    blocks: [entity profile for genes, longevity-kg alias keys that use NFKC+casefold]
+    decide: method owner with the graph schema
+  - id: D04
+    family: health_status
+    pair: ["healthy volunteers", "patients"]
+    question: >
+      A species alias table that maps 'patients', 'adults', 'men', 'women', 'volunteers' to Homo sapiens is correct
+      for species but erases sex and health status if the same key is used for population. Are these population
+      facets required in the graph key?
+    options: [species only, species plus sex and health status, full population facets]
+    interim: species key may use the alias; sex, health status and age are separate S4 qualifiers and must not be aliases
+    blocks: [sex and health_status families on the graph branch]
+    decide: graph schema owner
+  - id: D05
+    family: inference
+    pair: ["no significant difference", "no difference"]
+    question: In a results sentence, is 'no difference' a null finding, an absent effect or unclear? In a prediction field it is no_effect.
+    options: [same as non-significant, distinct, unresolved without statistics]
+    interim: same in prediction fields; in results status 'ambiguous' unless statistics are attached
+    blocks: [inference family in results text]
+    decide: method owner
+  - id: D06
+    family: modality
+    pair: ["The trial is powered to detect 500 steps.", "Power is sufficient to detect 500 steps."]
+    question: Design statement vs claimed sufficiency. Same fact?
+    options: [same, distinct (claim strength)]
+    interim: same at S4 (power target present); sufficiency is not checked by the normalizer
+    blocks: [none]
+    decide: method owner
+  - id: D07
+    family: translation
+    pair: ["v1 translations", "independent translations"]
+    question: v1 translations were written by the same author as the expected values. Who provides independent translations for P2 without a paid service?
+    options: [native speaker review per language, second independent author, accept author translations for dev only]
+    interim: P1 uses author translations and is labelled dev; P2 requires a reviewer per language
+    blocks: [P2]
+    decide: Daniil
+  - id: D08
+    family: synonym
+    pair: ["usual gait speed", "maximal walking speed"]
+    question: >
+      'walking speed', 'walking velocity' and 'gait speed' are the same construct only at the same pace
+      instruction. Is pace a required qualifier?
+    options: [same concept, same concept with pace qualifier, distinct]
+    interim: same at S3 when pace is unstated on both sides; distinct when pace differs
+    blocks: [outcome_instrument and synonym seeds]
+    decide: method owner
+  - id: D09
+    family: unit_conversion
+    pair: ["12 months old mouse", "one year old mouse"]
+    question: Equal S4 age can still cross a category boundary at S5. Is a boundary flip at S5 a normalization failure or a category design issue?
+    options: [normalization failure, category design issue, report both]
+    interim: normalization passes if S4 equal; S5 boundary effects reported separately
+    blocks: [none]
+    decide: method owner
+  - id: D10
+    family: number_format
+    pair: ["1,500 mg", "1.500 mg"]
+    question: Decimal comma and thousands separators depend on locale; documents mix locales.
+    options: [locale from document language, locale only when stated, always ambiguous]
+    interim: ambiguous unless the section has an unambiguous number in the same format
+    blocks: [number_format family for de and es]
+    decide: method owner
+  - id: D11
+    family: unicode_whitespace
+    pair: ["5 µg (U+00B5)", "5 μg (U+03BC)"]
+    question: The contract restricts NFKC to search keys, but the micro sign and Greek mu must match for units; superscripts in m² must not become m2 in quotes.
+    options: [unit profile with an explicit mapping table, NFKC for units, no mapping]
+    interim: unit profile with an explicit table (micro sign, superscripts, minus sign); quotes untouched
+    blocks: [unit profile]
+    decide: method owner
+  - id: D12
+    family: sequence
+    pair: ["A and B", "A + B"]
+    question: When text does not say combined or sequential, which default?
+    options: [unordered combination, ambiguous, sequence in stated order]
+    interim: ambiguous with both candidates kept
+    blocks: [retrieval and novelty agent keys]
+    decide: method owner
+  - id: D13
+    family: same_meaning
+    pair: ["constant refusal", "robustness"]
+    question: Certification credits invariance only where a contrast is discriminated. A contrast can fail because of the other member alone. Certify per member instead?
+    options: [unit level (current), member level, both reported]
+    interim: unit level for decisions; member level reported in P1
+    blocks: [credited counts]
+    decide: after P1
+  - id: D14
+    family: abbreviation
+    pair: ["d = 0.6", "SMD = 0.6"]
+    question: Cohen's d, Hedges' g and generic SMD differ in correction; same quantity for effect class?
+    options: [same for effect class, distinct statistic]
+    interim: same at S5 (effect class), distinct at S4 (statistic kept)
+    blocks: [none]
+    decide: method owner
+  - id: D15
+    family: outcome_construct
+    pair: ["change from baseline in score at week 12", "score at week 12"]
+    question: CT.gov acceptance RULES.md treats these as possibly the same when the plan measures the same scale at the same time; the normalization protocol lists change vs value under outcome_construct. One rule for both?
+    options: [distinct, same when the analysis adjusts for baseline, ambiguous]
+    interim: distinct at S4 with relation 'derivation_differs'; acceptance labels keep their own rule and cite it
+    blocks: [outcome_construct seeds]
+    decide: method owner

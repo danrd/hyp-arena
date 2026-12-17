@@ -1,6 +1,6 @@
 # Спецификации проверок
 
-[Контракт нормализации и контрольные пары](whole-system/normalization-2026-12-17.yaml) · [Проект спецификации](../docs/spec/normalization.md)
+[Контракт нормализации и контрольные пары](whole-system/normalization-2026-12-17.yaml) · [Проект спецификации](../docs/spec/normalization.md) · [Бенчмарк нормализации v2](whole-system/normalization-benchmark-2026-12-17.yaml) · [Спорные случаи](whole-system/normalization-disputes-2026-12-17.yaml)
 
 [Инвариантность формулировок](whole-system/wording-invariance-2026-12-17.yaml) · [Потеря слов](whole-system/wording-token-loss-2026-12-17.yaml) · [Статус и методика](../docs/validation/wording-invariance.md)
 
