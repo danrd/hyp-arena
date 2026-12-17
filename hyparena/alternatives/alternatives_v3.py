@@ -21,6 +21,7 @@ MAX_ABSTRACTS = 25
 GROUNDED_VERSION = "v3"
 I_TRIAL_A_REF = 0.50
 I_TRIAL_TOP_K = 3
+I_TRIAL_PROPOSED_FALLBACK_A = 0.25
 
 _ALT_STOPWORDS = frozenset({
     "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "than",
@@ -533,13 +534,19 @@ def trial_informativeness(
     exclude_methodological: bool = True,
     mechanistic_context: Optional[bool] = None,
     implementation: Optional[dict] = None,
+    fallback_a: float = I_TRIAL_PROPOSED_FALLBACK_A,
 ) -> dict:
     """Smoothed trial informativeness `I_trial = Σ(a_g · d_g) / (Σ a_g + A_ref)` after deduplication.
 
     Selection rule when `top_k` is set: keeps the Top-`top_k` highest-support discriminated groups (`d > 0`)
     PLUS all open competing groups (`d == 0`), preventing both weak-row spamming and hiding a strong open
-    competitor behind closed alternatives. Returns `status = 'unassessed'` and `I_trial = None` when no
-    supported alternative exists.
+    competitor behind closed alternatives.
+
+    When substantive competing alternatives were proposed (`len(groups) > 0`) yet none received direct
+    supporting literature records (`sum(a) == 0`), each unique group receives a weak fallback prior weight
+    `fallback_a` (default `0.25`, `i_basis = 'proposed_prior_fallback'`) so the experiment's discrimination
+    is still assessed instead of collapsing to `i_unassessed`. Returns `status = 'unassessed'` and
+    `I_trial = None` only when literally zero non-methodological alternatives exist (or `fallback_a <= 0`).
     """
     from hyparena.scoring import v3_extra
 
@@ -561,8 +568,16 @@ def trial_informativeness(
         mechanistic_context=mechanistic_context,
     )
     supported = [g for g in groups if g["a"] > 0.0]
+    i_basis = "literature_supported"
+    n_fallback = 0
 
-    open_groups = [g for g in supported if g["d"] < 1.0]
+    active_groups = supported
+    if not active_groups and groups and fallback_a > 0.0:
+        active_groups = [{**g, "a": round(float(fallback_a), 4), "prior_fallback": True} for g in groups]
+        i_basis = "proposed_prior_fallback"
+        n_fallback = len(active_groups)
+
+    open_groups = [g for g in active_groups if g["d"] < 1.0]
     strongest_open = None
     if open_groups:
         top_open = max(open_groups, key=lambda g: (1 if g["d"] == 0.0 else 0, g["a"] * (1.0 - g["d"]), g["a"]))
@@ -577,9 +592,10 @@ def trial_informativeness(
             "loophole": top_open["loophole"],
         }
 
-    if not supported:
+    if not active_groups:
         return {
             "status": "unassessed",
+            "i_basis": "no_alternatives_proposed" if not groups else "no_supported_alternatives",
             "I_trial": None,
             "I_alt": None,
             "A_ref": a_ref,
@@ -589,16 +605,17 @@ def trial_informativeness(
             "n_raw": len(raw_alts),
             "n_dedup": len(groups),
             "n_supported": 0,
+            "n_fallback": 0,
             "n_used": 0,
             "strongest_open_competitor": None,
             "groups": groups,
         }
 
     if top_k is None:
-        used = sorted(supported, key=lambda g: (-g["a"], g["d"], g["id"]))
+        used = sorted(active_groups, key=lambda g: (-g["a"], g["d"], g["id"]))
     else:
-        closed_or_weak = sorted([g for g in supported if g["d"] > 0.0], key=lambda g: (-g["a"], g["d"], g["id"]))[:top_k]
-        fully_open = sorted([g for g in supported if g["d"] == 0.0], key=lambda g: (-g["a"], g["id"]))
+        closed_or_weak = sorted([g for g in active_groups if g["d"] > 0.0], key=lambda g: (-g["a"], g["d"], g["id"]))[:top_k]
+        fully_open = sorted([g for g in active_groups if g["d"] == 0.0], key=lambda g: (-g["a"], g["id"]))
         used = sorted([*closed_or_weak, *fully_open], key=lambda g: (-g["a"], g["d"], g["id"]))
 
     total_a = sum(g["a"] for g in used)
@@ -608,6 +625,7 @@ def trial_informativeness(
 
     return {
         "status": "assessed",
+        "i_basis": i_basis,
         "I_trial": i_trial,
         "I_alt": i_alt,
         "A_ref": a_ref,
@@ -617,6 +635,7 @@ def trial_informativeness(
         "n_raw": len(raw_alts),
         "n_dedup": len(groups),
         "n_supported": len(supported),
+        "n_fallback": n_fallback,
         "n_used": len(used),
         "strongest_open_competitor": strongest_open,
         "groups": used,

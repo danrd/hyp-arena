@@ -30,6 +30,32 @@ _REGISTRY_ID_RE = re.compile(
     r"^(?:NCT\d{6,10}|ISRCTN\d{6,10}|EUCT[\w-]+|\d{4}-\d{6}-\d{2}|CTRI/[\w/-]+|ACTRN\d+|UMIN\d+|ChiCTR[\w-]+|DRKS\d+|JPRN-[\w-]+)$",
     re.IGNORECASE,
 )
+MIN_NOVELTY_PAPERS_FOR_MAX_GAP = 3
+_PHASE1_OR_PK_RE = re.compile(
+    r"\b(?:early\s+)?phase\s*(?:1|i)\b(?!\s*[/\-]\s*(?:2|ii))|\b(?:phase1|early_phase1)\b"
+    r"|\b(?:pharmacokinetic|bioequivalence|dose[\-\s]escalation|first[\-\s]in[\-\s]human)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_phase1_or_pk_registry(cited: dict[str, Any]) -> bool:
+    """True when an unposted registry record is explicitly Phase 1 / PK / bioequivalence / safety-only."""
+    phases = cited.get("phase") or cited.get("phases") or ""
+    if isinstance(phases, (list, tuple, set)):
+        phase_str = " ".join(str(x) for x in phases)
+    else:
+        phase_str = str(phases)
+    hay = f"{phase_str} {cited.get('title') or ''} {cited.get('text') or ''}"
+    if re.search(r"\bphase\s*(?:2|3|4|ii|iii|iv)\b|\bphase[234]\b", hay, re.IGNORECASE):
+        return False
+    return bool(_PHASE1_OR_PK_RE.search(hay))
+
+
+def _is_non_interventional_registry(cited: dict[str, Any]) -> bool:
+    """True when an unposted registry record is explicitly observational / non-interventional."""
+    st = str(cited.get("study_type") or "").strip().lower()
+    des = str(cited.get("design") or "").strip().lower()
+    return st == "observational" or des == "observational"
 
 
 def normalize_precedent_source_id(raw: Any) -> tuple[str, str]:
@@ -204,25 +230,39 @@ def verify_and_reduce_novelty_v52(
     *,
     papers: list[dict[str, Any]],
     biblio: Optional[dict[str, Any]] = None,
+    exclude_source_ids: Optional[set[str]] = None,
 ) -> dict[str, Any]:
-    """Deterministically verify cited PMID or pre-cutoff registry results ID & verbatim quote and compute unified v5.2 `total_gap`."""
+    """Deterministically verify cited PMID or pre-cutoff registry precedent & verbatim quote and compute v5.2 `total_gap`."""
     guards: list[str] = []
+    excluded_ids: set[str] = set()
+    for raw_ex in exclude_source_ids or set():
+        ex_norm, _ = normalize_precedent_source_id(raw_ex)
+        if ex_norm:
+            excluded_ids.add(ex_norm.upper())
+
     paper_by_id: dict[str, dict[str, Any]] = {}
+    unique_paper_keys: set[str] = set()
     for p in papers or []:
         if not isinstance(p, dict):
             continue
+        canonical_p_key = ""
         for key in ("pmid", "source_id", "registry_id", "record_id"):
             val = p.get(key)
             if not val:
                 continue
             raw_k = str(val).strip()
             norm_k, _ = normalize_precedent_source_id(raw_k)
+            if not canonical_p_key and (norm_k or raw_k):
+                canonical_p_key = (norm_k or raw_k).upper()
             if raw_k:
                 paper_by_id[raw_k] = p
                 paper_by_id[raw_k.upper()] = p
             if norm_k:
                 paper_by_id[norm_k] = p
                 paper_by_id[norm_k.upper()] = p
+        if canonical_p_key and canonical_p_key not in excluded_ids:
+            unique_paper_keys.add(canonical_p_key)
+    n_papers_checked = len(unique_paper_keys)
 
     claim_sys = str(raw_signals.get("claim_system") or "human_in_vivo").strip().lower()
     if claim_sys not in CLAIM_SYSTEM_VALUES:
@@ -253,14 +293,31 @@ def verify_and_reduce_novelty_v52(
         or paper_by_id.get(str(raw_input_id).strip())
     ) if norm_id else None
 
-    if norm_id and cited is None:
+    if norm_id and norm_id.upper() in excluded_ids:
+        guards.append("self_registry_precedent_dropped")
+        norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
+    elif norm_id and cited is None:
         guards.append("unverified_precedent_pmid_dropped" if src_type == "pmid" else "unverified_precedent_source_dropped")
         norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
     elif cited is not None:
+        dropped_unposted = False
         if src_type == "registry" and (cited.get("has_results") is False or cited.get("results_posted") is False):
-            guards.append("registry_without_posted_results_dropped")
-            norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
-        else:
+            if _is_phase1_or_pk_registry(cited):
+                guards.append("registry_phase1_without_results_dropped")
+                norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
+                dropped_unposted = True
+            elif _is_non_interventional_registry(cited):
+                guards.append("registry_non_interventional_without_results_dropped")
+                norm_id, src_type, p_sys, p_cond, p_fac, mat, p_quote = "", "", "none", "none", "none", "none", ""
+                dropped_unposted = True
+            else:
+                # Pre-cutoff interventional Phase 2/3 registry protocol without posted results still proves
+                # the question was already asked before cutoff (never established_same_level since unposted).
+                guards.append("registry_unposted_precedent_admitted")
+                if mat == "established_same_level":
+                    mat = "early_same_level"
+                    guards.append("registry_unposted_maturity_capped")
+        if not dropped_unposted:
             norm_paper = _norm(str(cited.get("text") or ""))
             if p_quote and norm_paper and not _span_grounded(p_quote, norm_paper):
                 guards.append("ungrounded_precedent_quote_cleared")
@@ -293,9 +350,15 @@ def verify_and_reduce_novelty_v52(
         n_xy=n_xy,
         n_xy_rct=n_rct,
     )
+    thin_packet = bool(proj["total_gap"] == 5 and n_papers_checked < MIN_NOVELTY_PAPERS_FOR_MAX_GAP)
+    if thin_packet:
+        guards.append("thin_literature_packet")
     return {
         **proj,
         "claim_system": claim_sys,
+        "n_papers_checked": n_papers_checked,
+        "thin_packet": thin_packet,
+        "novelty_confidence": "low_thin_packet" if thin_packet else "normal",
         "closest_precedent": {
             "pmid": norm_id if src_type == "pmid" else None,
             "source_id": norm_id or None,
@@ -417,4 +480,20 @@ def assess_novelty_v52(
         except Exception:  # noqa: BLE001 - PubMed hiccup never fails a card; falls back to band midpoint
             biblio = None
 
-    return verify_and_reduce_novelty_v52(raw_dict, papers=papers, biblio=biblio)
+    own_ids: set[str] = set()
+    reg_dict = None
+    if isinstance(card, dict):
+        cid = str(card.get("id") or "")
+        reg_dict = (card.get("decisive_experiment") or {}).get("registry")
+    else:
+        cid = str(getattr(card, "id", "") or "")
+        de = getattr(card, "decisive_experiment", None)
+        reg_dict = getattr(de, "registry", None) if de is not None else None
+    for cand_id in (cid, (reg_dict or {}).get("nct_id") if isinstance(reg_dict, dict) else None):
+        n_id, s_tp = normalize_precedent_source_id(cand_id)
+        if n_id and s_tp == "registry":
+            own_ids.add(n_id)
+
+    return verify_and_reduce_novelty_v52(
+        raw_dict, papers=papers, biblio=biblio, exclude_source_ids=own_ids or None
+    )

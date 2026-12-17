@@ -761,31 +761,64 @@ def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> 
         or _PROTOCOL_MDE_RE.search(exp_txt)
     )
 
+    sys_name = str(e.system or "unknown").lower()
+    is_ex_vivo = is_human_ex_vivo(card, None) or (
+        sys_name == "human" and any(tok in exp_txt.lower() for tok in EX_VIVO_TOKENS)
+    )
+    is_human_clinical = (sys_name == "human") and (not is_ex_vivo)
+    # Human clinical trials must resolve at least moderate effects (d_min_80power <= 0.65);
+    # preclinical / ex-vivo models typically target larger effects (d_min_80power <= 1.0).
+    adequate_classes = ("high", "moderate") if is_human_clinical else ("high", "moderate", "coarse")
+    precision_adequate = precision_class in adequate_classes
+    typical_effect_underpowered = bool(
+        n_unit is not None and n_unit >= 2 and not precision_adequate
+    )
+
     if has_protocol_target:
         tier = "protocol_target"
         mde_source = "protocol"
         clinical_mde_known = True
-        null_inference_supported = bool(n_unit is not None and n_unit >= 2)
+        null_inference_supported = bool(
+            n_unit is not None and n_unit >= 2 and precision_adequate
+        )
+        null_inference_reason = (
+            "protocol_target_powered"
+            if null_inference_supported
+            else (
+                "protocol_target_missing_n"
+                if (n_unit is None or n_unit < 2)
+                else f"protocol_target_underpowered:{precision_class}"
+            )
+        )
     elif mcid_match is not None:
         tier = "mcid_catalog"
         mde_source = "mcid_catalog"
         clinical_mde_known = True
-        # Guard: bare underpowered N (e.g. 12 vs 12) on an MCID-catalog endpoint cannot support null inference
+        # Guard: underpowered N on an MCID-catalog endpoint cannot support null inference
         null_inference_supported = bool(
-            n_unit is not None
-            and n_unit >= 2
-            and precision_class not in ("underpowered_for_typical", "unknown")
+            n_unit is not None and n_unit >= 2 and precision_adequate
+        )
+        null_inference_reason = (
+            "mcid_catalog_powered"
+            if null_inference_supported
+            else (
+                "mcid_catalog_missing_n"
+                if (n_unit is None or n_unit < 2)
+                else f"mcid_catalog_underpowered:{precision_class}"
+            )
         )
     elif n_unit is not None and n_unit >= 2:
         tier = "resolvable_d_only"
         mde_source = "standardized_d_only"
         clinical_mde_known = False
         null_inference_supported = False
+        null_inference_reason = "no_protocol_target_or_mcid"
     else:
         tier = "unknown"
         mde_source = "unknown"
         clinical_mde_known = False
         null_inference_supported = False
+        null_inference_reason = "missing_n_and_mde"
 
     exp_unit = (getattr(e, "experimental_unit", "") or "").strip()
     pseudorepl = any(tok in exp_txt.lower() for tok in _PSEUDOREPL_TOKENS) or (
@@ -798,6 +831,8 @@ def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> 
         "mde_source": mde_source,
         "clinical_mde_known": clinical_mde_known,
         "null_inference_supported": null_inference_supported,
+        "null_inference_reason": null_inference_reason,
+        "typical_effect_underpowered": typical_effect_underpowered,
         "design_pairing": "paired" if is_paired else "parallel",
         "arm_count": arm_count,
         "n_per_contrast_unit": n_unit,
