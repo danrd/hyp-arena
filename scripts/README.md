@@ -1,5 +1,7 @@
 # Scripts
 
+[Offline wording probes, token loss and source inventory](../docs/validation/wording-invariance.md)
+
 Calculations behind the checks in [`specs/`](../specs/README.md) and the benchmark runs. Run from the repository root as modules,
 e.g. `python -m scripts.search.bench_search score`. Folders follow the stages of the system, as in `specs/` (`whole_system`
 here is `whole-system` there: a Python package name cannot contain a hyphen). Data are in the private `longevity-kg`.

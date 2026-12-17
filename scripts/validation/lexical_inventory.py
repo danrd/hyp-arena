@@ -44,9 +44,11 @@ def categories(n):
             yield "field"
     elif isinstance(n, ast.Compare):
         if any(isinstance(op, (ast.In, ast.NotIn)) for op in n.ops):
-            yield "membership"
+            yield "literal_membership" if literal(n.left) else "membership"
         if any(isinstance(op, (ast.Eq, ast.NotEq)) for op in n.ops):
             yield "literal_equality" if any(map(literal, [n.left, *n.comparators])) else "other_equality"
+    elif isinstance(n, ast.Constant) and literal(n) and re.search(r"[aA]-[zZ]", n.value):
+        yield "ascii_range_candidate"
     elif isinstance(n, ast.MatchValue) and literal(n.value):
         yield "literal_case"
     elif isinstance(n, (ast.List, ast.Set, ast.Tuple, ast.Dict)):
@@ -104,6 +106,7 @@ def inventory(root, sources, trace, writer):
         hits = scan(data.decode("utf-8-sig"))
         seen = set(trace.get(name, []))
         info["hits"] = len(hits)
+        info["categories"] = Counter(hit[3] for hit in hits)
         info["visited_sites"] = sum(line in seen for line, *_ in hits) if trace else None
         for line, col, scope, kind, excerpt in hits:
             counts[kind] += 1
