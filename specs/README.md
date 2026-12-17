@@ -66,6 +66,7 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`v60-method-revision-2026-12-17`](scoring/v60-method-revision-2026-12-17.yaml) | замороженная спецификация Method v6.0 перед большим бенчмарком (закрытие Б1–Б7 ревью, ограниченный fallback `I_trial <= 0.15`, сквозной `unposted_trials` в `novelty_v52`, порог `null_inference` и фикс `is_human_ex_vivo`, суммарная мощность независимых нулевых РКИ в `strong_refutation`, строгий направленный `related`) | принято (v6.0) |
 | [`v313-calibration-and-pilots-2026-11-22`](scoring/v313-calibration-and-pilots-2026-11-22.yaml) | калибровка и holdout-проверка правок v3.13 (чек-лист клеток, CT.gov fallback, `N = None`, `endpoint_clinical`, `paper_outcomes/v2`, Канал Б для нелекарственных средств) | принято (v3.13) |
 | [`record-weight-2026-11-08`](scoring/record-weight-2026-11-08.yaml) | вес записи по образцу GRADE (дизайн, размер, эффект, близость к утверждению) | принято (v3.6) |
 | [`link-scoring-2026-11-08`](scoring/link-scoring-2026-11-08.yaml) | одна знаковая ось звена, вес нулевого результата по мощности | принято (v3.5) |
