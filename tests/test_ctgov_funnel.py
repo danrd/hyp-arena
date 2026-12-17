@@ -145,3 +145,14 @@ def test_value_pair_tie_is_not_resolved():
     tie = {"classes": [{"categories": [{"measurements": [
         {"groupId": "A", "value": "5.5"}, {"groupId": "B", "value": "3.5"}, {"groupId": "C", "value": "1.5"}]}]}]}
     assert pair_by_value({"metric": "mean_difference", "value": 2.0}, tie) == (None, "value_pairs_2")
+
+
+def test_orientation_of_group_table_draft():
+    from scripts.data.ctgov_funnel import orientation
+    arms = [{"label": "Placebo", "type": "PLACEBO_COMPARATOR"}, {"label": "Compound A", "type": "EXPERIMENTAL"}]
+    e = {"value": -2.0, "lower": -3.0, "upper": -1.0}
+    o = orientation(e, ["Placebo", "Compound A"], arms)
+    assert o == {"how": "experimental_minus_comparator", "value": 2.0, "lower": 1.0, "upper": 3.0}
+    assert orientation(e, ["Compound A", "Placebo"], arms)["value"] == -2.0
+    both = [{"label": "A", "type": "EXPERIMENTAL"}, {"label": "B", "type": "EXPERIMENTAL"}]
+    assert orientation(e, ["A", "B"], both)["how"] == "registry_order_first_minus_second"

@@ -8,11 +8,13 @@
 
 Steps, in order; a trial stops at the first step it does not pass. Only a provable cause excludes a trial:
   1 ledger_state   released (already a benchmark point: out of the new pool) | blocked (critical error confirmed) -> exclude
-  2 estimate       stage candidate / verified_draft / draft has an accepted estimate; other stages -> queue
+  2 estimate       stage candidate / verified_draft / draft has an accepted estimate, or group_recomputed a draft
+                   computed from one posted group table (ctgov_group_estimate); other stages -> queue
   3 date_gate      G3 passes; G1 (record first posted on/after disclosure) and G2 (posted after primary completion)
                    -> exclude from the registry route (reversible with an independently dated protocol or SAP)
   4 target         at least one target outcome derived from the estimates; else queue
-  5 archive_copy   archive index search done and a copy before disclosure found; not searched / none found -> queue
+  5 archive_copy   archive index search done and a copy before disclosure found, or an AACT snapshot of the record
+                   before disclosure (a batch built from ctgov_aact_versions); not searched / none found -> queue
                    (the index shows the nearest copy, so "none found" is not "none exists")
   6 snapshot       trial assigned to a download batch and a snapshot with primary outcomes saved before disclosure;
                    else queue (cause per capture is not kept by the batches: no outcome section, network error)
@@ -25,7 +27,8 @@ Steps, in order; a trial stops at the first step it does not pass. Only a provab
   9 metadata       population, arms and comparison groups of the historical version vs the estimate (ctgov_record_meta
                    rows): the estimate's two groups mapped one-to-one to planned arms by an equal or contained label,
                    or (--rules) by an exact copy of the arm description in the group description; without the rows
-                   every trial reaching it waits here
+                   every trial reaching it waits here. A group-table draft carries its two groups; once mapped, its
+                   sign is stated as experimental minus comparator when the plan arm types say so (orientation)
 Nothing is deleted: each record keeps every step it went through with its evidence (dates, capture URL and timestamp,
 snapshot source and date, planned and target outcome text, estimate numbers), the stop step, the decision
 (exclude / queue / wait) and the rule version, so a changed rule re-derives the same file.
@@ -42,10 +45,11 @@ from pathlib import Path
 from scripts.data.ctgov_plan_gate import norm
 from scripts.data.ctgov_version_match import GRADES
 
-RULE_VERSION = "ctgov-funnel/4 2026-12-17"
+RULE_VERSION = "ctgov-funnel/5 2026-12-17"
 STEPS = ["ledger_state", "estimate", "date_gate", "target", "archive_copy", "snapshot", "version", "estimate_data",
          "metadata", "final"]
-WITH_ESTIMATE = {"candidate", "verified_draft", "draft"}
+WITH_ESTIMATE = {"candidate", "verified_draft", "draft", "group_recomputed"}   # the last: ctgov_group_estimate drafts
+COMPARATOR = {"PLACEBO_COMPARATOR", "SHAM_COMPARATOR", "NO_INTERVENTION", "ACTIVE_COMPARATOR"}
 PASS_GRADES = ("exact", "exact_normalized", "exact_rule")
 
 
@@ -244,7 +248,7 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
              needed="arms, eligibility/population and the compared groups of the historical version")
         return rec
     src = best.get("version_source") or ""
-    m = re.search(r"/web/(\d{14})", src)
+    m = re.search(r"(?:/web/|#aact=)(\d{14})", src)     # archived page or AACT snapshot (ctgov_aact_versions)
     meta = META.get((nct, m.group(1))) if m else None
     if meta is None:
         why = "legacy_version_metadata_pending_raw" if best.get("version_kind") == "legacy_html" else "version_metadata_missing"
@@ -254,12 +258,15 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
         step("metadata", "queue", "version_metadata_parse_error", version_source=src, error=meta["parse_error"])
         return rec
     rec["plan_meta"] = {"public_date": meta.get("public_date"), "kind": meta.get("kind"), **completeness_of(meta)}
-    res = RESULTS.get(nct)
-    if res is None or res.get("error"):
-        step("metadata", "wait", "results_groups_not_fetched" if res is None else "results_groups_fetch_error",
-             error=(res or {}).get("error"))
-        return rec
-    groups, how = estimate_groups(e, res)
+    if e.get("groups"):          # a draft computed from one group table carries its two groups
+        groups, how = e["groups"], "computed_from_group_table"
+    else:
+        res = RESULTS.get(nct)
+        if res is None or res.get("error"):
+            step("metadata", "wait", "results_groups_not_fetched" if res is None else "results_groups_fetch_error",
+                 error=(res or {}).get("error"))
+            return rec
+        groups, how = estimate_groups(e, res)
     if not groups:
         step("metadata", "queue", "semantic:estimate_groups_unresolved", how=how)
         return rec
@@ -279,6 +286,8 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
     targets_ = [x["arm"] for x in mapping]
     if all(k in ("equal", "contained", "description") for k in kinds) and len(set(targets_)) == len(targets_):
         how9 = "equal" if all(k == "equal" for k in kinds) else ("description" if "description" in kinds else "contained")
+        if e.get("groups"):
+            ev9["orientation"] = orientation(e, targets_, arms)
         step("metadata", "pass", "groups_mapped_" + how9, **ev9)
         rec.update(stop_step="final", decision="ready_for_model_acceptance", reason="all deterministic checks passed")
         return rec
@@ -402,6 +411,20 @@ def map_groups(groups: list[dict], arms: list[dict]) -> list[dict]:
         else:
             out.append({"group": g.get("title"), "arm": None, "how": "ambiguous" if (co or de) else "none"})
     return out
+
+
+def orientation(e: dict, mapped_arms: list, arms: list[dict]) -> dict:
+    """A draft is computed first group minus second (registry order). With one EXPERIMENTAL arm and one comparator arm
+    (placebo, sham, active, no intervention) it is stated as experimental minus comparator; otherwise the registry
+    order is kept and named."""
+    kind = {a.get("label"): (a.get("type") or "").upper() for a in arms}
+    k = [kind.get(a) for a in mapped_arms]
+    val = {x: e.get(x) for x in ("value", "lower", "upper")}
+    if k == ["EXPERIMENTAL"] + [k[1]] and k[1] in COMPARATOR:
+        return {"how": "experimental_minus_comparator", **val}
+    if len(k) == 2 and k[0] in COMPARATOR and k[1] == "EXPERIMENTAL":
+        return {"how": "experimental_minus_comparator", "value": -val["value"], "lower": -val["upper"], "upper": -val["lower"]}
+    return {"how": "registry_order_first_minus_second", "arm_types": k, **val}
 
 
 def _numbers_differ(a: str | None, b: str | None) -> bool:
