@@ -1,5 +1,7 @@
 # Scripts
 
+[Matching map and normalization contract](../docs/spec/normalization.md) · [Inventory and comparison tool](validation/matching_map.py)
+
 [Offline wording probes, token loss and source inventory](../docs/validation/wording-invariance.md)
 
 Calculations behind the checks in [`specs/`](../specs/README.md) and the benchmark runs. Run from the repository root as modules,

@@ -1,5 +1,7 @@
 # Спецификации проверок
 
+[Контракт нормализации и контрольные пары](whole-system/normalization-2026-12-17.yaml) · [Проект спецификации](../docs/spec/normalization.md)
+
 [Инвариантность формулировок](whole-system/wording-invariance-2026-12-17.yaml) · [Потеря слов](whole-system/wording-token-loss-2026-12-17.yaml) · [Статус и методика](../docs/validation/wording-invariance.md)
 
 Спецификация — файл YAML с определениями проверки: вопрос, набор, меры и правило прохождения, записанные **до** расчёта;
