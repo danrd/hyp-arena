@@ -77,3 +77,20 @@ def test_bad_structure_and_duplicate_fields():
     assert run(doc)["status"] == "ambiguous_cell"
     measure["analyses"] = [None]
     assert run(doc)["status"] == "invalid_record"
+
+
+def test_typed_registry_preserves_raw_labels_and_statistic_gate():
+    doc = document()
+    outcome = doc["resultsSection"]["outcomeMeasuresModule"]["outcomeMeasures"][1]
+    outcome.update(timeFrame="Неделя 4", unitOfMeasure="μg / l")
+    opts = dict(time_frame="Week 4", unit="ug/L")
+    assert run(doc, **opts)["status"] == "wrong_time"
+    opts["normalize_headers"] = True
+    result = run(doc, **opts)
+    assert result["order"] == "higher" and result["scoring_eligible"] is False
+    assert [row["observed"] for row in result["headers"]] == ["Неделя 4", "μg / l"]
+    outcome["paramType"] = "MEDIAN"
+    assert run(doc, **opts)["status"] == "unsupported_statistic"
+    outcome["unitOfMeasure"] = "mg/L"
+    assert run(doc, **opts)["status"] == "wrong_unit"
+    assert run(doc, **opts, expected_sha256="bad")["status"] == "unverified"

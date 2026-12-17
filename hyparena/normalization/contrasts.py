@@ -81,13 +81,16 @@ def _cells(outcome, analysis, index, report):
                               for g in pair])
 
 
-def registry_means(raw, *, expected_sha256, nct, revision, cutoff, path, index, time_frame, unit):
+def registry_means(raw, *, expected_sha256, nct, revision, cutoff, path, index, time_frame, unit,
+                   normalize_headers=False):
     """Read an exact analysis pointer from a caller-verified CT.gov v2 snapshot.
 
     Compare the two printed means only. Neither an adjusted estimate nor a
     significance, benefit, effect direction or study-to-paper mapping is inferred.
     """
     report = dict(version=VERSION, path=path, nct=nct, revision=revision, time_frame=time_frame, unit=unit)
+    if normalize_headers:
+        report["scoring_eligible"] = False
     if not isinstance(raw, str) or not expected_sha256 or digest(raw) != expected_sha256:
         return dict(report, status="unverified")
     report["sha256"] = expected_sha256
@@ -113,10 +116,20 @@ def registry_means(raw, *, expected_sha256, nct, revision, cutoff, path, index, 
         outcome = outcomes[oi]
         if outcome.get("type") != "PRIMARY":
             return dict(report, status="wrong_outcome_type")
-        if not identifier(time_frame) or outcome.get("timeFrame") != time_frame:
-            return dict(report, status="wrong_time")
-        if not identifier(unit) or outcome.get("unitOfMeasure") != unit:
-            return dict(report, status="wrong_unit")
+        if normalize_headers:
+            from . import headers
+            report["headers"] = [
+                headers.compare("visit", time_frame, outcome.get("timeFrame")),
+                headers.compare("unit", unit, outcome.get("unitOfMeasure")),
+            ]
+            for match, reason in zip(report["headers"], ("wrong_time", "wrong_unit"), strict=True):
+                if match["status"] not in ("alias", "exact"):
+                    return dict(report, status=reason)
+        else:
+            if not identifier(time_frame) or outcome.get("timeFrame") != time_frame:
+                return dict(report, status="wrong_time")
+            if not identifier(unit) or outcome.get("unitOfMeasure") != unit:
+                return dict(report, status="wrong_unit")
         analyses = outcome.get("analyses")
         if not isinstance(analyses, list) or ai >= len(analyses):
             return dict(report, status="analysis_missing")

@@ -70,7 +70,7 @@ def _span(node, key, limit):
     return int(value)
 
 
-def _expand(section, section_path):
+def _expand(section, section_path, source_headers):
     """Grid slots point to original XML nodes, including repeated header slots."""
     rows = list(section)
     _check(0 < len(rows) <= 2000, "invalid_grid")
@@ -100,6 +100,10 @@ def _expand(section, section_path):
             items[cell] = dict(path=path, id=cell.get("id"), text=jats.inline(cell, omit={"xref"}),
                                row=r, column=col, rowspan=height, colspan=width,
                                notes=[n.get("rid") for n in cell.iter("xref")])
+            if source_headers and tag == "th":
+                # Never interpret a flattened subscript or an omitted child as a label.
+                _check(not len(cell), "header_markup")
+                items[cell]["source_text"] = cell.text or ""
             for rr in range(r, r + height):
                 for cc in range(col, col + width):
                     _check(cc not in grid[rr], "invalid_grid")
@@ -110,11 +114,11 @@ def _expand(section, section_path):
     return [[row[c] for c in range(width)] for row in grid], items
 
 
-def _project(table):
+def _project(table, source_headers):
     _check(len(table.findall("thead")) == 1 and len(table.findall("tbody")) == 1
            and all(c.tag in {"col", "colgroup", "thead", "tbody"} for c in table), "unsupported_table")
-    top, headers = _expand(table.find("thead"), "table/thead")
-    body, cells = _expand(table.find("tbody"), "table/tbody")
+    top, headers = _expand(table.find("thead"), "table/thead", source_headers)
+    body, cells = _expand(table.find("tbody"), "table/tbody", source_headers)
     _check(len(top[0]) == len(body[0]), "invalid_grid")
     # Bound expanded header references as well as the raw grid size.
     _check(len(body) * len(top[0]) * (len(top) + len(top[0])) <= 2_000_000, "unsupported_table")
@@ -142,7 +146,7 @@ def _project(table):
     return links
 
 
-def project(data, *, expected_sha256, pmid, pmcid, license_name, table_id):
+def project(data, *, expected_sha256, pmid, pmcid, license_name, table_id, source_headers=False):
     """Paths use ElementTree syntax relative to the uniquely selected table-wrap."""
     _check(isinstance(data, bytes) and jats.digest(data) == expected_sha256, "unverified")
     article = _article(data, pmid, pmcid, license_name)
@@ -154,7 +158,7 @@ def project(data, *, expected_sha256, pmid, pmcid, license_name, table_id):
                "unresolved_note")
     table = wrap.find("table")
     _check(table.find("tfoot") is None, "notes_require_review")
-    rows = _project(table)
+    rows = _project(table, source_headers)
     return dict(version=VERSION, sha256=expected_sha256, pmid=pmid, pmcid=pmcid, license=license_name,
                 table_id=table_id, caption=jats.inline(wrap.find("caption")), links=rows,
                 notes=[jats.inline(foot) for foot in notes],
