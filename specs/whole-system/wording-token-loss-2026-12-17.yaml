@@ -1,0 +1,20 @@
+id: wording-token-loss-dev-v1
+baseline: db4a59cc33cf92250de729799480dbd2e2780323
+status: synthetic development diagnostic, selected after inspecting ASCII regexes
+conditions: Each string is a whole meaningful content label. No model or search.
+languages: [en, ru, de, es, el, zh]
+concepts:
+  distance: [distance, расстояние, Distanz, distancia, απόσταση, 距离]
+  speed: [speed, скорость, Geschwindigkeit, velocidad, ταχύτητα, 速度]
+  mobility: [mobility, подвижность, Mobilität, movilidad, κινητικότητα, 活动能力]
+  strength: [strength, сила, Kraft, fuerza, δύναμη, 力量]
+paths:
+  - search.search_rank.query_terms
+  - search.search_rank.tokens
+  - alternatives.alternatives_v3._content_tokens
+  - evolution.evolution_rules._content
+metrics: >
+  Per path and language report empty outputs and equal nonempty token sets
+  for distinct concepts within that language. Empty/empty counts as loss only.
+  No equality across translations is expected. Partial truncation recorded as raw output only.
+decision: Zero losses and zero collisions required. No claim about retrieved papers or scores.

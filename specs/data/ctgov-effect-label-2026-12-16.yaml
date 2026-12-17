@@ -1,0 +1,52 @@
+name: ctgov-effect-label
+version: draft-1 2026-12-16
+status: draft — margins await the coordinator's approval; nothing is released with these labels
+code: scripts/data/ctgov_effect_label.py
+purpose: >
+  Three-class outcome label for a registry estimate that passed the dated-plan funnel (ctgov_funnel, step 8):
+  an effect, an informative null (the interval rules out any effect that would matter), or an insufficient
+  result (the interval is compatible both with no effect and with an effect that would matter). Without this
+  split a binary "null" mixes "does not work" with "did not find out", and the benchmark rewards predicting
+  trial size rather than the hypothesis.
+input:
+  estimate: the estimate the funnel recorded at step estimate_data (metric, value, lower, upper, pool, locator)
+  outcome_measure: the same outcome measure in the API v2 results section (groups, denominators, measurements,
+    dispersion, analyses with ciPctValue and dispersion)
+labels:
+  effect: the interval excludes the no-effect value. Sub-label effect_below_margin when the whole interval also
+    lies inside the margin (statistically clear, too small to matter).
+  informative_null: the interval includes the no-effect value and lies entirely inside the margin.
+  insufficient: the interval includes the no-effect value and reaches beyond the margin on at least one side.
+  no_basis: the interval includes the no-effect value but the estimate cannot be put on the scale the margin is
+    defined on (unknown metric family, no dispersion and no group sizes, ambiguous units). Never guessed.
+direction_of_benefit: not decided here. "effect" records the sign of the estimate only; which sign supports the
+  hypothesis is decided by reading the measure (model or hand stage), as in ctgov_recompute.
+families:
+  ratio:
+    metrics: hazard, odds, risk, rate ratios (any metric name with "ratio", HR, OR, RR, IRR)
+    no_effect: 1
+    margin: [0.8, 1.25]          # symmetric on the log scale
+    sensitivity: [[0.9, 1.111], [0.7, 1.429]]
+  risk_difference:
+    metrics: risk difference, difference in proportions
+    no_effect: 0
+    scale: proportion 0..1; a registry value on the percent scale is divided by 100 when the group proportions or
+      any bound above 1 show it; otherwise no_basis
+    margin: 0.05                 # absolute, ±5 percentage points
+    sensitivity: [0.02, 0.10]
+  mean_difference:
+    metrics: mean difference, least-squares mean difference, treatment difference on a MEAN/LEAST_SQUARES_MEAN measure
+    no_effect: 0
+    standardise: divide value and bounds by the pooled SD of the two compared groups
+    sd_sources (first available):
+      - group dispersion of the two compared groups (Standard Deviation; Standard Error × sqrt(n); 95% CI → SD)
+      - analysis dispersion (standard error of the difference) with group sizes
+      - back-calculation from the estimate's own interval and the group sizes: SD = SE / sqrt(1/n1 + 1/n2)
+    compared_groups: from the analysis groupIds; for a group-table estimate, the pair (and class) whose difference
+      of posted values reproduces the estimate; if no pair or several pairs reproduce it, sd source 1 is skipped
+    margin: 0.2                  # standardised mean difference
+    sensitivity: [0.1, 0.3]
+ci_level: the analysis ciPctValue when posted (a 90% interval inside the margin is the usual equivalence test);
+  otherwise the computed 95% interval
+reported_not_used: registry non-inferiority type and comment (a pre-specified margin when stated) — candidate for a
+  later rule that prefers the trial's own margin

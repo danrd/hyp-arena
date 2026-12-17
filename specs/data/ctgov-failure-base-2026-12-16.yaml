@@ -1,0 +1,49 @@
+name: ctgov-failure-base
+version: pilot 2026-12-16
+code: scripts/data/ctgov_failure_base.py
+purpose: >
+  Why a completed registry trial failed, from registry fields only, so that failure patterns of similar earlier trials
+  can be shown as records when a hypothesis is evaluated or generated. No model calls; no probabilities.
+input:
+  label: three-class effect label (ctgov-effect-label draft-1; margins not approved)
+  plan: design of the pre-disclosure plan version that passed the funnel (planned enrollment, arms, model)
+  current_record: API v2 status (overallStatus, whyStopped, dates), actual enrollment, participant flow, MeSH terms
+modes (first that holds):
+  effect: the interval excludes no effect (direction of benefit not decided here; may include harm)
+  futility_stop: stopped early for efficacy or futility
+  premise_refuted: informative null
+  execution_failure: insufficient, and stopped early for another reason, or actual enrollment < 0.8 x planned, or
+    attrition > 20% in the first period of the participant flow
+  design_failure: insufficient, no execution problem, planned precision coarse or worse (MDE at 80% power > 0.65 SD,
+    method's own classes)
+  insufficient_unexplained: insufficient without any of the above
+  unlabelled: no_basis label
+stop_reason_classes: efficacy_or_futility > safety > drug_supply > recruitment > funding_or_sponsor > logistics_or_staff > other
+  (keyword rules on whyStopped; first match)
+dated_similarity: >
+  For each trial, similar trials (sharing an intervention MeSH term and a condition MeSH term, or one of them, or a
+  condition ancestor) whose results were posted before this trial was first posted. Reported: share of insufficient
+  outcomes among trials whose earlier similar trials were mostly insufficient, against the rest. Only earlier results
+  are used, so the check is free of leakage by construction.
+limits: >
+  Pilot on the 2468 trials ready for model acceptance only (trials with posted results and a dated plan); trials
+  that never posted results are not here. Current record fields describe execution after the plan, not the plan.
+no_results_cohort:
+  code: scripts/data/ctgov_failure_nores.py
+  added: 2026-12-17 (coordinator's approval); the first cohort and the historical benchmark are not changed
+  membership: interventional trials with no posted results, status COMPLETED / TERMINATED / SUSPENDED / WITHDRAWN,
+    sharing an intervention MeSH term AND a condition MeSH term with a first-cohort trial (generic intervention terms
+    such as Standard of Care, Saline, Placebos, Control Groups excluded); first-cohort trials excluded
+  outcome: always not_posted. Absence of results is never a null outcome and never a refutation of a hypothesis.
+  stop_evidence:
+    confirmed: whyStopped is stated and matches a stop class (same keyword classes as the first cohort)
+    stated_unclassified: a reason is stated but matches no class
+    unknown: stopped without a stated reason
+    not_stopped: completed
+  status_group: completed_no_results | stopped_early | withdrawn_before_enrolment
+  dates: stop_known_by = last update post date (the reason was public no later than then); results_overdue_12m =
+    primary completion more than 12 months before the as-of date (descriptive; whether reporting was required is not
+    checked)
+  not_assessed: under-enrolment (no dated plan version), attrition (no participant flow without results)
+  dated_check: first-cohort trials are compared with look-alikes of this cohort whose stop status was public before
+    the first-cohort trial was first posted
