@@ -72,3 +72,35 @@ def test_no_version_is_not_negative_and_switch_is_kept():
     assert r1["grade"] == "exact" and r1["version_date"] == "2018-01-01" and r1["latest_grade"] == "discrepancy"
     assert r1["n_versions_before"] == 2
     assert rows[1]["grade"] == "no_version"
+
+
+def test_missing_planned_time_frame_is_never_a_match():
+    from scripts.data.ctgov_version_match import grade_pair, timeframe_relation
+    missing = {"measure": "Hemoglobin change", "timeFrame": None, "time_frame_missing": True}
+    assert timeframe_relation("12 weeks", "") == "missing_in_plan"
+    assert timeframe_relation("", "") == "missing_in_plan"
+    g, ev = grade_pair({"outcome": "Hemoglobin change", "timeframe": "12 weeks"}, missing)
+    assert g == "unclear" and "missing in plan" in ev["reason"] and not ev["timeframe_checked"]
+    g, ev = grade_pair({"outcome": "Hemoglobin change", "timeframe": ""}, missing)       # both empty: not exact
+    assert g == "unclear" and ev["planned_time_frame_missing"]
+    g, ev = grade_pair({"outcome": "Change in hemoglobin concentration", "timeframe": "Week 12"},
+                       {"measure": "Change in hemoglobin concentration level", "timeFrame": None, "time_frame_missing": True})
+    assert g == "paraphrase" and not ev["timeframe_checked"] and ev["planned_time_frame_missing"]
+    # an empty string time frame counts as missing too (API rows without the field)
+    g, _ = grade_pair({"outcome": "Hemoglobin change", "timeframe": ""}, {"measure": "Hemoglobin change", "timeFrame": ""})
+    assert g != "exact"
+
+
+def test_funnel_sub_reasons_for_missing_time_frame():
+    from scripts.data.ctgov_funnel import version_subreason
+    assert version_subreason({"grade": "unclear", "evidence": {"reason": "same outcome, time frame missing in plan"}}, []) \
+        == "unclear_time_missing_in_plan"
+    assert version_subreason({"grade": "paraphrase", "evidence": {"timeframe_checked": False,
+                                                                  "planned_time_frame_missing": True}}, []) \
+        == "paraphrase_time_missing_in_plan"
+
+
+def test_old_outcome_match_needs_a_planned_time_frame():
+    from scripts.data.ctgov_plan_gate import outcome_match
+    plan = [{"measure": "Death", "timeFrame": None, "time_frame_missing": True}]
+    assert outcome_match({"outcome": "Death", "timeframe": ""}, plan) == "title_only"

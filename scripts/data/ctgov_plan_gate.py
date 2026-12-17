@@ -213,10 +213,12 @@ def norm(s) -> str:
 
 def outcome_match(target: dict, plan: list[dict]) -> str:
     """exact: a planned primary outcome has the same title and time frame after normalisation; title_only: same title,
-    different time frame; none: no planned primary outcome has this title."""
+    different or missing time frame; none: no planned primary outcome has this title. A planned outcome without a time
+    frame is never exact."""
     t, tf = norm(target.get("outcome")), norm(target.get("timeframe"))
-    titles = [(norm(o.get("measure")), norm(o.get("timeFrame"))) for o in plan]
-    if any(t == a and tf == b for a, b in titles):
+    titles = [(norm(o.get("measure")), None if o.get("time_frame_missing") or not norm(o.get("timeFrame")) else norm(o.get("timeFrame")))
+              for o in plan]
+    if any(t == a and b is not None and tf == b for a, b in titles):
         return "exact"
     if any(t == a for a, _ in titles):
         return "title_only"
@@ -321,30 +323,12 @@ def raw_capture_url(url: str) -> str:
     return f"https://web.archive.org/web/{m.group(1)}id_/{m.group(2)}" if m else url
 
 
-def _text(html: str) -> str:
-    html = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html)
-    html = re.sub(r"(?i)<br\s*/?>|</(li|tr|td|p|div|h\d)>", "\n", html)
-    html = re.sub(r"<[^>]+>", " ", html)
-    for a, b in (("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#39;", "'")):
-        html = html.replace(a, b)
-    return "\n".join(" ".join(line.split()) for line in html.splitlines() if line.strip())
-
-
 def legacy_primary_outcomes(html: str) -> list[dict]:
-    """Primary outcomes from a legacy ct2/show page: the block after 'Primary Outcome Measure(s):' up to the next
-    section, items 'Measure [ Time Frame: ... ]'. Empty when the page has no such block (then it is not used)."""
-    text = _text(html)
-    m = re.search(r"(?is)Primary Outcome Measures?\s*:?(.*?)(?:Secondary Outcome Measures?|Other Outcome Measures?|"
-                  r"Original Primary Outcome|Original Secondary|Eligibility|Detailed Description|Study Design|$)", text)
-    if not m:
-        return []
-    block = re.sub(r"(?is)\[\s*Designated as safety issue:[^\]]*\]", " ", m.group(1))
-    out = []
-    for item in re.finditer(r"(?s)(.+?)\[\s*Time Frame:\s*(.*?)\s*\]", block):
-        measure = " ".join(item.group(1).split()).lstrip("0123456789. ").strip()
-        if measure:
-            out.append({"measure": measure, "timeFrame": item.group(2).strip()})
-    return out
+    """Primary outcomes of a legacy ct2/show page, parsed as ctgov_record_meta does: sections cut at the next heading,
+    items 'Measure [ Time Frame: ... ]', and outcomes listed without a time frame kept with time_frame_missing=True.
+    Empty when the page has no primary outcome section (then it is not used)."""
+    from scripts.data.ctgov_record_meta import legacy_outcomes, page_text
+    return legacy_outcomes(page_text(html))[0]
 
 
 def snapshot_from_capture(nct: str, capture: dict, body: bytes) -> dict | None:
