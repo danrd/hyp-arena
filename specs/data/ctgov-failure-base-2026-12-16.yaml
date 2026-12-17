@@ -28,3 +28,22 @@ dated_similarity: >
 limits: >
   Pilot on the 2468 trials ready for model acceptance only (trials with posted results and a dated plan); trials
   that never posted results are not here. Current record fields describe execution after the plan, not the plan.
+no_results_cohort:
+  code: scripts/data/ctgov_failure_nores.py
+  added: 2026-12-17 (coordinator's approval); the first cohort and the historical benchmark are not changed
+  membership: interventional trials with no posted results, status COMPLETED / TERMINATED / SUSPENDED / WITHDRAWN,
+    sharing an intervention MeSH term AND a condition MeSH term with a first-cohort trial (generic intervention terms
+    such as Standard of Care, Saline, Placebos, Control Groups excluded); first-cohort trials excluded
+  outcome: always not_posted. Absence of results is never a null outcome and never a refutation of a hypothesis.
+  stop_evidence:
+    confirmed: whyStopped is stated and matches a stop class (same keyword classes as the first cohort)
+    stated_unclassified: a reason is stated but matches no class
+    unknown: stopped without a stated reason
+    not_stopped: completed
+  status_group: completed_no_results | stopped_early | withdrawn_before_enrolment
+  dates: stop_known_by = last update post date (the reason was public no later than then); results_overdue_12m =
+    primary completion more than 12 months before the as-of date (descriptive; whether reporting was required is not
+    checked)
+  not_assessed: under-enrolment (no dated plan version), attrition (no participant flow without results)
+  dated_check: first-cohort trials are compared with look-alikes of this cohort whose stop status was public before
+    the first-cohort trial was first posted
