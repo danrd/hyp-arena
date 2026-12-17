@@ -131,7 +131,11 @@ def report(path):
         summary[key] = Counter("pass" if r[key] else "missing" for r in rows if key in r)
     summary["marked_pairs"] = sum(r["measured_s1"] and r["stages"]["S1"] != "not_marked" for r in rows)
     files = [Path(m.__file__) for m in (prev, po, p1)] + [Path(__file__)]
-    files += sorted((ROOT / "hyparena/normalization").glob("*.py"))
+    # Hash this projection's dependencies only. A new, unrelated profile must
+    # not invalidate a downstream trace pinned to this report.
+    modules = ("__init__", "endpoints", "facts", "keys", "protection", "statements",
+               "suggestions", "support")
+    files += [ROOT / "hyparena/normalization" / (name + ".py") for name in modules]
     return dict(id="protected-p1-1", baseline=BASE, inputs=hashes, rows=rows, seeds=extra,
                 summary=summary, code={str(p.relative_to(ROOT)): digest(p.read_bytes()) for p in files},
                 release_eligible=False)

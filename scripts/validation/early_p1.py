@@ -9,7 +9,7 @@ from hyparena.normalization import keys, taxon_terms
 from scripts.validation import pair_outcomes as po
 from scripts.validation.p1_inputs import ROOT, digest, verified
 
-BASE = "e5bdcfad39b51035b31be722c96f8b394d9a747d03dc25139b74a0b35c682c84"
+BASE = "b3567000b115504a0879f0680d64d4b79f89abda805f0dd65e596212079794be"
 STAGE = {"species": "S3", "identifier_digit": "S2", "collision": "S2"}
 
 
