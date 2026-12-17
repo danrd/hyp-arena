@@ -4,9 +4,10 @@ import re
 import unicodedata
 
 from . import facts
+from .protection import protect
 from .statements import SAFETY, read
 
-VERSION = "label-edits-1"
+VERSION = "label-edits-2"
 
 
 def _words(labels):
@@ -65,7 +66,10 @@ def _edit(a, b):
 
 def suggest(field, raw):
     """Retain the original token and require a complete parse after ONE label edit."""
-    if field not in _LABELS or read(field, raw).status != "unparsed":
+    if field not in _LABELS or raw is None:
+        return ()
+    scan = protect(field, raw)
+    if read(field, raw).status != "unparsed":
         return ()
     # Combining sequences deliberately left unresolved until offsets are mapped.
     if len(raw) > 512 or raw != unicodedata.normalize("NFC", raw) or any(
@@ -82,7 +86,7 @@ def suggest(field, raw):
             if _script(word) != script:
                 continue
             operation = _edit(token, word)
-            if operation is None:
+            if operation is None or not scan.permits(raw, m.start(), m.end(), word):
                 continue
             candidate = read(field, raw[:m.start()] + word + raw[m.end():])
             if candidate.status == "resolved":

@@ -4,9 +4,10 @@ from datetime import date
 import json
 
 from .statements import read
+from .protection import protect
 from .suggestions import suggest
 
-VERSION = "scoped-support-2"
+VERSION = "scoped-support-3"
 
 
 @dataclass(frozen=True)
@@ -58,16 +59,25 @@ class Source:
                     end=self.end.isoformat() if self.end else None)
 
 
+def _inspect(source):
+    scan = protect(source.field, source.raw) if source.raw is not None else None
+    reading = read(source.field, source.raw)
+    if scan and scan.sha256 != reading.sha256:
+        raise ValueError("reading detached from original field")
+    return reading, dict(**source.metadata(), reading=asdict(reading),
+                         protection=asdict(scan) if scan else None)
+
+
 def resolve(primary: Source, sources, *, cutoff: date):
     """Caller attests origin and lineage. Never use a derived or proposed string as a source."""
     if type(cutoff) is not date or not primary.active(cutoff):
         raise ValueError("primary outside requested snapshot")
     if primary.origin not in {"source_field", "reviewed_field"}:
         raise ValueError("unverified primary")
-    direct = read(primary.field, primary.raw)
+    direct, inspected = _inspect(primary)
     proposals = suggest(primary.field, primary.raw)
     refs = {primary.ref: primary}
-    evidence = {primary.ref: dict(**primary.metadata(), reading=asdict(direct))}
+    evidence = {primary.ref: inspected}
     excluded = {}
     confirmed = {}
     same_source = {}
@@ -86,8 +96,7 @@ def resolve(primary: Source, sources, *, cutoff: date):
         elif other.origin != "reviewed_field":
             excluded[other.ref] = "unverified_origin"
         else:
-            reading = read(other.field, other.raw)
-            evidence[other.ref] = dict(**other.metadata(), reading=asdict(reading))
+            reading, evidence[other.ref] = _inspect(other)
             if reading.status != "resolved":
                 excluded[other.ref] = "no_direct_reading"
             elif other.document == primary.document or other.lineage == primary.lineage:
