@@ -176,8 +176,10 @@ def routes_for(topics, prefix):
     routes = defaultdict(lambda: defaultdict(list))
     for topic, policy in topics.items():
         for module, names in policy["selectors"].items():
+            # Public data and validation scripts live outside the package.
+            path = module if module.startswith("scripts/") else prefix + module
             for name in names:
-                routes[prefix + module + ".py"][name].append(topic)
+                routes[path + ".py"][name].append(topic)
     return routes
 
 

@@ -7,7 +7,7 @@ inputs:
   scripts: specs/whole-system/wording-token-loss-2026-12-17.yaml
   pilot: private wording-invariance-2026-12-17, cases 01-39
 # References into the two frozen YAML files. extra and queries use zero-based indices.
-# selector = relative Python module (without hyparena/ and .py) -> exact scopes.
+# selector = package-relative module or scripts/... (without .py) -> exact scopes.
 # A route assigns a review topic, not a bug, approval or active configuration.
 topics:
   scope:
@@ -59,6 +59,7 @@ topics:
     pilot: [11, 12, 20, 24]
     extra: [3]
     selectors:
+      scripts/data/ctgov_outcome_rules: [_days, title_times, time_points, _close, _norm_tf, anchor_events, anchor_conflict, timeframe_relation, audit_visit, _simple]
       normalization/headers: [_index, _key, key, compare]
       normalization/facts: [parse, comparison_precision]
       normalization/contrasts: [registry_means]
@@ -72,6 +73,7 @@ topics:
     pilot: [13, 28, 30, 34]
     extra: [4, 5, 7, 8]
     selectors:
+      scripts/data/ctgov_outcome_rules: [_clean, strip_prefix, _initials_match, abbreviations, expand, _tokens, _head, _brackets_off, compare]
       tools/external_sources: [ExternalSources.article_context, ExternalSources._add_trial]
       tools/pubmed: [is_retracted, is_review]
       scoring/rules_v32: [group_key, side_weight]
@@ -85,6 +87,7 @@ topics:
     cases: [walk, cycle, effect]
     extra: [1, 2]
     selectors:
+      scripts/data/ctgov_outcome_rules: [kind_of_measure, _comparators, _numbers, _ident_numbers, results_says_value, results_says_change, _meaning, compare]
       normalization/endpoints: [activity_candidates, match]
       normalization/contrasts: [ordered_pair, printed_order, _cells, registry_means]
       normalization/headers: [_key, compare]

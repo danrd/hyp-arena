@@ -51,3 +51,9 @@ def test_template_and_resource_are_not_executed():
     rows = list(m.other_sites(Path("x.j2"), "{% if user == 'a' %}{{ missing() }}{% endif %}"))
     assert {r[2] for r in rows} == {"template_condition", "template_compare"}
     assert list(m.other_sites(Path("x.yaml"), "top: hidden")) == [(1, "<resource>", "resource_key", "top")]
+
+
+def test_registry_script_and_package_have_separate_paths():
+    routes = m.routes_for(m.read_yaml(m.SPEC)["topics"], "hyparena/")
+    assert routes["scripts/data/ctgov_outcome_rules.py"]["audit_visit"] == ["quantities"]
+    assert "effect" in routes["hyparena/normalization/headers.py"]["compare"]
