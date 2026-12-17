@@ -37,8 +37,10 @@ def edits(marked):
             yield "swap", prefix + swapped + suffix
 
 
-def evaluate(adapter, text):
+def evaluate(adapter, text, *, scoped_background=False):
     """One fresh fixture per call. No model extraction, search or scoring mocks."""
+    if scoped_background and adapter != "background":
+        raise ValueError("background fixture required")
     if adapter == "age":
         return {"target": age_class(text, "NCBITaxon:10090")}
     if adapter == "registry":
@@ -49,6 +51,28 @@ def evaluate(adapter, text):
     if adapter == "effect":
         return {"target": effect_class(text, "unclear")}
 
+    card = experiment_card(adapter, text)
+    experiment_text = card.decisive_experiment.span
+    if adapter == "background" and not scoped_background:
+        experiment_text = text + " " + experiment_text
+    ready = "confirmed_in_context"
+    r = rules_v5.evaluate(
+        card, [], {}, implementation=dict(
+            min_readiness_score=1.0, overall_evidence_status=ready,
+            component_checks=[dict(component="delivery_or_intervention", evidence_status=ready, notes="")]),
+        experiment_text=experiment_text)
+    p = r.precision_diagnostic
+    result = dict(pairing=p["design_pairing"], size=p["n_per_contrast_unit"], mde=p["d_min_80power"],
+                  measure=(p["mcid_match"] or {}).get("measure"), power=p["null_inference_supported"],
+                  pseudo=p["pseudoreplication_risk"], blind=r.checklist["domains"]["blinding"],
+                  safety=r.operational_feasibility["readiness_score"], gate=r.gate,
+                  adequacy=r.adequacy, feasibility=r.feasibility)
+    key = {"background": "pairing", "fixed_blind": "blind", "pilot": "safety"}.get(adapter, adapter)
+    return dict(result, target=result[key])
+
+
+def experiment_card(adapter, text):
+    """Build the same controlled experiment for legacy and scoped projections."""
     label, kind = {
         "safety": ("stimulation", "device"),
         "gate": ("irreversible procedure", "procedure"),
@@ -76,20 +100,7 @@ def evaluate(adapter, text):
                           claim_plain="The intervention improves function in older adults.",
                           pico=dict(intervention=[dict(label=label, type=kind)]),
                           claims=[claim], decisive_experiment=DecisiveExperiment(**exp))
-    ready = "confirmed_in_context"
-    r = rules_v5.evaluate(
-        card, [], {}, implementation=dict(
-            min_readiness_score=1.0, overall_evidence_status=ready,
-            component_checks=[dict(component="delivery_or_intervention", evidence_status=ready, notes="")]),
-        experiment_text=(text + " " if adapter == "background" else "") + exp["span"])
-    p = r.precision_diagnostic
-    result = dict(pairing=p["design_pairing"], size=p["n_per_contrast_unit"], mde=p["d_min_80power"],
-                  measure=(p["mcid_match"] or {}).get("measure"), power=p["null_inference_supported"],
-                  pseudo=p["pseudoreplication_risk"], blind=r.checklist["domains"]["blinding"],
-                  safety=r.operational_feasibility["readiness_score"], gate=r.gate,
-                  adequacy=r.adequacy, feasibility=r.feasibility)
-    key = {"background": "pairing", "fixed_blind": "blind", "pilot": "safety"}.get(adapter, adapter)
-    return dict(result, target=result[key])
+    return card
 
 
 def compare(group, case, language, adapter, a, b, targets):

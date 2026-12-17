@@ -726,12 +726,20 @@ def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> 
        (`1.96 * sqrt(2/n)` parallel vs `1.96 / sqrt(n)` paired), without clinical MDE.
     4. `unknown`: missing independent N / variance / target — null inference unsupported.
     """
-    from hyparena.reading import effect_class as ec
-
     e = card.decisive_experiment
     exp_txt = experiment_text or e.span or ""
     reg_model = str((e.registry or {}).get("model") or "").lower() if isinstance(e.registry, dict) else ""
     is_paired = ("crossover" in reg_model) or any(tok in exp_txt.lower() for tok in _PAIRED_TOKENS)
+    return _precision_for_pairing(card, exp_txt, is_paired)
+
+
+def _precision_for_pairing(card: HypothesisCard, exp_txt: str, is_paired: bool) -> dict:
+    """Shared calculation after the source of the pairing decision has been selected."""
+    from hyparena.reading import effect_class as ec
+
+    if type(is_paired) is not bool:
+        raise TypeError("explicit pairing required")
+    e = card.decisive_experiment
     arm_count = _parse_experiment_arms(e, exp_txt)
     n_unit, n_source = _parse_independent_n(e, exp_txt, arm_count, is_paired)
 

@@ -68,7 +68,7 @@ def trace(pair, left, right, abstain):
         if pair["probe"] == "registry" and stages["S2"] == "equal" and left["S2"] is not None:
             flags.append("false_merge_S2")
         if pair["probe"] == "query":
-            if not left["R2"] or not right["R2"]:
+            if not left.get("R2") or not right.get("R2"):
                 flags.append("empty_query")
             elif stages["R2"] == "equal":
                 flags.append("false_merge_R2")
