@@ -55,6 +55,12 @@ def evaluate(adapter, text, *, scoped_background=False):
     experiment_text = card.decisive_experiment.span
     if adapter == "background" and not scoped_background:
         experiment_text = text + " " + experiment_text
+    result = score_fixture(card, experiment_text)
+    key = {"background": "pairing", "fixed_blind": "blind", "pilot": "safety"}.get(adapter, adapter)
+    return dict(result, target=result[key])
+
+
+def score_fixture(card, experiment_text):
     ready = "confirmed_in_context"
     r = rules_v5.evaluate(
         card, [], {}, implementation=dict(
@@ -62,13 +68,11 @@ def evaluate(adapter, text, *, scoped_background=False):
             component_checks=[dict(component="delivery_or_intervention", evidence_status=ready, notes="")]),
         experiment_text=experiment_text)
     p = r.precision_diagnostic
-    result = dict(pairing=p["design_pairing"], size=p["n_per_contrast_unit"], mde=p["d_min_80power"],
+    return dict(pairing=p["design_pairing"], size=p["n_per_contrast_unit"], mde=p["d_min_80power"],
                   measure=(p["mcid_match"] or {}).get("measure"), power=p["null_inference_supported"],
                   pseudo=p["pseudoreplication_risk"], blind=r.checklist["domains"]["blinding"],
                   safety=r.operational_feasibility["readiness_score"], gate=r.gate,
                   adequacy=r.adequacy, feasibility=r.feasibility)
-    key = {"background": "pairing", "fixed_blind": "blind", "pilot": "safety"}.get(adapter, adapter)
-    return dict(result, target=result[key])
 
 
 def experiment_card(adapter, text):

@@ -64,9 +64,14 @@ def _edit(a, b):
     return None
 
 
-def suggest(field, raw):
+def suggest(field, raw, *, include_roles=False):
     """Retain the original token and require a complete parse after ONE label edit."""
-    if field not in _LABELS or raw is None:
+    labels = _LABELS.get(field)
+    version = VERSION
+    if include_roles and field == "masked_role":
+        labels = {"assessors", "evaluators", "participants"}
+        version = "role-label-edits-1"
+    if not labels or raw is None:
         return ()
     scan = protect(field, raw)
     if read(field, raw).status != "unparsed":
@@ -79,10 +84,10 @@ def suggest(field, raw):
     for m in _WORD.finditer(raw):
         token = m[0].lower()
         script = _script(token)
-        if (not script or len(token) < 3 or token in _NEGATORS or token in _LABELS[field]
+        if (not script or len(token) < 3 or token in _NEGATORS or token in labels
                 or len(token) != len(m[0])):
             continue
-        for word in sorted(_LABELS[field]):
+        for word in sorted(labels):
             if _script(word) != script:
                 continue
             operation = _edit(token, word)
@@ -91,5 +96,5 @@ def suggest(field, raw):
             candidate = read(field, raw[:m.start()] + word + raw[m.end():])
             if candidate.status == "resolved":
                 options.append(Suggestion(m.start(), m.end(), m[0], word, operation,
-                                          candidate.value, candidate.rule))
+                                          candidate.value, candidate.rule, version))
     return tuple(options)
