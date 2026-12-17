@@ -1,0 +1,46 @@
+import math
+
+from scripts.data import ctgov_group_estimate as G
+
+O = {"param_type": "MEAN", "dispersion_type": "Standard Deviation", "units": "points"}
+GR = [{"ctgov_group_code": "OG000", "title": "Compound A"}, {"ctgov_group_code": "OG001", "title": "Placebo"}]
+
+
+def m(code, v, d=None, pt="MEAN"):
+    return {"ctgov_group_code": code, "param_type": pt, "param_value_num": str(v), "dispersion_value_num": None if d is None else str(d)}
+
+
+def test_welch_mean_difference_first_minus_second():
+    r = G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], {"OG000": "30", "OG001": "25"})
+    assert r["status"] == "computed" and r["metric"] == "mean_difference" and r["value"] == 2
+    se = math.sqrt(16 / 30 + 9 / 25)
+    assert r["lower"] < 2 - 1.96 * se < 2 + 1.96 * se < r["upper"]       # t quantile is wider than z
+    assert abs((r["upper"] - 2) - (2 - r["lower"])) < 1e-12
+
+
+def test_standard_error_converted_to_sd():
+    a = G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], {"OG000": "16", "OG001": "9"})
+    b = G.estimate({**O, "dispersion_type": "Standard Error"}, GR, [m("OG000", 10, 1), m("OG001", 8, 1)],
+                   {"OG000": "16", "OG001": "9"})
+    assert abs(a["lower"] - b["lower"]) < 1e-12 and b["method"] == "welch_se"
+
+
+def test_newcombe_matches_published_example():
+    # Newcombe 1998, method 10: 56/70 vs 48/80 -> 0.2000 (0.0524, 0.3339)
+    d, lo, hi = G.newcombe(56, 70, 48, 80)
+    assert round(d, 4) == 0.2 and round(lo, 4) == 0.0524 and round(hi, 4) == 0.3339
+
+
+def test_counts_and_refusals():
+    c = {"OG000": "40", "OG001": "40"}
+    o = {"param_type": "COUNT_OF_PARTICIPANTS", "dispersion_type": "", "units": "Participants"}
+    assert G.estimate(o, GR, [m("OG000", 10, pt="COUNT_OF_PARTICIPANTS"), m("OG001", 5, pt="COUNT_OF_PARTICIPANTS")], c)["metric"] == "risk_difference"
+    pct = {"param_type": "NUMBER", "dispersion_type": "", "units": "percentage of participants"}
+    assert G.estimate(pct, GR, [m("OG000", 10, pt="NUMBER"), m("OG001", 5, pt="NUMBER")], c)["status"] == "param_type_number"
+    assert G.estimate(o, GR, [m("OG000", 50), m("OG001", 5)], c)["status"] == "count_not_within_n"
+    three = GR + [{"ctgov_group_code": "OG002", "title": "Compound B"}]
+    assert G.estimate(O, three, [], c)["status"] == "groups_3_or_more"
+    assert G.estimate(O, GR, [m("OG000", 1, 1), m("OG000", 2, 1), m("OG001", 1, 1), m("OG001", 2, 1)], c)["status"] == "several_rows_per_group"
+    assert G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], {"OG000": "30"})["status"] == "analysed_n_missing"
+    assert G.estimate({**O, "param_type": "LEAST_SQUARES_MEAN"}, GR, [m("OG000", 1, 1), m("OG001", 2, 1)], c)["status"] == "param_type_least_squares_mean"
+    assert G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], c, {"intervention_model": "CROSSOVER"})["status"] == "crossover_design"
