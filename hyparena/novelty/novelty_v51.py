@@ -97,10 +97,14 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
         snippet = " | ".join([*meta_bits, quote]) if meta_bits and quote else (quote or " | ".join(meta_bits))
         if entry is None:
             by_pmid[norm_id] = {
-                "pmid": norm_id if src_type == "pmid" else norm_id,
+                "pmid": norm_id,
                 "source_id": norm_id,
                 "source_type": src_type,
                 **({"has_results": rec["has_results"]} if "has_results" in rec else {}),
+                **({"results_posted": rec["results_posted"]} if "results_posted" in rec else {}),
+                **({"phase": rec["phase"]} if "phase" in rec else {}),
+                **({"study_type": rec["study_type"]} if "study_type" in rec else {}),
+                **({"title": rec["title"]} if "title" in rec else {}),
                 "slots": [slot],
                 "design": str(rec.get("design") or "unknown").strip().lower(),
                 "species": str(rec.get("species") or "unknown").strip().lower(),
@@ -113,6 +117,9 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
                 entry["slots"].append(slot)
             if snippet and snippet not in entry["snippets"]:
                 entry["snippets"].append(snippet)
+            for opt_k in ("has_results", "results_posted", "phase", "study_type", "title"):
+                if opt_k in rec and opt_k not in entry:
+                    entry[opt_k] = rec[opt_k]
 
     for v in case.get("verifications") or []:
         vid = str(v.get("id") or "")
@@ -131,15 +138,21 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
 
     out = []
     for pmid, item in sorted(by_pmid.items()):
-        out.append({
+        row = {
             "pmid": pmid,
+            "source_id": item["source_id"],
+            "source_type": item["source_type"],
             "slots": item["slots"],
             "design": item["design"],
             "species": item["species"],
             "system": item["system"],
             "intervention_match": item["intervention_match"],
             "text": " ; ".join(item["snippets"]),
-        })
+        }
+        for opt_k in ("has_results", "results_posted", "phase", "study_type", "title"):
+            if opt_k in item:
+                row[opt_k] = item[opt_k]
+        out.append(row)
     return out
 
 

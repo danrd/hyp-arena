@@ -192,7 +192,7 @@ def test_pipeline_accepts_method_v5_fake_end_to_end():
         fake=True,
     )
     assert res["meta"]["method"] == "v5"
-    assert res["meta"]["method_version"] == METHOD_V5_VERSION == "v5.0"
+    assert res["meta"]["method_version"] == METHOD_V5_VERSION == "v6.0"
     assert len(res["items"]) == 1
 
 
@@ -317,6 +317,49 @@ def test_strong_refutation_requires_power_for_null_rcts_but_keeps_negative_weigh
     assert r_ma.gate == "filtered"
     r_harm = r32.evaluate(card, [_ce(30, effect="decrease", effect_class="medium")], {}, v36=True)
     assert r_harm.gate == "filtered"
+
+    # 5. Pooled power across TWO INDEPENDENT n=80 null RCTs (pooled N=160, power=0.716 >= 0.50) fires gate,
+    #    whereas two duplicate reports of the SAME n=80 trial do NOT pool and stay pass.
+    r_indep = ClaimVerification(
+        id="c1",
+        counterevidence=[
+            EvidenceRecord(
+                source="PubMed", record_id="PMID:901", lab_or_cohort="LAB-A",
+                quote="No difference between groups.", quote_role="finding",
+                design="rct", comparison="between_groups", n_total=80,
+                effect="no_effect", effect_class="none",
+                qualifiers_match={"intervention_match": "exact", "species": "yes"},
+            ),
+            EvidenceRecord(
+                source="PubMed", record_id="PMID:902", lab_or_cohort="LAB-B",
+                quote="No difference between groups.", quote_role="finding",
+                design="rct", comparison="between_groups", n_total=80,
+                effect="no_effect", effect_class="none",
+                qualifiers_match={"intervention_match": "exact", "species": "yes"},
+            ),
+        ],
+    )
+    assert r32.evaluate(card, [r_indep], {}, v36=True).gate == "filtered"
+    r_dup = ClaimVerification(
+        id="c1",
+        counterevidence=[
+            EvidenceRecord(
+                source="PubMed", record_id="PMID:903", reports_trial="NCT00001111",
+                quote="No difference between groups.", quote_role="finding",
+                design="rct", comparison="between_groups", n_total=80,
+                effect="no_effect", effect_class="none",
+                qualifiers_match={"intervention_match": "exact", "species": "yes"},
+            ),
+            EvidenceRecord(
+                source="PubMed", record_id="PMID:904", reports_trial="NCT00001111",
+                quote="No difference between groups.", quote_role="finding",
+                design="rct", comparison="between_groups", n_total=80,
+                effect="no_effect", effect_class="none",
+                qualifiers_match={"intervention_match": "exact", "species": "yes"},
+            ),
+        ],
+    )
+    assert r32.evaluate(card, [r_dup], {}, v36=True).gate == "pass"
 
 
 def test_structured_predictions_v5_code_decides_discrimination():
@@ -461,6 +504,10 @@ def test_prepare_for_v4_promotes_polarity_matching_related_records_from_no_stanc
     assert res.chain_state > 0.0
     assert res.coverage == 1.0
 
+    # Undirected relation (`changes_biomarker` without `direction` qualifier) must NOT promote arbitrary related effects
+    undir_cl = Claim(id="c3", subject="Drug X", relation="changes_biomarker", object="CRP", role="mechanism", link="pathway", chain_role="mechanism")
+    assert rules_v4._related_effect_supports_claim(_rel("3001", "increase", design="animal", system="mouse", im="exact"), undir_cl) is False
+
 
 def test_precision_diagnostic_blocks_underpowered_protocol_target_by_system():
     """`null_inference_supported` must reject coarse/underpowered human clinical pilots even when
@@ -521,6 +568,21 @@ def test_precision_diagnostic_blocks_underpowered_protocol_target_by_system():
     assert p_mouse_tiny["null_inference_supported"] is False
     assert p_mouse_tiny["typical_effect_underpowered"] is True
 
+    # 6. Living-human direct clinical RCT N=40 with a secondary ex vivo blood assay sentence must NOT switch to preclinical threshold
+    c_hum_exvivo_blood = _card(
+        "human",
+        40,
+        "Randomised placebo-controlled trial in 40 older adults (20 per arm), powered to detect 0.1 m/s in gait speed. "
+        "Blood samples are analysed ex vivo for inflammatory markers.",
+    )
+    c_hum_exvivo_blood.decisive_experiment.tested_scope = "direct"
+    c_hum_exvivo_blood.decisive_experiment.primary_outcome = "gait speed"
+    assert v3_extra.is_human_ex_vivo(c_hum_exvivo_blood, None) is False
+    p_blood = v3_extra.precision_diagnostic(c_hum_exvivo_blood, experiment_text=c_hum_exvivo_blood.decisive_experiment.span)
+    assert p_blood["precision_class"] == "coarse"
+    assert p_blood["null_inference_supported"] is False
+    assert p_blood["typical_effect_underpowered"] is True
+
 
 def test_trial_informativeness_fallback_prior_eliminates_i_unassessed_when_alternatives_proposed():
     """When substantive competing alternatives were proposed (`len(groups) > 0`) yet literature search
@@ -569,29 +631,58 @@ def test_trial_informativeness_fallback_prior_eliminates_i_unassessed_when_alter
         ],
     )
 
-    # 1. Proposed alternatives without literature support -> fallback prior evaluates I_trial (not unassessed)
+    # 1. Proposed alternatives without literature support -> capped fallback prior evaluates I_trial
+    #    monotonically by count (1 < 2 < 3) while staying strictly below even a single weakly supported study (n=16 -> 0.1653)
+    ti_fb1 = alternatives_v3.trial_informativeness(
+        base_card.model_copy(deep=True, update={"proposed_alternatives": [base_card.proposed_alternatives[0]]}), {}
+    )
     ti_fb = alternatives_v3.trial_informativeness(base_card, {})
+    three_card = base_card.model_copy(
+        deep=True,
+        update={"proposed_alternatives": [*base_card.proposed_alternatives, _alt("a3", "mitochondrial uncoupling", "thermogenic reserve", "eliminated")]},
+    )
+    ti_fb3 = alternatives_v3.trial_informativeness(three_card, {})
     assert ti_fb["status"] == "assessed"
     assert ti_fb["i_basis"] == "proposed_prior_fallback"
     assert ti_fb["n_supported"] == 0 and ti_fb["n_fallback"] == 2
-    assert ti_fb["I_trial"] == 0.5  # (0.25 + 0.25) / (0.25 + 0.25 + 0.50)
+    assert 0.0 < ti_fb1["I_trial"] < ti_fb["I_trial"] < ti_fb3["I_trial"] <= alternatives_v3.I_TRIAL_PROPOSED_FALLBACK_MAX
+
+    # Even with top_k=None and 10 genuinely distinct unsupported alternatives, hard cap <= 0.15 holds
+    distinct_pairs = [
+        ("insulin sensitivity", "glucose disposal"),
+        ("cortisol rhythm", "sleep architecture"),
+        ("serotonin uptake", "affective drive"),
+        ("vagal tone", "heart rate variability"),
+        ("thyroid hormone", "basal metabolism"),
+        ("iron availability", "hemoglobin synthesis"),
+        ("gut microbiota", "butyrate production"),
+        ("adiponectin secretion", "hepatic lipogenesis"),
+        ("osteocalcin release", "bone remodeling"),
+        ("melatonin signaling", "circadian alignment"),
+    ]
+    many_alts = [_alt(f"m{i}", s, o, "eliminated") for i, (s, o) in enumerate(distinct_pairs)]
+    ti_many = alternatives_v3.trial_informativeness(
+        base_card.model_copy(deep=True, update={"proposed_alternatives": many_alts}), {}, top_k=None
+    )
+    assert ti_many["n_fallback"] == 10
+    assert ti_many["I_trial"] == alternatives_v3.I_TRIAL_PROPOSED_FALLBACK_MAX == 0.15
 
     ev_fb = rules_v5.evaluate(base_card, [], {}, experiment_text=base_card.decisive_experiment.span)
     assert ev_fb.i_unassessed is False
-    assert ev_fb.I == 0.5
+    assert ev_fb.I == ti_fb["I_trial"]
 
-    # 2. Literature-supported alternatives dominate fallback prior
-    sup_rec = EvidenceRecord(
-        source="PubMed", record_id="PMID:55555", quote="Vasodilation improves gait.", quote_role="finding",
-        design="rct", comparison="between_groups", n_total=200, effect="increase", effect_class="large",
+    # 2. Even a SINGLE weakly supported small study (n=16, small effect) strictly beats 3 unsupported alternatives (zero inversion!)
+    weak_rec = EvidenceRecord(
+        source="PubMed", record_id="PMID:55551", quote="Small trial showed vasodilator effect.", quote_role="finding",
+        design="rct", comparison="between_groups", n_total=16, effect="increase", effect_class="small",
         qualifiers_match={"intervention_match": "exact", "species": "yes"},
     )
-    ti_lit = alternatives_v3.trial_informativeness(
-        base_card,
-        {"a1": ClaimVerification(id="a1", evidence=[sup_rec]), "a2": ClaimVerification(id="a2", evidence=[sup_rec])},
+    ti_weak_lit = alternatives_v3.trial_informativeness(
+        three_card, {"a1": ClaimVerification(id="a1", evidence=[weak_rec])}
     )
-    assert ti_lit["i_basis"] == "literature_supported"
-    assert ti_lit["I_trial"] > ti_fb["I_trial"]
+    assert ti_weak_lit["i_basis"] == "literature_supported"
+    assert ti_weak_lit["I_trial"] > ti_fb3["I_trial"]
+    assert ti_weak_lit["I_trial"] > alternatives_v3.I_TRIAL_PROPOSED_FALLBACK_MAX
 
     # 3. Literally zero proposed alternatives -> stays unassessed
     empty_card = base_card.model_copy(deep=True, update={"proposed_alternatives": []})

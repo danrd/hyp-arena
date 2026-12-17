@@ -21,7 +21,8 @@ MAX_ABSTRACTS = 25
 GROUNDED_VERSION = "v3"
 I_TRIAL_A_REF = 0.50
 I_TRIAL_TOP_K = 3
-I_TRIAL_PROPOSED_FALLBACK_A = 0.25
+I_TRIAL_PROPOSED_FALLBACK_A = 0.025
+I_TRIAL_PROPOSED_FALLBACK_MAX = 0.15
 
 _ALT_STOPWORDS = frozenset({
     "the", "and", "for", "with", "from", "that", "this", "into", "over", "under", "than",
@@ -622,6 +623,8 @@ def trial_informativeness(
     disc_a = sum(g["a"] * g["d"] for g in used)
     i_alt = round(disc_a / total_a, 4) if total_a > 0 else None
     i_trial = round(disc_a / (total_a + a_ref), 4) if (total_a + a_ref) > 0 else None
+    if i_basis == "proposed_prior_fallback" and i_trial is not None:
+        i_trial = min(i_trial, I_TRIAL_PROPOSED_FALLBACK_MAX)
 
     return {
         "status": "assessed",

@@ -325,7 +325,12 @@ def build_grid() -> dict[str, Any]:
             against=(direction == "against"),
             proximity=prox,
         )
-        gate = "filtered" if (direction == "against" and prox == "exact" and design == "rct") else "pass"
+        # Method v6: null RCTs require power >= 0.50 at d=0.4 (N >= 97 between-groups) to fire hard gate
+        gate = (
+            "filtered"
+            if (direction == "against" and prox == "exact" and design == "rct" and n_total >= 97)
+            else "pass"
+        )
         add_case(
             subgrid="core",
             factors={
@@ -457,7 +462,9 @@ def build_grid() -> dict[str, Any]:
             recs = [r1]
             exp_w = 0.0
 
-        gate = "filtered" if (direction == "against" and design == "rct" and not is_ret) else "pass"
+        # Method v6: single n=80 null RCT has power=0.432 < 0.50 -> pass; two independent n=80 RCTs pool to N=160 (power=0.716 >= 0.50) -> filtered
+        pooled_n = (2 * n_total) if dup_mode == "independent_two" else n_total
+        gate = "filtered" if (direction == "against" and design == "rct" and not is_ret and pooled_n >= 97) else "pass"
         add_case(
             subgrid="dedup_independence",
             factors={

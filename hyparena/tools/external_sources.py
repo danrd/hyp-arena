@@ -556,7 +556,7 @@ class ExternalSources:
         ivs = [getattr(i, "label", "") for i in getattr(getattr(card, "pico", None), "intervention", None) or []]
         iv = next((s.strip() for s in ivs if s and s.strip().lower() != "unknown"), "")
         if not iv:
-            return {"posted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
+            return {"posted_trials": [], "unposted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
         cond = (getattr(getattr(getattr(card, "pico", None), "population", None), "condition", "") or "").strip()
         params: dict[str, str | int] = {
             "query.intr": iv,
@@ -572,9 +572,10 @@ class ExternalSources:
         diag = {**resp.provenance(), "intervention": iv, "condition": cond}
         trace.append(diag)
         if resp.status != "ok":
-            return {"posted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
+            return {"posted_trials": [], "unposted_trials": [], "silent_prior_count": 0, "total_prior_completed": 0}
 
         posted: list[dict] = []
+        unposted: list[dict] = []
         result_pmids: list[str] = []
         derived_pmids: list[str] = []
         silent_n = 0
@@ -620,13 +621,32 @@ class ExternalSources:
                         "results_posted": res_post[:10],
                         "summary": _trial_context(snap),
                     })
-            elif not study.get("hasResults") and not has_res_pub:
-                silent_n += 1
+            elif not study.get("hasResults"):
+                if not has_res_pub:
+                    silent_n += 1
+                title = str(id_mod.get("briefTitle") or id_mod.get("officialTitle") or "").strip()
+                conds = [str(c).strip() for c in ((proto.get("conditionsModule") or {}).get("conditions") or []) if c]
+                des_mod = proto.get("designModule") or {}
+                phases = [str(ph).strip() for ph in (des_mod.get("phases") or []) if ph]
+                study_type = str(des_mod.get("studyType") or "").strip()
+                unposted.append({
+                    "nct_id": nct,
+                    "brief_title": title,
+                    "conditions": conds[:5],
+                    "overall_status": st_mod.get("overallStatus", ""),
+                    "phase": phases,
+                    "study_type": study_type,
+                    "primary_completion": comp[:10],
+                    "has_results": False,
+                    "summary": f"{study_type or 'INTERVENTIONAL'} {', '.join(phases) if phases else ''} ({st_mod.get('overallStatus', '')}, completed {comp[:10]}, no posted results)".strip(),
+                })
         all_result_pmids = list(dict.fromkeys(result_pmids + derived_pmids))
         diag.update(total_prior_completed=prior_n, posted_count=len(posted),
+                    unposted_count=len(unposted),
                     result_pmid_count=len(all_result_pmids), silent_prior_count=silent_n)
         return {
             "posted_trials": posted[:limit],
+            "unposted_trials": unposted[:limit],
             "result_pmids": all_result_pmids[: max(limit, 10)],
             "silent_prior_count": silent_n,
             "total_prior_completed": prior_n,

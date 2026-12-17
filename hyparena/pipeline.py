@@ -334,7 +334,9 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
         if v3_like and method == "v5" and not fake and novelty_version and novelty_version != "v34":
             from hyparena.novelty import novelty_v52 as _nv52
             vfam = (verifiers or families)[0] if (verifiers or families) else None
-            ct_posted = ((x.get("external_dossier") or {}).get("ctgov") or {}).get("posted_trials") or None
+            ct_info = (x.get("external_dossier") or {}).get("ctgov") or {}
+            ct_posted = ct_info.get("posted_trials") or None
+            ct_unposted = ct_info.get("unposted_trials") or None
             x["novelty_v52"] = _nv52.assess_novelty_v52(
                 client,
                 card,
@@ -348,6 +350,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                 log=log,
                 version=novelty_version,
                 posted_trials=ct_posted,
+                unposted_trials=ct_unposted,
             )
         if check_alternatives and legacy and x["verification"].evidence_profile.gate == "pass":
             alternatives.check(client, checker, card, x["verification"], avoid=frozenset({writer}), log=log)

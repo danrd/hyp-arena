@@ -380,9 +380,10 @@ def _packet_from_live(
     cvs: list[Any],
     alt_ver: Optional[dict[str, Any]] = None,
     posted_trials: Optional[list[dict[str, Any]]] = None,
+    unposted_trials: Optional[list[dict[str, Any]]] = None,
 ) -> list[dict[str, Any]]:
     """Build the deduplicated pre-cutoff papers packet from live Pydantic or dict `ClaimVerification` objects,
-    plus any pre-cutoff ClinicalTrials.gov entries with directly posted results."""
+    plus pre-cutoff ClinicalTrials.gov entries (both directly posted results and unposted interventional protocols)."""
     from hyparena.novelty.novelty_v51 import build_papers_packet
 
     vers_d = [
@@ -421,6 +422,36 @@ def _packet_from_live(
             "intervention_match": "exact",
             "text": text,
         })
+    for tr in unposted_trials or []:
+        if not isinstance(tr, dict):
+            continue
+        nct, src_type = normalize_precedent_source_id(tr.get("nct_id") or tr.get("source_id") or "")
+        if not nct or src_type != "registry" or nct.upper() in existing:
+            continue
+        existing.add(nct.upper())
+        parts = [
+            str(tr.get("brief_title") or tr.get("title") or "").strip(),
+            f"Conditions: {', '.join(tr.get('conditions') or [])}" if tr.get("conditions") else "",
+            str(tr.get("summary") or "").strip(),
+        ]
+        text = " | ".join(p for p in parts if p)
+        st_type = str(tr.get("study_type") or "").strip()
+        des_val = "observational" if st_type.lower() == "observational" else "rct"
+        packet.append({
+            "pmid": nct,
+            "source_id": nct,
+            "source_type": "registry",
+            "has_results": False,
+            "phase": tr.get("phase") or tr.get("phases") or "",
+            "study_type": st_type,
+            "title": str(tr.get("brief_title") or tr.get("title") or "").strip(),
+            "slots": ["ctgov_unposted"],
+            "design": des_val,
+            "species": "human",
+            "system": "human_in_vivo",
+            "intervention_match": "exact",
+            "text": text,
+        })
     return packet
 
 
@@ -439,8 +470,9 @@ def assess_novelty_v52(
     version: str = "v6_rel_pm",
     biblio_fn: Any = None,
     posted_trials: Optional[list[dict[str, Any]]] = None,
+    unposted_trials: Optional[list[dict[str, Any]]] = None,
 ) -> dict[str, Any]:
-    """Run Method v5.2 pure-claim novelty assessment (`v6_rel_pm` + pre-cutoff PubMed within-step ordering).
+    """Run Method v5.2/v6.0 pure-claim novelty assessment (`v6_rel_pm` + pre-cutoff PubMed within-step ordering).
 
     Intentionally NEVER passes `experiment_text` or control arms to the LLM so `N` stays strictly orthogonal
     to `Adequacy` and `Informativeness`.
@@ -448,7 +480,7 @@ def assess_novelty_v52(
     from hyparena.card.llm import ask
     from hyparena.novelty.bibliometric import compute_bibliometric_novelty
 
-    papers = _packet_from_live(cvs, alt_ver, posted_trials=posted_trials)
+    papers = _packet_from_live(cvs, alt_ver, posted_trials=posted_trials, unposted_trials=unposted_trials)
     claim = (claim_text or getattr(card, "claim_plain", "") or "").strip()
     if not claim and isinstance(card, dict):
         claim = str(card.get("claim_plain") or "").strip()

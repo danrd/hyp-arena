@@ -142,7 +142,8 @@ def _expected_claim_direction(claim: Claim) -> Optional[str]:
 
 def _related_effect_supports_claim(rec: EvidenceRecord, claim: Claim) -> bool:
     """True when a `related` finding stored in `cv.no_stance` by verifier v23/v24 has a non-null effect
-    aligned with the claim's expected polarity (never promoting `no_effect`, `unknown`, or opposite-direction rows).
+    strictly aligned with the claim's explicit expected polarity (`increase` or `decrease`). Never promotes
+    `no_effect`, `unknown`, opposite-direction rows, or undirected claims without an explicit direction.
     """
     if rec.relation_to_claim != "related":
         return False
@@ -154,11 +155,9 @@ def _related_effect_supports_claim(rec: EvidenceRecord, claim: Claim) -> bool:
     if "direction_mismatch" in (rec.flags or []):
         return False
     expected = _expected_claim_direction(claim)
-    if expected == "no_effect":
+    if expected not in ("increase", "decrease"):
         return False
-    if expected in ("increase", "decrease"):
-        return eff == expected
-    return str(rec.effect_class or "unknown").strip().lower() != "none"
+    return eff == expected
 
 
 def _is_organismal_outcome_prior(rec: EvidenceRecord, upstream_pmids: set[str]) -> bool:

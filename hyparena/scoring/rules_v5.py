@@ -1,8 +1,11 @@
-"""Method v5 deterministic scoring engine (docs/plans/adequacy-axis-v5-2026-12-04.md).
+"""Method v6.0 deterministic scoring engine (built on the Method v5 adequacy/feasibility/I architecture).
 
 Decouples experiment quality into three clean, orthogonal, strictly monotone axes:
   1. `I` (`I_trial`, `[0, 1]`): pure smoothed deduplicated discrimination of literature-supported
-     competing alternatives — zero external manual multipliers.
+     competing alternatives — zero external manual multipliers. When substantive alternatives are
+     proposed without direct supporting PMIDs, a capped weak fallback prior (`a = 0.025` per unique
+     group, hard cap `I_trial <= 0.15`, strictly below even a single weakly supported paper) still
+     evaluates discrimination (`i_basis = "proposed_prior_fallback"`).
   2. `adequacy` (5-level ordinal ASPID axis):
        `flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous`
      combining readiness-to-run / structural validity (`readiness == 0`, `unobtainable_model`,

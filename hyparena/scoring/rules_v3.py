@@ -131,16 +131,35 @@ def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3",
     """The gate (section 3): a top-design, between-group record against in the claim's population (exact context), and no
     top-design between-group record for the link in the exact context or of the same class of intervention (since 2026-11-15).
     Under power-weighted scoring (`min_null_power` or `GATE_MIN_NULL_POWER`), a null RCT requires adequate statistical
-    power (`>= 0.50` for d=0.4, i.e. N >= 97 between-groups) to trigger the hard filter."""
+    power (`>= 0.50` for d=0.4, i.e. N >= 97 between-groups) either individually or pooled across independent
+    exact-context null RCTs (deduplicated by trial/cohort key) to trigger the hard filter."""
     eff_min_power = GATE_MIN_NULL_POWER if min_null_power is None else min_null_power
     def top(r, contexts=("exact",)):
         return usable(r, variant) and record_design(r) in TOP_DESIGNS and r.comparison in ("between_groups", "unknown") \
             and context_level(r) in contexts
-    against = [r for r in cv.counterevidence if top(r) and (r.comparison == "between_groups" or r.reports_trial)
-               and (not GATE_OUTCOME_NAMED or _names_outcome(r, claim))
-               and _sufficient_refutation_power(r, eff_min_power)]
     support = [r for r in cv.evidence if top(r, GATE_SUPPORT_CONTEXTS) and r.comparison == "between_groups"]
-    return bool(against) and not support
+    if support:
+        return False
+    qualifying = [
+        r for r in cv.counterevidence
+        if top(r) and (r.comparison == "between_groups" or r.reports_trial)
+        and (not GATE_OUTCOME_NAMED or _names_outcome(r, claim))
+    ]
+    if not qualifying:
+        return False
+    if any(_sufficient_refutation_power(r, eff_min_power) for r in qualifying):
+        return True
+    if eff_min_power > 0.0 and len(qualifying) >= 2:
+        from hyparena.scoring.rules_v32 import NULL_POWER_N_UNKNOWN, group_key, null_power as _null_power
+        best_n_by_group: dict[str, int] = {}
+        for r in qualifying:
+            gk = group_key(r)
+            n_val = r.n_total if (r.n_total and r.n_total > 1) else NULL_POWER_N_UNKNOWN
+            if gk not in best_n_by_group or n_val > best_n_by_group[gk]:
+                best_n_by_group[gk] = n_val
+        if len(best_n_by_group) >= 2 and _null_power(sum(best_n_by_group.values()), "between_groups") >= eff_min_power:
+            return True
+    return False
 
 
 def link_level(cv: Optional[ClaimVerification], claim: Claim, variant: str = "v3") -> tuple[str, float, float]:

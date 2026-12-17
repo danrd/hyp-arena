@@ -126,22 +126,36 @@ EX_VIVO_TOKENS = (
 )
 
 
+_STRUCTURAL_EX_VIVO_TOKENS = tuple(tok for tok in EX_VIVO_TOKENS if tok != "ex vivo")
+
+
 def is_human_ex_vivo(card: HypothesisCard, implementation: Optional[dict] = None) -> bool:
     """True when `system == 'human'` refers to ex vivo donor organs, explants, or primary tissue/cell preparations
     rather than an in vivo clinical intervention in living participants.
+
+    A secondary biomarker phrase such as "blood samples are analysed ex vivo" inside a `direct` living-human
+    clinical RCT (`design in {'rct', 'cluster_rct'}`, `tested_scope == 'direct'`) does NOT convert the clinical
+    trial into an ex vivo model unless the primary outcome itself or a structural tissue/explant/organ preparation
+    token indicates an ex vivo experiment.
     """
     e = card.decisive_experiment
     if str(e.system or "").lower() != "human":
         return False
-    hay = " ".join(
-        [
-            e.span or "",
-            e.primary_outcome or "",
-            " ".join(e.primary_outcomes or []),
-        ]
-    ).lower()
-    if any(tok in hay for tok in EX_VIVO_TOKENS):
+    outcome_hay = " ".join([e.primary_outcome or "", " ".join(e.primary_outcomes or [])]).lower()
+    span_low = (e.span or "").lower()
+    hay = f"{span_low} {outcome_hay}"
+
+    if any(tok in hay for tok in _STRUCTURAL_EX_VIVO_TOKENS):
         return True
+    if "ex vivo" in outcome_hay:
+        return True
+    if "ex vivo" in span_low:
+        is_direct_clinical_rct = (
+            str(e.design or "").lower() in ("rct", "cluster_rct")
+            and str(getattr(e, "tested_scope", None) or "").lower() == "direct"
+        )
+        if not is_direct_clinical_rct:
+            return True
     if isinstance(implementation, dict):
         comp_text = " ".join(
             str(cc.get("target_system") or "")
@@ -762,9 +776,7 @@ def precision_diagnostic(card: HypothesisCard, *, experiment_text: str = "") -> 
     )
 
     sys_name = str(e.system or "unknown").lower()
-    is_ex_vivo = is_human_ex_vivo(card, None) or (
-        sys_name == "human" and any(tok in exp_txt.lower() for tok in EX_VIVO_TOKENS)
-    )
+    is_ex_vivo = is_human_ex_vivo(card, None)
     is_human_clinical = (sys_name == "human") and (not is_ex_vivo)
     # Human clinical trials must resolve at least moderate effects (d_min_80power <= 0.65);
     # preclinical / ex-vivo models typically target larger effects (d_min_80power <= 1.0).

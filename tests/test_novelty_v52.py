@@ -390,3 +390,93 @@ def test_registry_precedent_with_and_without_posted_results_and_thin_packet():
     )
     assert "- NCT05660538 [" in prompt_txt
     assert "PMID:NCT05660538" not in prompt_txt
+
+
+def test_live_packet_preserves_registry_metadata_and_unposted_trials():
+    """Б2 regression: `novelty_v51.build_papers_packet` and `novelty_v52._packet_from_live` must preserve
+    `source_id`, `source_type`, `has_results`, `phase`, `study_type` so pre-cutoff unposted interventional
+    Phase 2/3 trials actually reach `verify_and_reduce_novelty_v52` in the live pipeline."""
+    from hyparena.novelty.novelty_v51 import build_papers_packet
+    from hyparena.novelty.novelty_v52 import _packet_from_live
+
+    # 1. build_papers_packet preserves registry metadata from verification records
+    pkt_ver = build_papers_packet({
+        "verifications": [{
+            "id": "c1",
+            "evidence": [{
+                "record_id": "NCT07777777",
+                "has_results": False,
+                "phase": ["PHASE2"],
+                "study_type": "INTERVENTIONAL",
+                "design": "rct",
+                "species": "human",
+                "quote": "Phase 2 randomized trial of Drug Z in sarcopenia.",
+            }],
+            "counterevidence": [],
+        }]
+    })
+    assert len(pkt_ver) == 1
+    assert pkt_ver[0]["source_id"] == "NCT07777777"
+    assert pkt_ver[0]["source_type"] == "registry"
+    assert pkt_ver[0]["has_results"] is False
+    assert pkt_ver[0]["phase"] == ["PHASE2"]
+    assert pkt_ver[0]["study_type"] == "INTERVENTIONAL"
+
+    # 2. _packet_from_live ingests `unposted_trials` from external_sources and triggers real guards end-to-end
+    live_pkt = _packet_from_live(
+        cvs=[],
+        unposted_trials=[
+            {
+                "nct_id": "NCT05550001",
+                "brief_title": "Phase 2 study of Drug Z in older adults with sarcopenia",
+                "conditions": ["Sarcopenia"],
+                "phase": ["PHASE2"],
+                "study_type": "INTERVENTIONAL",
+                "has_results": False,
+                "summary": "INTERVENTIONAL PHASE2 (COMPLETED, no posted results)",
+            },
+            {
+                "nct_id": "NCT05550002",
+                "brief_title": "Phase 1 pharmacokinetic safety study of Drug Z",
+                "conditions": ["Healthy"],
+                "phase": ["PHASE1"],
+                "study_type": "INTERVENTIONAL",
+                "has_results": False,
+                "summary": "INTERVENTIONAL PHASE1 (COMPLETED, no posted results)",
+            },
+        ],
+    )
+    res_p2 = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "source_id": "NCT05550001",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "established_same_level",
+                "precedent_quote": "Phase 2 study of Drug Z in older adults with sarcopenia",
+            },
+        },
+        papers=live_pkt,
+    )
+    assert "registry_unposted_precedent_admitted" in res_p2["guards_triggered"]
+    assert "registry_unposted_maturity_capped" in res_p2["guards_triggered"]
+    assert res_p2["total_gap"] == 1
+
+    res_p1 = verify_and_reduce_novelty_v52(
+        {
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "source_id": "NCT05550002",
+                "prior_system": "human_in_vivo",
+                "prior_condition_match": "healthy_or_unrelated",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "early_same_level",
+                "precedent_quote": "Phase 1 pharmacokinetic safety study of Drug Z",
+            },
+        },
+        papers=live_pkt,
+    )
+    assert "registry_phase1_without_results_dropped" in res_p1["guards_triggered"]
+    assert res_p1["total_gap"] == 5
