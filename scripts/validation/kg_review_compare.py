@@ -1,6 +1,7 @@
 """Row-level comparison of full-text paper readings (longevity-kg skeleton replies): precision, recall and errors.
 
 Spec: specs/reading/blind-review-standard-2026-12-12.yaml. Free and deterministic (no model calls).
+Add --evidence to either command for paper-evidence-1 on new, hash-bound tasks.
 
     python -m scripts.validation.kg_review_compare score --task T.task.json --reference REF.reply.json \
         --candidate CAND.reply.json [--candidate ...] --out report.json [--md report.md]
@@ -98,7 +99,14 @@ def overlap(a, b) -> float:
 # ---------- reading model ----------
 
 class Reading:
-    def __init__(self, reply: dict, text: str, label: str):
+    def __init__(self, reply: dict, text: str, label: str, *, task=None):
+        self.evidence = None
+        if task is not None:
+            from hyparena.normalization.reading_evidence import audit
+            if text != task["text"]:
+                raise ValueError("Comparison text differs from task")
+            self.evidence = audit(task, reply)
+            checks = {(e["id"], e["field"]): e for e in self.evidence["entries"] if e["kind"] == "results"}
         sk = reply.get("skeleton", reply)
         self.label = label
         self.arms = {a["id"]: a for a in sk.get("arms", [])}
@@ -113,7 +121,7 @@ class Reading:
             comps = [a for a in arm_ids if a != index]
             o = self.outcomes.get(r.get("outcome_id"), {})
             self.rows.append({
-                "id": r["id"], "raw": r, "span": span(text, r.get("quote", "")),
+                "id": r["id"], "raw": r, "span": span(text, r.get("quote", "")) if task is None else None,
                 "outcome": " ".join(filter(None, [o.get("name"), o.get("measure")])) or r.get("outcome_id", ""),
                 "outcome_name": o.get("name") or "", "endpoint": o.get("endpoint") or "unknown",
                 "index": index, "comparator": comps[0] if comps else None,
@@ -123,6 +131,12 @@ class Reading:
                 "comparison": r.get("comparison"), "location": r.get("location") or "unknown",
                 "effect": r.get("effect_reported"),
             })
+
+            if self.evidence is not None:
+                bound = checks[r["id"], "quote"]
+                current = self.rows[-1]
+                current["span"] = (bound["start"], bound["end"]) if bound["status"] == "local" else None
+                current["absent_token"] = checks.get((r["id"], "effect_reported"), {}).get("absent_token", False)
 
     def arm_text(self, arm_id) -> str:
         a = self.arms.get(arm_id) or {}
@@ -305,10 +319,14 @@ def field_errors(r, c, swapped, text, amap=None) -> list[dict]:
             errs.append({"class": "critical", "type": "arms_swapped", "ref": rd, "cand": cd})
         else:
             errs.append({"class": "minor", "type": "contrast_reversed", "ref": rd, "cand": flip.get(cd, cd)})
-    flat = re.sub(r"[\s   ]", "", text)
-    bad = [n for n in numbers(c["effect"]) if n not in flat]
-    if bad:
-        errs.append({"class": "critical", "type": "number_not_in_source", "cand": bad})
+    if "absent_token" in c:
+        if c["absent_token"]:
+            errs.append({"class": "critical", "type": "number_not_in_source"})
+    else:  # Frozen v1 comparisons
+        flat = re.sub(r"[\s   ]", "", text)
+        bad = [n for n in numbers(c["effect"]) if n not in flat]
+        if bad:
+            errs.append({"class": "critical", "type": "number_not_in_source", "cand": bad})
     if r["time"] != c["time"] and r["time"] and c["time"]:
         errs.append({"class": "minor", "type": "time_point", "ref": r["time_raw"], "cand": c["time_raw"]})
     if r["stratum"] != c["stratum"]:
@@ -377,6 +395,9 @@ def strata(row) -> dict:
 
 
 def score(text: str, ref: Reading, cand: Reading) -> dict:
+    if (ref.evidence is None) != (cand.evidence is None) or (
+            ref.evidence and ref.evidence["task_id"] != cand.evidence["task_id"]):
+        raise ValueError("Both readings must use the same task and evidence rules")
     pairs, dup, merged, amap = pair(ref, cand)
     R = {r["id"]: r for r in ref.rows if not descriptive(r)}
     C = {c["id"]: c for c in cand.rows if not descriptive(c)}
@@ -399,6 +420,7 @@ def score(text: str, ref: Reading, cand: Reading) -> dict:
     n_c = len(C) - len(dup)
     nr = len(R)
     return {
+        **({"evidence": {"reference": ref.evidence, "candidate": cand.evidence}} if ref.evidence else {}),
         "reference": ref.label, "candidate": cand.label,
         "reference_rows": nr, "candidate_rows": len(cand.rows), "candidate_descriptive_rows": len(desc),
         "paired": len(pairs), "duplicates": len(dup), "merged": len(merged),
@@ -441,6 +463,7 @@ def agree(text: str, a: Reading, b: Reading) -> dict:
     B = {r["id"]: r for r in b.rows}
     pl = [(A[p["ref"]], B[p["cand"]]) for p in ab["pairs"]]
     return {
+        **({"evidence": {"a": a.evidence, "b": b.evidence}} if a.evidence else {}),
         "a": a.label, "b": b.label, "rows_a": len(a.rows), "rows_b": len(b.rows), "paired": ab["paired"],
         "share_of_a_found_by_b": ab["recall"], "share_of_b_found_by_a": ba["recall"],
         "kappa_direction": kappa([(x["direction"], y["direction"]) for x, y in pl]),
@@ -460,6 +483,9 @@ def markdown(rep: dict) -> str:
     lines += [f"| {k} | {v} |" for k, v in rep["errors"].items()] or ["| — | 0 |"]
     lines += ["", "| слой | найдено | со слитыми | всего | полнота |", "|---|---:|---:|---:|---:|"]
     lines += [f"| {k} | {v['paired']} | {v['with_merged']} | {v['total']} | {v['recall']} |" for k, v in rep["recall_by_stratum"].items()]
+    if "evidence" in rep:
+        audit = rep["evidence"]["candidate"]
+        lines += ["", f"## {audit['version']}", "", json.dumps(audit["summary"], sort_keys=True)]
     return "\n".join(lines) + "\n"
 
 
@@ -477,20 +503,30 @@ def main(argv=None):
     g = sub.add_parser("agree")
     g.add_argument("--task", type=Path, required=True); g.add_argument("--a", type=Path, required=True)
     g.add_argument("--b", type=Path, required=True); g.add_argument("--out", type=Path, required=True)
+    for command in (s, g):
+        command.add_argument("--evidence", action="store_true", help="Use paper-evidence-1 for new tasks")
     x = ap.parse_args(argv)
-    text = load(x.task)["text"]
+    task = load(x.task)
+    text = task["text"]
+
+    def read(path):
+        return Reading(load(path), text, path.name, task=task if x.evidence else None)
+
     if x.cmd == "score":
-        ref = Reading(load(x.reference), text, x.reference.name)
-        reps = [score(text, ref, Reading(load(c), text, c.name)) for c in x.candidate]
+        ref = read(x.reference)
+        reps = [score(text, ref, read(c)) for c in x.candidate]
         x.out.write_text(json.dumps(reps if len(reps) > 1 else reps[0], ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         if x.md:
             x.md.write_text("\n".join(markdown(r) for r in reps), encoding="utf-8")
         for r in reps:
+            if x.evidence:
+                print(json.dumps({"candidate": r["candidate"], "version": r["evidence"]["candidate"]["version"],
+                                  **r["evidence"]["candidate"]["summary"]}))
             print(json.dumps({k: r[k] for k in ("candidate", "reference_rows", "candidate_rows", "candidate_descriptive_rows",
                                                   "paired", "duplicates", "merged", "recall", "recall_with_merged",
                                                   "precision_upper", "rows_with_critical_error")}))
     else:
-        rep = agree(text, Reading(load(x.a), text, x.a.name), Reading(load(x.b), text, x.b.name))
+        rep = agree(text, read(x.a), read(x.b))
         x.out.write_text(json.dumps(rep, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
         print(json.dumps({k: rep[k] for k in ("rows_a", "rows_b", "paired", "share_of_a_found_by_b", "share_of_b_found_by_a",
                                               "kappa_direction", "kappa_significance")}))

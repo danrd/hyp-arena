@@ -12,6 +12,7 @@ from hyparena.card.models import (UNKNOWN, Claim, ClaimVerification, Entity, Evi
 from hyparena.scoring.rules import (HUMAN_RUNGS, ORGANISM_PATTERNS, add_disease_analogs, add_strain_analogs, admissible, claim_organism,
                                  claim_endpoint, mark_strata, pico_value, prespecified_sex, quote_organisms, species_key,
                                  subgroup_only)
+from hyparena.normalization.numeric_evidence import intact_phrase, numbers
 from hyparena.card import contexts
 from hyparena.card.entities import subject_compounds
 from hyparena.tools.compounds import split as split_label
@@ -39,6 +40,10 @@ def _clean(s: str) -> str:
 
 def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", (s or "").replace("‐", "-").replace("–", "-")).strip().lower()
+
+
+def _has_quote(source, quote):
+    return isinstance(quote, str) and intact_phrase(_norm(source), _norm(quote))
 
 
 SPECIES_WORDS = {"older adults": "humans", "healthy older adults": "humans", "adults": "humans", "human": "humans",
@@ -313,7 +318,7 @@ def _validate(value: dict, abstracts: dict[str, dict], papers_check: bool = Fals
         a = abstracts.get(pmid)
         if a is None:
             problems.append(f"record {i}: PMID {pmid} is not one of the given abstracts")
-        elif _norm(r.get("quote", "")) not in _norm(a["title"] + " " + a["abstract"]):
+        elif not _has_quote(a["title"] + " " + a["abstract"], r.get("quote")):
             problems.append(f"record {i} (PMID {pmid}): the quote is not copied verbatim from the abstract")
     return problems
 
@@ -417,19 +422,19 @@ def v3_fields(rec: EvidenceRecord, r: dict, source: str, review: bool = False, *
         rec.design = "review"
     nq = _text(r.get("n_quote"))
     n = r.get("n_total")
-    if isinstance(n, int) and n > 0 and nq and _norm(nq) in norm and (str(n) in re.sub(r"[ ,]", "", nq) + nq
-                                                                       or n in words_to_numbers(nq)):
-        rec.n_total, rec.n_quote = n, nq
-    elif isinstance(n, int) and n > 0 and nq and _norm(nq) in norm:
-        rec.n_quote = nq                                  # the phrase is real but the number is not in it: keep the phrase only
+    if type(n) is int and n > 0 and intact_phrase(norm, _norm(nq)):
+        rec.n_quote = nq
+        # A printed count may have comma grouping. Do not join adjacent values.
+        if set(numbers(nq)) & {str(n), f"{n:,}"} or n in words_to_numbers(nq):
+            rec.n_total = n
     er = _text(r.get("effect_reported"))
-    rec.effect_reported = er if er and _norm(er) in norm else ""
+    rec.effect_reported = er if intact_phrase(norm, _norm(er)) else ""
     weight_quotes = r.get("weight_quotes")
     if isinstance(weight_quotes, dict):
         for key in ("design", "precision", "effect", "comparison", "context"):
             value = weight_quotes.get(key)
             fragment = value.strip() if isinstance(value, str) else ""
-            if fragment and fragment in abstract:
+            if fragment and intact_phrase(abstract, fragment):
                 rec.weight_quotes[key] = WeightQuote(text=fragment, location="abstract")
     rec.comparison = r.get("comparison") if r.get("comparison") in ("between_groups", "within_group", "none") else "unknown"
     rec.effect_class = effect_class(rec.effect_reported, r.get("effect_class") or "")
@@ -452,7 +457,7 @@ def relevance_targets(records: list, abstracts: dict) -> list[str]:
             continue
         pmid = str(r.get("pmid", "")).replace("PMID:", "").strip()
         a = abstracts.get(pmid)
-        if a is None or not r.get("quote") or _norm(r["quote"]) not in _norm(a["title"] + " " + a["abstract"]):
+        if a is None or not _has_quote(a["title"] + " " + a["abstract"], r.get("quote")):
             continue
         by.setdefault(pmid, []).append(r.get("stance"))
     return [p for p, st in by.items() if all(x not in ("supports", "refutes") for x in st)]
@@ -467,7 +472,7 @@ def _validate_relevance(v: dict, source: str) -> list[str]:
         out.append("outcome must be same, same_domain or different.")
     if r.get("result") not in ("supports", "refutes", "none"):
         out.append("result must be supports, refutes or none.")
-    if r.get("result") in ("supports", "refutes") and (not r.get("quote") or _norm(r["quote"]) not in _norm(source)):
+    if r.get("result") in ("supports", "refutes") and not _has_quote(source, r.get("quote")):
         out.append("quote must be copied exactly from the abstract.")
     return out
 
@@ -496,7 +501,7 @@ def merge_relevance(records: list, checks: list, abstracts: dict) -> list:
         if c.get("intervention") == "different" or c.get("outcome") == "different" or c.get("result") not in ("supports", "refutes"):
             continue
         a = abstracts.get(pmid)
-        if a is None or not c.get("quote") or _norm(c["quote"]) not in _norm(a["title"] + " " + a["abstract"]):
+        if a is None or not _has_quote(a["title"] + " " + a["abstract"], c.get("quote")):
             continue
         r = next((r for r in out if isinstance(r, dict) and str(r.get("pmid", "")).replace("PMID:", "").strip() == pmid), None)
         if r is None:
@@ -649,7 +654,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         pmid = str(r.get("pmid", "")).replace("PMID:", "").strip()
         a = abstracts.get(pmid)
         quote = r.get("quote", "")
-        if a is None or _norm(quote) not in _norm(a["title"] + " " + a["abstract"]):
+        if a is None or not _has_quote(a["title"] + " " + a["abstract"], quote):
             rejected.append(pmid)
             continue                                      # never keep a quote that is not in the source
         review = pubmed.is_review(a)
@@ -684,10 +689,10 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         if a.get("pmcid"):
             original = _norm(a["title"] + " " + a["original_abstract"])
             location = f"{a['pmcid']}: methods/results"
-            if _norm(quote) not in original:
+            if not intact_phrase(original, _norm(quote)):
                 rec.source, rec.location, rec.linked_pmid = "PMC", location, pmid
             for fragment in rec.weight_quotes.values():
-                if _norm(fragment.text) not in original:
+                if not intact_phrase(original, _norm(fragment.text)):
                     fragment.location = location
         # 2026-11-11: PubMed's own publication types decide the review kind and a meta-analysis; its GRADE certainty by code
         from hyparena.reading.review_kind import certainty_from_abstract, design_from_pubtypes
@@ -826,7 +831,7 @@ def check_subgroup(client, family: str, avoid: frozenset, claim, card: Hypothesi
                 problems.append(f"result {i}: not an object")
             elif r.get("quote") and source_of(r) not in texts:
                 problems.append(f"result {i}: source {r.get('source')} is not one of the given sources")
-            elif r.get("quote") and _norm(r["quote"]) not in _norm(texts[source_of(r)]):
+            elif r.get("quote") and not _has_quote(texts[source_of(r)], r["quote"]):
                 problems.append(f"result {i}: the quote is not copied verbatim from {r.get('source')}")
         return problems
     variables = {"claim": claim, "claim_plain": card.claim_plain, "sources": sources,
@@ -841,7 +846,7 @@ def check_subgroup(client, family: str, avoid: frozenset, claim, card: Hypothesi
         if not isinstance(r, dict) or r.get("result") not in ("positive", "null", "negative"):
             continue
         src, quote = source_of(r), r.get("quote", "")
-        if src not in texts or not quote or _norm(quote) not in _norm(texts[src]):
+        if src not in texts or not _has_quote(texts[src], quote):
             continue                                      # never keep a quote that is not in the source
         pmid = of_pmid.get(src) or src.replace("PMID:", "")
         base = next((x for x in support if x.record_id == f"PMID:{pmid}"), support[0])

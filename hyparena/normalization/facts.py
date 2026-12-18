@@ -74,8 +74,8 @@ _DAILY = r"(?: */ *(?:d|day|сут|день|Tag|día)| (?:per day|в сутки|
 # Match a single concentration. SI case is significant. Do not assign units
 # to earlier numbers in an enumeration or parse a suffix of a decimal.
 _SCALAR = r"(?:[0-9]{1,12}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})"
-_MOLAR = re.compile(r"(?<![\w.,+−-])(" + _SCALAR + r")(?:\s*|[-‐‑])(nM|[µμu]M|mM)\b")
-_NM_POWER = {"nM": 0, "µM": 3, "μM": 3, "uM": 3, "mM": 6}
+_MOLAR = re.compile(r"(?<![\w.,+−-])(" + _SCALAR + r")(?:\s*|[-‐‑])(pM|nM|[µμu]M|mM|M)(?!\w|\s*/)")
+_NM_POWER = {"M": 9, "pM": -3, "nM": 0, "µM": 3, "μM": 3, "uM": 3, "mM": 6}
 _PER_KG = re.compile(r"(" + _SCALAR + r") *mg */ *kg"
                      r"(?: (?:of )?(body weight|BW|bw|diet|food|feed|chow))?"
                      r"( */ *(?:day|d)| per day)?")

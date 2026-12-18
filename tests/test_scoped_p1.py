@@ -89,14 +89,14 @@ def test_molar_units_are_case_sensitive_and_exact():
     from hyparena.normalization.facts import molar_mentions
     with localcontext() as context:
         context.prec = 3
-        for raw in ("1000.000 nM", "1 µM", "1 μM", "1 uM", ".001 mM"):
+        for raw in ("1000000 pM", "0.000001 M", "1000.000 nM", "1 µM", "1 μM", "1 uM", ".001 mM"):
             fact = parse("intervention.dose", raw)
             assert fact.value == {"amount": "1000", "unit": "nM"} and fact.verify(raw)
         assert parse("intervention.dose", "1.23456789 mM").value["amount"] == "1234567.89"
     assert parse("intervention.dose", "100 mM").value != parse("intervention.dose", "100 nM").value
     for raw in ("2 mm", "1,000 mM", "2 µM/day", "2–5 nM", "2 uM or 5 uM", "3 mg"):
         assert parse("intervention.dose", raw).status == "unparsed"
-    assert not list(molar_mentions("1e-5 mM or 1,000 nM"))
+    assert not list(molar_mentions("1e-5 mM or 1,000 nM or 1 M/day or 2 mM / h"))
 
 
 def test_basis_is_explicit_and_never_derived_from_the_number():
