@@ -1,6 +1,7 @@
 """Opt-in parsing of complete, already scoped fields. Never search surrounding prose."""
 from dataclasses import asdict, dataclass
 import json
+from decimal import Decimal
 import hashlib
 import re
 import unicodedata
@@ -8,7 +9,7 @@ import unicodedata
 VERSION = "scoped-fields-1"
 FIELDS = frozenset({"organism.sex", "planned.total_n", "comparison.pairing",
                     "condition.diabetes_type", "daily_dose.mg", "mass.mg",
-                    "time_from_baseline", "intervention.duration"})
+                    "time_from_baseline", "intervention.duration", "intervention.dose"})
 
 
 @dataclass(frozen=True)
@@ -70,6 +71,28 @@ _MASS = r"(0|[1-9][0-9]{0,11})([.,][0-9]{1,9})? *(mg|μg|µg|ug|мг|мкг)"
 _DAILY = r"(?: */ *(?:d|day|сут|день|Tag|día)| (?:per day|в сутки|pro Tag|por día))"
 
 
+# Match a single concentration. SI case is significant. Do not assign units
+# to earlier numbers in an enumeration or parse a suffix of a decimal.
+_SCALAR = r"(?:[0-9]{1,12}(?:\.[0-9]{1,12})?|\.[0-9]{1,12})"
+_MOLAR = re.compile(r"(?<![\w.,+−-])(" + _SCALAR + r")(?:\s*|[-‐‑])(nM|[µμu]M|mM)\b")
+_NM_POWER = {"nM": 0, "µM": 3, "μM": 3, "uM": 3, "mM": 6}
+_PER_KG = re.compile(r"(" + _SCALAR + r") *mg */ *kg"
+                     r"(?: (?:of )?(body weight|BW|bw|diet|food|feed|chow))?"
+                     r"( */ *(?:day|d)| per day)?")
+
+
+def _nanomolar(match):
+    # Shift the decimal point without rounding, even under a caller's low precision.
+    d = Decimal(match[1]).as_tuple()
+    return Decimal((0, d.digits, d.exponent + _NM_POWER[match[2]]))
+
+
+def molar_mentions(text):
+    """Literal mentions for numeric checking only. No assignment to arms or doses."""
+    for match in _MOLAR.finditer(text):
+        yield match.span(), Decimal(match[1]), _nanomolar(match)
+
+
 def parse(field: str, raw: str | None) -> Fact:
     if field not in FIELDS:
         raise ValueError(f"unsupported scoped field: {field}")
@@ -91,6 +114,27 @@ def parse(field: str, raw: str | None) -> Fact:
     surface = re.sub("[ \u00a0]+", " ", raw[start:end])
     if surface != raw:
         steps.append("boundary_and_horizontal_spaces")
+    if field == "intervention.dose":
+        from ..card.canonical import PPM
+        m = _MOLAR.fullmatch(surface)
+        if m:
+            if m[2] != "nM":
+                steps.append(m[2] + "_to_nM")
+            amount = format(_nanomolar(m), "f")
+            if "." in amount:
+                amount = amount.rstrip("0").rstrip(".")
+            return done("molar", {"amount": amount, "unit": "nM"})
+        m = _PER_KG.fullmatch(surface)
+        if m:
+            if not m[2]:
+                return done("unspecified_kg_basis", status="ambiguous")
+            basis = "body_weight" if m[2] in {"body weight", "BW", "bw"} else "feed"
+            return done("per_kg", {"amount": m[1], "unit": "mg/kg", "basis": basis,
+                                   "period": "day" if m[3] else None})
+        m = PPM.fullmatch(surface)
+        if m:
+            return done("ppm", {"amount": m[1], "unit": "ppm", "medium": m[2]})
+        return done("outside_field_grammar", status="unparsed")
     if field in {"daily_dose.mg", "mass.mg"}:
         # Preserve SI case and script. Never infer a daily denominator.
         daily = field == "daily_dose.mg"
