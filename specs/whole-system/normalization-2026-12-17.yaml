@@ -38,6 +38,7 @@ topics:
     selectors:
       reading/verifier: [words_to_numbers]
       scoring/v3_extra: [precision_diagnostic, _parse_experiment_arms, _parse_independent_n, sample_size_score, arms_cost_v5]
+      normalization/allocation: [read]
       card/normalizer: [registry_design, design_from_registry, primary_from_registry, extract_decisive_contrast_v19]
   controls:
     output: masking_by_role, specificity, replication, domain_verdict
