@@ -82,3 +82,49 @@ def mcid_trace(card):
     fields.append(("pico.outcome.metric", card.pico.outcome.metric or ""))
     result = trace(fields, [(name, re.compile(rx, re.I)) for name, rx, *_ in effect_class._MCIDS])
     return dict(result, value=result["local"][0]["rule"] if result["local"] else None)
+
+
+def target_trace(card):
+    """Trace lexical inputs only. The scorer separately checks taxon, source and exclusions."""
+    pop = card.pico.population
+    fields = [("population.label", pop.label or ""), ("population.condition", pop.condition or ""),
+              ("claim_plain", card.claim_plain or "")]
+    def scan(parts, tokens):
+        return trace(parts, [(tok, re.compile(re.escape(tok))) for tok in tokens], lower=True)
+    return dict(population=scan(fields, v3_extra._HUMAN_POPULATION_TOKENS),
+                cellular=scan(fields[-1:] + fields[:-1], v3_extra._HUMAN_CELLULAR_CLAIM_TOKENS))
+
+
+def target_review(card, source_text=""):
+    """Post-replay triage. No automatic decision or semantic interpretation of prose."""
+    import unicodedata
+    from hyparena.normalization.keys import key
+
+    pop = card.pico.population
+    values = {"population.label": pop.label, "population.condition": pop.condition,
+              "claim_plain": card.claim_plain}
+    hits = target_trace(card)
+    flags = []
+    for name, predicate in (("population", v3_extra.claim_is_human),
+                            ("cellular", v3_extra.is_human_cellular_claim)):
+        if predicate(card, source_text) != predicate(card, source_text, field_local=True):
+            flags.append(name + "_disagreement")
+    taxon = key("taxon", pop.taxon)
+    legacy = (pop.taxon or "").lower()
+    if ("9606" in legacy or "homo sapiens" in legacy) and taxon.value != "NCBITaxon:9606":
+        flags.append("unconfirmed_taxon_substring")
+
+    def continues_word(c):
+        return c.isalnum() or c == "_" or unicodedata.category(c).startswith("M")
+
+    for group, result in hits.items():
+        for hit in result["local"]:
+            field, start, end = hit["parts"][0]
+            raw = values[field]
+            if ((start and continues_word(raw[start - 1]))
+                    or (end < len(raw) and continues_word(raw[end]))):
+                flags.append(group + "_inside_word")
+                break
+    if hits["population"]["local"] or hits["cellular"]["local"]:
+        flags.append("text_polarity_unverified")
+    return dict(flags=flags, release_eligible=False)

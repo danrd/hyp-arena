@@ -35,3 +35,38 @@ def test_measure_priority_and_empty_slot():
     assert mcid_trace(card)["value"] == "grip"
     card.pico.outcome.metric = "SPPB"
     assert mcid_trace(card)["value"] == "SPPB"
+
+
+def test_target_scope_and_independent_anchor():
+    from hyparena.scoring import v3_extra as v
+    from scripts.validation.field_boundaries import target_review
+    card = experiment_card("blind", "")
+    card.claims[0].qualifiers = {}
+    card.claim_plain = ""
+    card.decisive_experiment.system = "cells"
+    pop = card.pico.population
+    pop.label, pop.condition = "older", "women"
+    assert v.claim_is_human(card) and not v.claim_is_human(card, field_local=True)
+    assert "population_disagreement" in target_review(card)["flags"]
+    pop.taxon = "NCBITaxon:9606"
+    assert v.claim_is_human(card, field_local=True)
+    assert "population_disagreement" not in target_review(card)["flags"]
+    pop.label, pop.condition = "smooth muscle", "cell"
+    assert v.is_human_cellular_claim(card) and not v.is_human_cellular_claim(card, field_local=True)
+    assert "cellular_disagreement" in target_review(card)["flags"]
+    card.claim_plain = "Clinical trial"
+    assert not v.is_human_cellular_claim(card)
+    assert not v.is_human_cellular_claim(card, field_local=True)
+
+
+def test_partial_word_and_taxon_are_only_review_signals():
+    from scripts.validation.field_boundaries import target_review
+    card = experiment_card("blind", "")
+    card.pico.population.taxon = "NCBITaxon:19606"
+    card.pico.population.label = "adult cell"
+    card.claim_plain = "No patients"
+    audit = target_review(card)
+    assert {"cellular_inside_word", "unconfirmed_taxon_substring", "text_polarity_unverified"} <= set(audit["flags"])
+    assert not audit["release_eligible"]
+    card.pico.population.label = "T cell\u0301"
+    assert "cellular_inside_word" in target_review(card)["flags"]
