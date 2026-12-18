@@ -148,9 +148,10 @@ def matches_outcome(frame, text, label):
 
 
 def matches_measure(frame, text, label):
-    """The measured quantity must not include a separate participant restriction."""
-    spans = frame["spans"]
-    return label == text[slice(*spans.get("outcome", spans["object"]))]
+    """Survival cards also use the whole scoped outcome. Activity has a separate metric."""
+    if frame["endpoint"] == "survival":
+        return matches_outcome(frame, text, label)
+    return label == text[slice(*frame["spans"]["outcome"])]
 
 
 def paired_context(text, quote, subject, *, role):

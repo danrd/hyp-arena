@@ -325,3 +325,14 @@ def test_activity_does_not_establish_a_broader_class_or_include_participant_scop
     card.pico.outcome.endpoint = "unknown"
     card.pico.outcome.metric = card.claims[0].source_span.split(" ", 2)[2][:-1]
     assert audit(card, source)[0].reason == "unbound_measure"
+
+
+def test_complete_survival_metric_requires_its_own_scope():
+    card, source = stratum_example()
+    card.pico.outcome.metric = card.pico.outcome.span
+    assert audit(card, source)[0].reason == "explicit_organismal"
+    card.pico.outcome.metric = card.pico.outcome.span.replace("female", "male")
+    assert audit(card, source)[0].reason == "unbound_measure"
+    card.pico.outcome.metric = card.pico.outcome.span
+    card.pico.population.sex = "male"
+    assert audit(card, source)[0].reason == "unbound_population_scope"
