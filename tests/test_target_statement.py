@@ -116,3 +116,37 @@ def test_unknown_does_not_pass_for_a_cellular_assertion():
     from hyparena.scoring.rules_v5 import _adequacy_for_target
     with pytest.raises(TypeError):
         _adequacy_for_target(None, {}, {}, None, {}, is_hum_org=None)
+
+
+@pytest.mark.parametrize("gap", [" ", "\r\n", "\u00a0", "\n\n"])
+def test_selected_second_sentence_offsets_are_in_the_original_document(gap):
+    card, source = example()
+    neighbor = "Factor2 decreases survival of study participants."
+    text = neighbor + gap + source.text
+    pair = replace(source, text=text, expected_sha256=digest(text))
+    decision, trace = audit(card, pair)
+    assert decision.state == "confirmed"
+    assert text[slice(*trace["context"]["neighbor"])] == neighbor
+    assert text[slice(*trace["context"]["selected"])] == source.text
+    assert trace["frame"]["quote_sha256"] == digest(source.text)
+    assert trace["context"]["neighbor_sha256"] == digest(neighbor)
+    assert text[slice(*trace["frame"]["spans"]["verb"])] == "increases"
+    assert audit(card, replace(pair, expected_sha256=digest(source.text)))[0].state == "unknown"
+    card.claims[0].source_span = neighbor
+    assert audit(card, pair)[0].reason == "unbound_outcome"
+
+
+@pytest.mark.parametrize("other", [
+    "Factor3 decreases survival of study participants.",
+    "Factor2 decreased survival of study participants.",
+    "Factor2 decreases survival of isolated human fibroblasts.",
+    "Factor2 erhöht das Überleben der Studienteilnehmer.",
+    "Factor2 decreases survival of study participants. Withdrawn.",
+    "Factor2 decreases survival of study participants.\u200b",
+    "Factor2 decreases survival of study participants",
+    "The next statement quotes earlier work.",
+])
+def test_whole_context_must_resolve_on_both_sides(other):
+    card, source = example()
+    for text in (source.text + " " + other, other + " " + source.text):
+        assert audit(card, replace(source, text=text, expected_sha256=digest(text)))[0].state == "unknown"

@@ -1,4 +1,4 @@
-"""P1: explicit survival predicates in a single, independently pinned assertion.
+"""P1: explicit survival predicates in an independently pinned statement or pair.
 
 The source role comes from the caller. A past-tense result and a declared
 hypothesis use different grammars. This module never fills a card field.
@@ -67,8 +67,37 @@ def parse(text, subject, *, role):
     return None
 
 
+def paired_context(text, quote, subject, *, role):
+    """Recognize exactly two independent statements with distinct survival bearers.
+
+    Positions are relative to the complete input. No sentence can contribute
+    a field to the other. The grammar excludes internal periods.
+    """
+    focus = parse(quote, subject, role=role)
+    if focus is None:
+        return None
+    separator = re.search(r"(?<=\.)[ \u00a0\t\r\n]+", text)
+    if not separator:
+        return None
+    left = (0, separator.start())
+    right = (separator.end(), len(text))
+    if text[slice(*left)] == quote:
+        selected, other = left, right
+    elif text[slice(*right)] == quote:
+        selected, other = right, left
+    else:
+        return None
+    neighbor = parse(text[slice(*other)], subject, role=role)
+    if (neighbor is None or neighbor["language"] != focus["language"]
+            or neighbor["level"] == focus["level"]):
+        return None
+    return dict(version="paired-survival-1", selected=list(selected), neighbor=list(other),
+                neighbor_sha256=neighbor["quote_sha256"], neighbor_level=neighbor["level"],
+                neighbor_direction=neighbor["direction"])
+
+
 def audit(card, source: Assertion):
-    """Bind the primary claim to its own single-statement source, never to claim_plain."""
+    """Bind the primary claim to its own complete source sentence, never to claim_plain."""
     trace = dict(version=VERSION, document=source.document, sha256=digest(source.text))
 
     def stop(reason):
@@ -88,14 +117,22 @@ def audit(card, source: Assertion):
     if (claim.link != "outcome" or claim.role != "outcome" or claim.stated_as != "claimed"
             or claim.is_implicit):
         return stop("wrong_claim_role")
-    if not claim.source_span or claim.source_span != source.text:
+    if not claim.source_span:
         return stop("incomplete_assertion")
+    if claim.source_span != source.text:
+        context = paired_context(source.text, claim.source_span, claim.subject.label, role="hypothesis")
+        if context is None:
+            return stop("incomplete_assertion")
+        trace["context"] = context
     factors = card.pico.intervention
     if len(factors) != 1 or factors[0].label != claim.subject.label:
         return stop("unbound_subject")
-    frame = parse(source.text, claim.subject.label, role="hypothesis")
+    frame = parse(claim.source_span, claim.subject.label, role="hypothesis")
     if frame is None:
         return stop("unsupported_statement")
+    if "context" in trace:
+        start = trace["context"]["selected"][0]
+        frame["spans"] = {key: [start + a, start + b] for key, (a, b) in frame["spans"].items()}
     trace["frame"] = frame
     obj = source.text[slice(*frame["spans"]["object"])]
     if obj != claim.object.label or obj != card.pico.outcome.span:
