@@ -30,12 +30,12 @@ _VERBS = {
 # Full labels must use the language of the assertion. Shared field rules
 # supply the canonical value. Grammatical gender alone is never used.
 _SEX_FIELDS = {
-    "en": ("sex", ("female", "male")),
-    "ru": ("пол", ("женский", "мужской")),
-    "de": ("geschlecht", ("weiblich", "männlich")),
-    "es": ("sexo", ("femenino", "masculino")),
+    "en": ("sex", ("female", "male"), ("female sex", "male sex")),
+    "ru": ("пол", ("женский", "мужской"), ("женский пол", "мужской пол")),
+    "de": ("geschlecht", ("weiblich", "männlich"), ("weibliches geschlecht", "männliches geschlecht")),
+    "es": ("sexo", ("femenino", "masculino"), ("sexo femenino", "sexo masculino")),
 }
-_SCOPED = re.compile(r"(?P<base>[^()]*[^()\s])[ \u00a0]+\((?P<key>\w+):[ \u00a0]+(?P<value>[^():\s]+)\)")
+_SCOPED = re.compile(r"(?P<base>[^()]*[^()\s])[ \u00a0]+\((?:(?P<key>\w+):[ \u00a0]+)?(?P<value>[^():]+)\)")
 _NEUTRAL = {
     "en": "Supplementary material is available online.",
     "ru": "Дополнительные материалы доступны онлайн.",
@@ -82,14 +82,29 @@ def parse(text, subject, *, role):
             if obj == _surface(label):
                 return dict(frame, level=level)
         scoped = _SCOPED.fullmatch(match["object"])
-        key, labels = _SEX_FIELDS[lang]
-        if (scoped and _surface(scoped["base"]) == _surface(objects[1])
-                and _surface(scoped["key"]) == key and _surface(scoped["value"]) in labels):
-            fact = facts.parse("organism.sex", scoped["value"])
-            if fact.status == "resolved":
-                spans["sex"] = [match.start("object") + n for n in scoped.span("value")]
-                return dict(frame, level="organismal", sex=fact.value, sex_rule=fact.version)
+        if not scoped or _surface(scoped["base"]) != _surface(objects[1]):
+            continue
+        key, labels, phrases = _SEX_FIELDS[lang]
+        if scoped["key"] is not None and _surface(scoped["key"]) != key:
+            continue
+        allowed = labels if scoped["key"] is not None else phrases
+        if _surface(scoped["value"]) not in allowed:
+            continue
+        fact = facts.parse("organism.sex", scoped["value"])
+        if fact.status == "resolved":
+            for part, field in (("value", "sex"), ("base", "outcome")):
+                spans[field] = [match.start("object") + n for n in scoped.span(part)]
+            return dict(frame, level="organismal", sex=fact.value, sex_rule=fact.version)
     return None
+
+
+def matches_outcome(frame, text, label):
+    """Match the whole object or its exact outcome when scope is checked separately."""
+    spans = frame["spans"]
+    if label == text[slice(*spans["object"])]:
+        return True
+    return ("sex" in frame and "outcome" in spans
+            and label == text[slice(*spans["outcome"])])
 
 
 def paired_context(text, quote, subject, *, role):
@@ -182,8 +197,8 @@ def audit(card, source: Assertion):
         start = trace["context"]["selected"][0]
         frame["spans"] = {key: [start + a, start + b] for key, (a, b) in frame["spans"].items()}
     trace["frame"] = frame
-    obj = source.text[slice(*frame["spans"]["object"])]
-    if obj != claim.object.label or obj != card.pico.outcome.span:
+    if (claim.object.label != card.pico.outcome.span
+            or not matches_outcome(frame, source.text, claim.object.label)):
         return stop("unbound_outcome")
     if not _scope_matches(claim, card.pico.population, frame, source.text):
         return stop("unbound_population_scope")

@@ -201,3 +201,52 @@ def test_no_automatic_transfer_of_participant_sex_to_cells_or_unlabeled_groups()
     for tail in [" Only in a subgroup.", " This was withdrawn.", "\u200b"]:
         text = source.text + " " + note + tail
         assert audit(card, replace(source, text=text, expected_sha256=digest(text)))[0].state == "unknown"
+
+
+@pytest.mark.parametrize("tag", ["female sex", "sex: female"])
+def test_scoped_outcome_can_share_the_endpoint_but_never_the_group(tag):
+    card, source = stratum_example()
+    claim = card.claims[0]
+    endpoint = "survival of study participants"
+    claim.object.label = card.pico.outcome.span = endpoint
+    card.pico.population.span = "female" if ":" in tag else tag
+    text = claim.source_span = f"Factor2 increases {endpoint} ({tag})."
+    source = replace(source, text=text, expected_sha256=digest(text))
+    decision, trace = audit(card, source)
+    assert decision.reason == "explicit_organismal"
+    spans = trace["frame"]["spans"]
+    assert text[slice(*spans["outcome"])] == endpoint
+    assert text[slice(*spans["sex"])] == card.pico.population.span
+    assert text[slice(*spans["object"])] == f"{endpoint} ({tag})"
+    claim.object.label = card.pico.outcome.span = "survival"
+    assert audit(card, source)[0].reason == "unbound_outcome"
+    claim.object.label = card.pico.outcome.span = endpoint
+    del claim.qualifiers["sex"]
+    assert audit(card, source)[0].reason == "unbound_population_scope"
+
+
+@pytest.mark.parametrize("field", ["female", "women", "sex: female sex", "male sex only", "sexo femenino",
+                                    "male sex, female sex", "fe\u200bmale sex", "female sex: male"])
+def test_no_partial_or_mixed_scope_declarations(field):
+    text = f"Factor2 decreases survival of study participants ({field})."
+    assert parse(text, "Factor2", role="hypothesis") is None
+
+
+def test_decomposed_scope_offsets_survive_a_prefixed_sentence():
+    card, source = stratum_example()
+    first = "Factor2 erhöht das Überleben der Studienteilnehmer (weibliches Geschlecht)."
+    second = "Factor2 senkt das Überleben der Studienteilnehmer (ma\u0308nnliches Geschlecht)."
+    text = first + "\r\n" + second
+    claim = card.claims[0]
+    claim.source_span = second
+    claim.qualifiers.update(sex="male", direction="decrease")
+    claim.relation = "suppresses"
+    claim.object.label = card.pico.outcome.span = "das Überleben der Studienteilnehmer"
+    card.pico.outcome.direction = "decrease"
+    card.pico.population.sex = "male"
+    card.pico.population.span = "ma\u0308nnliches Geschlecht"
+    decision, trace = audit(card, replace(source, text=text, expected_sha256=digest(text)))
+    assert decision.state == "contradicted"
+    assert trace["frame"]["sex"] == "male"
+    for name, value in (("sex", card.pico.population.span), ("outcome", claim.object.label)):
+        assert text[slice(*trace["frame"]["spans"][name])] == value
