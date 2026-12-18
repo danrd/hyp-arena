@@ -1,4 +1,4 @@
-"""P1: explicit survival predicates in an independently pinned statement or pair.
+"""P1: explicit survival and activity predicates in an independently pinned statement or pair.
 
 The source role comes from the caller. A past-tense result and a declared
 hypothesis use different grammars. This module never fills a card field.
@@ -7,7 +7,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
-from . import facts
+from . import endpoints, facts
 from .evidence import digest
 from .target_scope import Decision, human_target
 
@@ -43,6 +43,13 @@ _NEUTRAL = {
     "es": "El material suplementario está disponible en línea.",
 }
 _SPACE = r"[ \u00a0]+"
+# Only the metric between these exact participant markers is a candidate.
+_PARTICIPANTS = {
+    "en": ("the", "of study participants"),
+    "ru": ("", "у участников исследования"),
+    "de": ("die", "der Studienteilnehmer"),
+    "es": ("la", "de los participantes del estudio"),
+}
 # A single named factor. Identity must be supplied separately and match verbatim.
 _SENTENCE = re.compile(r"(?P<subject>[^\W_]+)" + _SPACE + r"(?P<verb>[^\s.]+)"
                        + _SPACE + r"(?P<object>[^.]+)\.")
@@ -59,6 +66,29 @@ def _surface(raw):
     return re.sub(_SPACE, " ", unicodedata.normalize("NFC", raw)).lower()
 
 
+def _distance(raw, lang):
+    """Keep offsets in raw text even when the comparison form changes length."""
+    prefix, suffix = _PARTICIPANTS[lang]
+    words = list(re.finditer(r"[^ \u00a0]+", raw))
+    first, end = len(prefix.split()), len(words) - len(suffix.split())
+    if first >= end:
+        return None
+    a, b = words[first].start(), words[end - 1].end()
+    if (_surface(raw[:a]) != (prefix + " " if prefix else "")
+            or _surface(raw[b:]) != " " + _surface(suffix)):
+        return None
+    metric = _surface(raw[a:b])
+    if lang == "ru":
+        # Direct object in the accusative. The field grammar uses the nominative.
+        if not metric.startswith("дистанцию "):
+            return None
+        metric = "дистанция " + metric.removeprefix("дистанцию ")
+    parsed = endpoints.match(endpoints.ACTIVITY, metric)
+    if not parsed or not parsed[1].endswith("." + lang):
+        return None
+    return parsed[0], parsed[1], (a, b)
+
+
 def parse(text, subject, *, role):
     """Match the whole sentence. Offsets are in the original Python string."""
     if role not in ("hypothesis", "result"):
@@ -73,17 +103,27 @@ def parse(text, subject, *, role):
         up, down, past = _VERBS[lang]
         if role == "result":
             up, down = (past[0],), (past[1],)
+        distance_verb = role == "result" and lang == "ru" and verb in ("увеличил", "уменьшил")
+        if distance_verb:
+            up, down = ("увеличил",), ("уменьшил",)
         if verb not in up + down:
             continue
         spans = {k: list(match.span(k)) for k in ("subject", "verb", "object")}
         frame = dict(language=lang, direction="increase" if verb in up else "decrease",
                      endpoint="survival", role=role, quote_sha256=digest(text), spans=spans)
         for label, level in zip(objects, ("cellular", "organismal"), strict=True):
-            if obj == _surface(label):
+            if not distance_verb and obj == _surface(label):
                 return dict(frame, level=level)
         scoped = _SCOPED.fullmatch(match["object"])
-        if not scoped or _surface(scoped["base"]) != _surface(objects[1]):
+        if not scoped:
             continue
+        outcome = scoped.span("base")
+        if distance_verb or _surface(scoped["base"]) != _surface(objects[1]):
+            distance = _distance(scoped["base"], lang)
+            if distance is None:
+                continue
+            activity, rule, outcome = distance
+            frame.update(endpoint="distance_at_six_minutes", activity=activity, activity_rule=rule)
         key, labels, phrases = _SEX_FIELDS[lang]
         if scoped["key"] is not None and _surface(scoped["key"]) != key:
             continue
@@ -92,8 +132,8 @@ def parse(text, subject, *, role):
             continue
         fact = facts.parse("organism.sex", scoped["value"])
         if fact.status == "resolved":
-            for part, field in (("value", "sex"), ("base", "outcome")):
-                spans[field] = [match.start("object") + n for n in scoped.span(part)]
+            for field, interval in (("sex", scoped.span("value")), ("outcome", outcome)):
+                spans[field] = [match.start("object") + n for n in interval]
             return dict(frame, level="organismal", sex=fact.value, sex_rule=fact.version)
     return None
 
@@ -105,6 +145,12 @@ def matches_outcome(frame, text, label):
         return True
     return ("sex" in frame and "outcome" in spans
             and label == text[slice(*spans["outcome"])])
+
+
+def matches_measure(frame, text, label):
+    """The measured quantity must not include a separate participant restriction."""
+    spans = frame["spans"]
+    return label == text[slice(*spans.get("outcome", spans["object"]))]
 
 
 def paired_context(text, quote, subject, *, role):
@@ -134,7 +180,13 @@ def paired_context(text, quote, subject, *, role):
     neighbor = parse(raw, subject, role=role)
     if neighbor is None or neighbor["language"] != focus["language"]:
         return None
-    if "sex" in focus or "sex" in neighbor:
+    if "activity" in focus or "activity" in neighbor:
+        if ({focus.get("activity"), neighbor.get("activity")} != {"walking", "cycling"}
+                or focus["sex"] != neighbor["sex"]):
+            return None
+        context.update(version="paired-activities-1", neighbor_activity=neighbor["activity"],
+                       neighbor_sex=neighbor["sex"])
+    elif "sex" in focus or "sex" in neighbor:
         if {focus.get("sex"), neighbor.get("sex")} != {"female", "male"}:
             return None
         context.update(version="paired-strata-1", neighbor_sex=neighbor["sex"])
@@ -200,6 +252,17 @@ def audit(card, source: Assertion):
     if (claim.object.label != card.pico.outcome.span
             or not matches_outcome(frame, source.text, claim.object.label)):
         return stop("unbound_outcome")
+    metric = card.pico.outcome.metric
+    if ((metric != "unknown" and not matches_measure(frame, source.text, metric))
+            or ("measure" in claim.qualifiers
+                and not matches_measure(frame, source.text, claim.qualifiers["measure"]))):
+        return stop("unbound_measure")
+    if "activity" in frame:
+        if card.pico.outcome.endpoint != "unknown":
+            return stop("unsupported_endpoint_class")
+        if (card.pico.time != "unknown" or "time_point" in claim.qualifiers
+                or (card.expected_effect or {}).get("time_point") not in (None, "unknown")):
+            return stop("unbound_visit")
     if not _scope_matches(claim, card.pico.population, frame, source.text):
         return stop("unbound_population_scope")
     direction = frame["direction"]

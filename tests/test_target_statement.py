@@ -250,3 +250,78 @@ def test_decomposed_scope_offsets_survive_a_prefixed_sentence():
     assert trace["frame"]["sex"] == "male"
     for name, value in (("sex", card.pico.population.span), ("outcome", claim.object.label)):
         assert text[slice(*trace["frame"]["spans"][name])] == value
+
+
+def distance_example():
+    card, source = stratum_example()
+    claim = card.claims[0]
+    metric = "дистанцию\u00a0ходьбы за  шесть минут"
+    quote = f"Factor2 увеличивает {metric} у участников исследования (пол: женский)."
+    first = "Factor2 уменьшает дистанцию езды на велосипеде за 6 минут у участников исследования (пол: женский)."
+    text = first + "\r\n" + quote
+    claim.source_span = quote
+    claim.qualifiers["measure"] = claim.object.label = card.pico.outcome.span = card.pico.outcome.metric = metric
+    card.pico.population.span = "женский"
+    return card, replace(source, text=text, expected_sha256=digest(text))
+
+
+def test_activity_raw_offsets_in_scoped_pair():
+    card, source = distance_example()
+    before = card.model_dump()
+    decision, trace = audit(card, source)
+    assert decision.reason == "explicit_organismal"
+    assert card.model_dump() == before
+    assert trace["context"]["neighbor_activity"] == "cycling"
+    frame = trace["frame"]
+    assert frame["activity"] == "walking" and frame["activity_rule"] == "distance_6min.ru"
+    assert source.text[slice(*frame["spans"]["outcome"])] == card.pico.outcome.metric
+    assert source.text[slice(*frame["spans"]["sex"])] == "женский"
+    assert source.text[slice(*frame["spans"]["verb"])] == "увеличивает"
+
+
+@pytest.mark.parametrize("metric", [
+    "5-minute walk distance", "six-minute waking distance", "6-minute walk",
+    "distancia a pie en 6 minutos", "6-minute walk distance at follow-up", "6-minute walk or cycling distance",
+])
+def test_no_fuzzy_or_partial_activity(metric):
+    quote = f"Factor2 increased the {metric} of study participants (sex: female)."
+    assert parse(quote, "Factor2", role="result") is None
+
+
+def test_repetition_is_not_a_second_activity_even_with_distinct_labels():
+    from hyparena.normalization.target_statement import paired_context
+    one = "Factor2 increased the distance walked in six minutes of study participants (sex: female)."
+    two = "Factor2 decreased the 6-minute walk distance of study participants (sex: female)."
+    assert parse(one, "Factor2", role="result")["activity"] == "walking"
+    assert paired_context(one + " " + two, one, "Factor2", role="result") is None
+
+
+@pytest.mark.parametrize("example_fn", [example, stratum_example, distance_example])
+def test_explicit_measure_conflicts_are_vetoes(example_fn):
+    card, source = example_fn()
+    card.pico.outcome.metric = "Factor2"
+    assert audit(card, source)[0].reason == "unbound_measure"
+    card.pico.outcome.metric = "unknown"
+    card.claims[0].qualifiers["measure"] = "Factor2"
+    assert audit(card, source)[0].reason == "unbound_measure"
+
+
+def test_test_duration_is_not_a_visit():
+    card, source = distance_example()
+    card.pico.time = "шесть минут"
+    assert audit(card, source)[0].reason == "unbound_visit"
+    card.pico.time = "unknown"
+    card.claims[0].qualifiers["time_point"] = "шесть минут"
+    assert audit(card, source)[0].reason == "unbound_visit"
+    del card.claims[0].qualifiers["time_point"]
+    card.expected_effect = {"time_point": "шесть минут"}
+    assert audit(card, source)[0].reason == "unbound_visit"
+
+
+def test_activity_does_not_establish_a_broader_class_or_include_participant_scope():
+    card, source = distance_example()
+    card.pico.outcome.endpoint = "healthspan"
+    assert audit(card, source)[0].reason == "unsupported_endpoint_class"
+    card.pico.outcome.endpoint = "unknown"
+    card.pico.outcome.metric = card.claims[0].source_span.split(" ", 2)[2][:-1]
+    assert audit(card, source)[0].reason == "unbound_measure"
