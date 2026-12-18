@@ -336,3 +336,27 @@ def test_complete_survival_metric_requires_its_own_scope():
     card.pico.outcome.metric = card.pico.outcome.span
     card.pico.population.sex = "male"
     assert audit(card, source)[0].reason == "unbound_population_scope"
+
+@pytest.mark.parametrize("value,anchor,expected", [
+    (None, None, "missing"),
+    (None, "increased", "missing"),
+    ("increase", None, "direction_support_missing"),
+    ("increase", "increase", "direction_support_mismatch"),
+    ("decrease", "decreased", "direction_support_mismatch"),
+    ("decrease", "increased", "direction_contradicted_in_quote"),
+    ("no_effect", "increased", "direction_contradicted_in_quote"),
+    ("unclear", "increased", "direction_not_specific"),
+    ("increase", "increased", "verified"),
+])
+def test_direction_proof_is_local_and_never_completes_the_code(value, anchor, expected):
+    from hyparena.normalization.target_statement import reported_direction
+    quote = "Factor2 increased survival of study participants (sex: female)."
+    frame = parse(quote, "Factor2", role="result")
+    before = deepcopy(frame)
+    assert reported_direction(frame, quote, value, anchor) == expected
+    assert frame == before
+    with pytest.raises(ValueError):
+        reported_direction(frame, quote.replace("female", "male"), value, anchor)
+    hypothesis = quote.replace("increased", "increases")
+    with pytest.raises(ValueError):
+        reported_direction(parse(hypothesis, "Factor2", role="hypothesis"), hypothesis, value, anchor)

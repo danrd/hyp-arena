@@ -138,6 +138,23 @@ def parse(text, subject, *, role):
     return None
 
 
+def reported_direction(frame, quote, value, support):
+    """Check a supplied result code against its own parsed quote. Never supply a code."""
+    if frame["role"] != "result" or frame["quote_sha256"] != digest(quote):
+        raise ValueError("expected the original parsed result")
+    if value is None:
+        return "missing"
+    if not support:
+        return "direction_support_missing"
+    if support != quote[slice(*frame["spans"]["verb"])]:
+        return "direction_support_mismatch"
+    if value not in ("increase", "decrease", "no_effect"):
+        return "direction_not_specific"
+    if value != frame["direction"]:
+        return "direction_contradicted_in_quote"
+    return "verified"
+
+
 def matches_outcome(frame, text, label):
     """Match the whole object or its exact outcome when scope is checked separately."""
     spans = frame["spans"]
