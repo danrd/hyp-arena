@@ -93,3 +93,82 @@ def test_metadata_step_maps_groups_from_the_historical_version():
     assert recs["OK"]["steps"][-1]["reason"] == "groups_mapped_equal"
     assert recs["AMB"]["reason"] == "semantic:groups_not_mapped_by_label"
     assert recs["RAW"]["reason"] == "legacy_version_metadata_pending_raw"
+
+
+def test_groups_are_mapped_by_an_exact_copy_of_the_arm_description_only_when_unique():
+    from scripts.data.ctgov_funnel import map_groups
+    arms = [{"label": "1", "description": "Oral agent Q followed by injections of agent Q", "interventions": []},
+            {"label": "2", "description": "Oral agents other than Q", "interventions": []}]
+    groups = [{"title": "Q LAI", "description": "Oral agent Q followed by injections of agent Q\n\nAgent Q: 12.5 mg"},
+              {"title": "Oral", "description": "Oral agents other than Q"}]
+    assert [(m["arm"], m["how"]) for m in map_groups(groups, arms)] == [("1", "description"), ("2", "description")]
+    same = [{"label": "1", "description": "Agent Q daily", "interventions": []},
+            {"label": "2", "description": "Agent Q daily", "interventions": []}]
+    assert [m["how"] for m in map_groups([{"title": "A", "description": "Agent Q daily"}], same)] == ["ambiguous"]
+    assert [m["how"] for m in map_groups([{"title": "A", "description": "Agent Q daily in the morning"}],
+                                         arms)] == ["none"]   # a longer or partial text is not a copy
+
+
+def test_estimate_pair_is_taken_only_when_one_pair_of_groups_gives_its_value():
+    from scripts.data.ctgov_funnel import pair_by_value
+    om = {"paramType": "MEAN", "unit": "points", "denoms": {"A": 10, "B": 10, "C": 10},
+          "classes": [{"categories": [{"measurements": [{"groupId": "A", "value": "50.2"}, {"groupId": "B", "value": "42.1"},
+                                                         {"groupId": "C", "value": "49.8"}]}]}]}
+    assert pair_by_value({"metric": "mean_difference", "value": 50.2 - 42.1}, om) == (["A", "B"], "value_unique_pair")
+    assert pair_by_value({"metric": "mean_difference", "value": 3.0}, om)[0] is None
+    tie = {"paramType": "MEAN", "classes": [{"categories": [{"measurements": [
+        {"groupId": "A", "value": "5"}, {"groupId": "B", "value": "3"}, {"groupId": "C", "value": "1"}]}]}]}
+    assert pair_by_value({"metric": "mean_difference", "value": 2.0}, tie) == (None, "value_pair_whole_numbers_only")
+    cnt = {"paramType": "COUNT_OF_PARTICIPANTS", "denoms": {"A": 20, "B": 25, "C": 10}, "classes": [{"categories": [
+        {"measurements": [{"groupId": "A", "value": "10"}, {"groupId": "B", "value": "5"}, {"groupId": "C", "value": "4"}]}]}]}
+    assert pair_by_value({"metric": "risk_difference", "value": 10 / 20 - 5 / 25}, cnt) == (["A", "B"], "value_unique_pair")
+
+
+def test_value_pair_needs_an_informative_value():
+    from scripts.data.ctgov_funnel import pair_by_value
+    om = {"classes": [{"categories": [{"measurements": [{"groupId": "A", "value": "3"}, {"groupId": "B", "value": "3"},
+                                                        {"groupId": "C", "value": "5"}]}]}]}
+    assert pair_by_value({"metric": "mean_difference", "value": 0}, om) == (None, "value_zero_not_informative")
+    assert pair_by_value({"metric": "mean_difference", "value": 2}, om)[0] is None
+
+
+def test_description_copy_does_not_map_names_with_other_numbers():
+    from scripts.data import ctgov_funnel as F
+    F.GROUP_RULES = True
+    groups = [{"title": "Compound 2046", "description": "Subcutaneous injection every 2 weeks"}]
+    arms = [{"label": "Compound 2045", "description": "Subcutaneous injection every 2 weeks"}, {"label": "Placebo"}]
+    assert F.map_groups(groups, arms)[0]["arm"] is None
+
+
+def test_value_pair_tie_is_not_resolved():
+    from scripts.data.ctgov_funnel import pair_by_value
+    tie = {"classes": [{"categories": [{"measurements": [
+        {"groupId": "A", "value": "5.5"}, {"groupId": "B", "value": "3.5"}, {"groupId": "C", "value": "1.5"}]}]}]}
+    assert pair_by_value({"metric": "mean_difference", "value": 2.0}, tie) == (None, "value_pairs_2")
+
+
+def test_orientation_of_group_table_draft():
+    from scripts.data.ctgov_funnel import orientation
+    arms = [{"label": "Placebo", "type": "PLACEBO_COMPARATOR"}, {"label": "Compound A", "type": "EXPERIMENTAL"}]
+    e = {"value": -2.0, "lower": -3.0, "upper": -1.0}
+    o = orientation(e, ["Placebo", "Compound A"], arms)
+    assert o == {"how": "experimental_minus_comparator", "value": 2.0, "lower": 1.0, "upper": 3.0}
+    assert orientation(e, ["Compound A", "Placebo"], arms)["value"] == -2.0
+    both = [{"label": "A", "type": "EXPERIMENTAL"}, {"label": "B", "type": "EXPERIMENTAL"}]
+    assert orientation(e, ["A", "B"], both)["how"] == "registry_order_first_minus_second"
+
+
+def test_other_passing_version_used_for_group_mapping(monkeypatch):
+    from scripts.data import ctgov_funnel as F
+    early = {"nct_id": "NCT90000003", "public_date": "2017-02-18", "primary_outcomes": [{"measure": "Walking distance", "timeFrame": "Week 12"}],
+             "arms": [{"label": "CPD-101"}, {"label": "Sham procedure"}]}
+    later = {**early, "public_date": "2017-08-15", "arms": [{"label": "Compound A"}, {"label": "Sham procedure"}]}
+    other = {**early, "public_date": "2017-09-01", "primary_outcomes": [{"measure": "Pain", "timeFrame": "Week 2"}]}
+    after = {**later, "public_date": "2019-01-01"}
+    monkeypatch.setattr(F, "META_BY_DATE", {"NCT90000003": [early, later, other, after]})
+    best = {"target_outcome": "Walking distance", "target_timeframe": "Week 12"}
+    got = list(F.other_passing_versions("NCT90000003", best, early, {"disclosure": "2018-06-01"}))
+    assert got == [later]
+    monkeypatch.setattr(F, "STRICT", True)
+    g = {"disclosure": "2018-06-01", "primary_completion": "2017-06-30", "primary_completion_type": "ACTUAL"}
+    assert list(F.other_passing_versions("NCT90000003", best, early, g)) == []     # later version: after completion

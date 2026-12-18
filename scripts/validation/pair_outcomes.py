@@ -25,80 +25,121 @@ RELATIONS = {"same", "equivalent", "distinct", "reject", "conflict", "collision"
 MISSING = object()   # stage not computed by the implementation under test
 
 
-def classify(relation, expected, left, right, abstain=frozenset()):
-    """Outcome class of one pair at one stage. expected = (value for left, value for right)."""
-    if relation not in RELATIONS:
-        raise ValueError(relation)
-    ea, eb = expected
-    # a refusal value is an abstention only where the protocol does not expect exactly that value
-    la, ra = _is(left, abstain) and left != ea, _is(right, abstain) and right != eb
-    if relation in {"same", "equivalent"}:
-        if la and ra:
-            return "abstain_both"
-        if la or ra:
-            other_ok = (right == eb) if la else (left == ea)
-            return "abstain_partial" if other_ok else "broken_both_wrong"
-        if left == right:
-            return "kept_correct" if (left == ea and right == eb) else "kept_wrong"
-        ok_l, ok_r = left == ea, right == eb
-        return "broken_lost" if ok_l and not ok_r else "broken_gained" if ok_r and not ok_l else "broken_both_wrong"
-    if relation == "distinct":
-        if ea == eb:
-            raise ValueError("distinct pair with equal expectations")
-        if la and ra:
-            return "abstain_both"
-        if la or ra:
-            other_ok = (right == eb) if la else (left == ea)
-            return "abstain_partial" if other_ok else "wrong_split"
-        if left == right:
-            return "false_merge"
-        return "discriminated" if (left == ea and right == eb) else "wrong_split"
-    if relation == "reject":
-        if left != ea:
-            return "anchor_wrong"
-        if ra or right is None or right == eb:
-            return "rejected"
-        return "false_accept" if right == ea else "other_value"
-    if relation == "conflict":
-        # one evaluation over both statements; expected[1] is the conflict status value
-        return "conflict_flagged" if right == eb else "silent_pick"
-    # collision: expected = (intended value, literal value)
-    if ra:
-        return "abstained"
-    return "literal" if right == eb else "recovered_unconfirmed" if right == ea else "other_value"
+def exact(a, b):
+    """JSON-like semantic values. In particular False is not a measured zero."""
+    if type(a) is not type(b):
+        return False
+    if isinstance(a, dict):
+        return a.keys() == b.keys() and all(exact(v, b[k]) for k, v in a.items())
+    if isinstance(a, (list, tuple)):
+        return len(a) == len(b) and all(exact(x, y) for x, y in zip(a, b))
+    return a == b
+
+
+def equivalent(a, b, profile):
+    """Only for visits projected to days, never an entity/grouping key."""
+    if profile != "ctgov-visit-window-10pct":
+        raise ValueError(f"unknown equivalence profile: {profile!r}")
+    from decimal import Decimal
+    if any(type(x) not in (int, float, Decimal) for x in (a, b)):
+        raise ValueError("expected numeric visit days")
+    x, y = Decimal(str(a)), Decimal(str(b))
+    if not all(t.is_finite() and t >= 0 for t in (x, y)):
+        raise ValueError("invalid visit days")
+    # Same floor and denominator as scripts/data/ctgov_version_match._close
+    return abs(x - y) <= max(Decimal(1), Decimal("0.10") * max(x, y))
 
 
 def _is(value, abstain):
-    try:
-        return value in abstain
-    except TypeError:
-        return False
+    return any(exact(value, item) for item in abstain)
 
 
-def first_divergence(order, relation, start, left, right, abstain=frozenset()):
-    """First stage >= start where the pair departs from its relation, or None.
+def guard_flags(expected, left, right, abstain=()):
+    """A broken anchor must not mask acceptance of the corrupted input."""
+    ea, eb = expected
+    flags = []
+    if not exact(left, ea):
+        flags.append("anchor_wrong")
+    if exact(right, ea):
+        flags.append("false_accept")
+    elif not (_is(right, abstain) or exact(right, eb)):
+        flags.append("other_value")
+    return flags
 
-    left/right map stage -> value; a missing stage is skipped (not_computed), never treated as equal.
-    same/equivalent: first computed stage with unequal values. distinct: first computed stage with equal
-    confident values (a false merge). Returns (stage, [(stage, status)]) where status is equal, differ,
-    abstain or not_computed.
-    """
-    if start not in order:
-        raise ValueError(start)
+
+def classify(relation, expected, left, right, abstain=frozenset(), *, profile=None, refs=()):
+    """Classify projected values, not source offsets or translations."""
+    if relation not in RELATIONS:
+        raise ValueError(relation)
+    ea, eb = expected
+    ok_l, ok_r = exact(left, ea), exact(right, eb)
+    la, ra = _is(left, abstain) and not ok_l, _is(right, abstain) and not ok_r
+    if relation in {"same", "equivalent", "distinct"}:
+        if relation == "equivalent":
+            if not equivalent(ea, eb, profile):
+                raise ValueError("expectations outside specified tolerance")
+        elif exact(ea, eb) != (relation == "same"):
+            raise ValueError("inconsistent expectations")
+        if la and ra:
+            return "abstain_both"
+        if la or ra:
+            if ok_r if la else ok_l:
+                return "abstain_partial"
+            return "wrong_split" if relation == "distinct" else "broken_both_wrong"
+        if relation == "distinct":
+            if exact(left, right):
+                return "false_merge"
+            return "discriminated" if ok_l and ok_r else "wrong_split"
+        # Tolerance describes the relation between the two correct values.
+        # It never licenses a wrong reading of either individual measurement.
+        if ok_l and ok_r:
+            return "kept_correct"
+        if exact(left, right):
+            return "kept_wrong"
+        return "broken_lost" if ok_l else "broken_gained" if ok_r else "broken_both_wrong"
+    if relation == "reject":
+        flags = guard_flags(expected, left, right, abstain)
+        return "false_accept" if "false_accept" in flags else flags[0] if flags else "rejected"
+    if relation == "conflict":
+        if not ok_r:
+            return "silent_pick"
+        if len(set(refs)) < 2 or not all(isinstance(s, str) and s.strip() for s in refs):
+            return "unverified_conflict"
+        return "conflict_flagged"
+    if ra:
+        return "abstained"
+    return "literal" if ok_r else "recovered_unconfirmed" if exact(right, ea) else "other_value"
+
+
+def first_divergence(order, relation, start, left, right, abstain=frozenset(), *,
+                     may_merge=(), profile=None, expected=None):
+    """Track only comparable semantic projections. Missing inputs never certify equality."""
+    if start not in order or relation not in {"same", "equivalent", "distinct"}:
+        raise ValueError((start, relation))
+    if may_merge and (relation != "distinct" or "S4" not in order or
+                      any(order.index(s) <= max(order.index("S4"), order.index(start)) for s in may_merge)):
+        raise ValueError("a permitted merge must follow S4 and distinct_from")
     trail, hit = [], None
     for stage in order[order.index(start):]:
         a, b = left.get(stage, MISSING), right.get(stage, MISSING)
         if a is MISSING or b is MISSING:
             trail.append((stage, "not_computed"))
             continue
-        if _is(a, abstain) or _is(b, abstain):
+        targets = (expected or {}).get(stage, (MISSING, MISSING))
+        if any(_is(v, abstain) and not exact(v, t) for v, t in zip((a, b), targets)):
             trail.append((stage, "abstain"))
             continue
-        status = "equal" if a == b else "differ"
-        trail.append((stage, status))
-        if hit is None and ((relation in {"same", "equivalent"} and status == "differ")
-                            or (relation == "distinct" and status == "equal")):
+        equal = exact(a, b)
+        status = "equal" if equal else "differ"
+        if relation == "equivalent" and equivalent(a, b, profile):
+            status = "equivalent"
+        if equal and stage in may_merge:
+            status = "allowed_merge" if ("S4", "differ") in trail else "unverified_merge"
+        if hit is None and (status == "unverified_merge" or
+                            (relation in {"same", "equivalent"} and status == "differ") or
+                            (relation == "distinct" and status == "equal")):
             hit = stage
+        trail.append((stage, status))
     return hit, trail
 
 
@@ -116,7 +157,7 @@ def certify(rows):
         credit = r["outcome"]
         if r["kind"] == "invariance" and r["outcome"] == "kept_correct":
             seen = controls.get(r["unit"])
-            credit = "no_control" if not seen else "credited" if "discriminated" in seen else "kept_uncertified"
+            credit = "no_control" if not seen else "credited" if all(o == "discriminated" for o in seen) else "kept_uncertified"
         out.append({**r, "credit": credit})
     return out
 
@@ -147,7 +188,8 @@ def validate(spec, disputes=None, obligations=None, probes=None):
         if not (isinstance(v.get("seed"), list) and len(v["seed"]) == 2 and v["seed"][0] != v["seed"][1]):
             errs.append(f"minimal_change.{k}: seed must be two different strings")
         for m in v.get("may_merge", []):
-            if m not in allowed or stages["main"].index(m) <= stages["main"].index(v["distinct_from"]):
+            if (m not in stages["main"] or v.get("distinct_from") not in stages["main"] or
+                    stages["main"].index(m) <= max(stages["main"].index("S4"), stages["main"].index(v["distinct_from"]))):
                 errs.append(f"minimal_change.{k}: may_merge {m} must be a later main stage")
     if set(same) & set(minimal):
         errs.append(f"family in both groups: {set(same) & set(minimal)}")

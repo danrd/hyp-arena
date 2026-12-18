@@ -38,7 +38,7 @@ def test_guards():
     assert po.classify("reject", ("NCT01234567", None), "NCT01234567", "NCT01234567") == "false_accept"
     assert po.classify("reject", ("NCT01234567", None), "NCT01234567", "NCT01234568") == "other_value"
     assert po.classify("reject", ("NCT01234567", None), None, None) == "anchor_wrong"
-    assert po.classify("conflict", (None, "conflict"), None, "conflict") == "conflict_flagged"
+    assert po.classify("conflict", (None, "conflict"), None, "conflict", refs=["A", "B"]) == "conflict_flagged"
     assert po.classify("conflict", (None, "conflict"), None, "present") == "silent_pick"
     assert po.classify("collision", ("trial", "trail"), "trial", "trail") == "literal"
     assert po.classify("collision", ("trial", "trail"), "trial", "trial") == "recovered_unconfirmed"
@@ -108,3 +108,32 @@ def test_reclassify_v1_shape():
     assert credit[("paired", "en")] == "credited"
     assert credit[("count", "en")] == "no_control"
     assert credit[("registry-7", "shared")] == "rejected"
+
+
+def test_equivalence_is_a_relation_not_a_grouping_key():
+    profile = "ctgov-visit-window-10pct"
+    assert po.classify("equivalent", (30.44, 30), 30.44, 30, profile=profile) == "kept_correct"
+    assert po.classify("equivalent", (30.44, 30), 30, 30, profile=profile) != "kept_correct"
+    assert po.equivalent(90, 100, profile)
+    assert not po.equivalent(89, 100, profile)
+    assert po.equivalent(2, 3, profile)
+    with pytest.raises(ValueError):
+        po.equivalent(1, 1, None)
+    assert not po.exact({"value": 0}, {"value": False})
+
+
+def test_permitted_merge_requires_fact_and_guard_failures_are_independent():
+    for left, hit in [({"S4": "neg", "S6": 0}, None), ({"S6": 0}, "S6")]:
+        result, _ = po.first_divergence(["S4", "S6"], "distinct", "S4", left,
+                                        {"S4": "pos", "S6": 0}, may_merge=["S6"])
+        assert result == hit
+    assert po.guard_flags(("id", None), "wrong", "id") == ["anchor_wrong", "false_accept"]
+    assert po.classify("conflict", (None, "conflict"), None, "conflict",
+                       refs=["a", "a"]) == "unverified_conflict"
+    assert po.classify("conflict", (None, "conflict"), None, "conflict") == "unverified_conflict"
+
+
+def test_all_mandatory_controls_must_pass():
+    rows = [dict(unit="u", kind=k, outcome=o) for k, o in [
+        ("invariance", "kept_correct"), ("control", "discriminated"), ("control", "false_merge")]]
+    assert po.certify(rows)[0]["credit"] == "kept_uncertified"

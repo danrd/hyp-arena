@@ -13,7 +13,8 @@ dates     official API v2, current record: first posted, primary completion (wit
           last update, current primary outcomes. By default only trials that hold an estimate (--all: every trial).
 screen    rules G0-G3 below on dates alone (no network).
 wayback   Internet Archive availability index: is there a capture of the record made before first disclosure? Gives
-          the capture's address; it does not fetch or read it.
+          the capture's address; it does not fetch or read it. --before completion (strict mode): a capture on or
+          before the actual primary completion instead.
 fetch     downloads the captures made before disclosure (needs access to web.archive.org) and stores each as a dated
           version: API v2 JSON as is, a legacy ct2/show page reduced to its primary outcomes.
 versions  compares a dated version of the record (any API v2 study JSON with a public date: a Wayback capture, a
@@ -213,10 +214,12 @@ def norm(s) -> str:
 
 def outcome_match(target: dict, plan: list[dict]) -> str:
     """exact: a planned primary outcome has the same title and time frame after normalisation; title_only: same title,
-    different time frame; none: no planned primary outcome has this title."""
+    different or missing time frame; none: no planned primary outcome has this title. A planned outcome without a time
+    frame is never exact."""
     t, tf = norm(target.get("outcome")), norm(target.get("timeframe"))
-    titles = [(norm(o.get("measure")), norm(o.get("timeFrame"))) for o in plan]
-    if any(t == a and tf == b for a, b in titles):
+    titles = [(norm(o.get("measure")), None if o.get("time_frame_missing") or not norm(o.get("timeFrame")) else norm(o.get("timeFrame")))
+              for o in plan]
+    if any(t == a and b is not None and tf == b for a, b in titles):
         return "exact"
     if any(t == a for a, _ in titles):
         return "title_only"
@@ -236,6 +239,15 @@ def wayback_targets(nct: str, before: dt.date) -> list[str]:
 
 
 COOLDOWN = 600   # seconds to wait out a block of the availability index before up to three more rounds of tries
+
+
+def lookup_before(g: dict, mode: str = "disclosure") -> dt.date:
+    """The day a capture must precede: disclosure, or (strict mode, "completion") the day after the actual primary
+    completion when that is earlier - a capture on the completion day still counts."""
+    before = day(g["disclosure"])
+    if mode == "completion" and g.get("primary_completion_type") == "ACTUAL" and g.get("primary_completion"):
+        before = min(before, day(g["primary_completion"]) + dt.timedelta(days=1))
+    return before
 
 
 def wayback_lookup(nct: str, before: dt.date, pause=1.0) -> dict:
@@ -321,30 +333,12 @@ def raw_capture_url(url: str) -> str:
     return f"https://web.archive.org/web/{m.group(1)}id_/{m.group(2)}" if m else url
 
 
-def _text(html: str) -> str:
-    html = re.sub(r"(?is)<(script|style)\b.*?</\1>", " ", html)
-    html = re.sub(r"(?i)<br\s*/?>|</(li|tr|td|p|div|h\d)>", "\n", html)
-    html = re.sub(r"<[^>]+>", " ", html)
-    for a, b in (("&nbsp;", " "), ("&amp;", "&"), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", '"'), ("&#39;", "'")):
-        html = html.replace(a, b)
-    return "\n".join(" ".join(line.split()) for line in html.splitlines() if line.strip())
-
-
 def legacy_primary_outcomes(html: str) -> list[dict]:
-    """Primary outcomes from a legacy ct2/show page: the block after 'Primary Outcome Measure(s):' up to the next
-    section, items 'Measure [ Time Frame: ... ]'. Empty when the page has no such block (then it is not used)."""
-    text = _text(html)
-    m = re.search(r"(?is)Primary Outcome Measures?\s*:?(.*?)(?:Secondary Outcome Measures?|Other Outcome Measures?|"
-                  r"Original Primary Outcome|Original Secondary|Eligibility|Detailed Description|Study Design|$)", text)
-    if not m:
-        return []
-    block = re.sub(r"(?is)\[\s*Designated as safety issue:[^\]]*\]", " ", m.group(1))
-    out = []
-    for item in re.finditer(r"(?s)(.+?)\[\s*Time Frame:\s*(.*?)\s*\]", block):
-        measure = " ".join(item.group(1).split()).lstrip("0123456789. ").strip()
-        if measure:
-            out.append({"measure": measure, "timeFrame": item.group(2).strip()})
-    return out
+    """Primary outcomes of a legacy ct2/show page, parsed as ctgov_record_meta does: sections cut at the next heading,
+    items 'Measure [ Time Frame: ... ]', and outcomes listed without a time frame kept with time_frame_missing=True.
+    Empty when the page has no primary outcome section (then it is not used)."""
+    from scripts.data.ctgov_record_meta import legacy_outcomes, page_text
+    return legacy_outcomes(page_text(html))[0]
 
 
 def snapshot_from_capture(nct: str, capture: dict, body: bytes) -> dict | None:
@@ -421,6 +415,8 @@ def main(argv=None):
     b = sub.add_parser("screen"); b.add_argument("--ledger", type=Path, required=True); b.add_argument("--dates", type=Path, required=True)
     b.add_argument("--out", type=Path, required=True); b.add_argument("--summary", type=Path); b.add_argument("--all", action="store_true")
     c = sub.add_parser("wayback"); c.add_argument("--gate", type=Path, required=True); c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--before", choices=("disclosure", "completion"), default="disclosure",
+                   help="capture before disclosure, or (strict) on/before the actual primary completion")
     c.add_argument("--limit", type=int); c.add_argument("--stage", action="append", help="only these ledger stages")
     c.add_argument("--workers", type=int, default=2)
     c.add_argument("--retry-errors", action="store_true", help="look up again the trials whose earlier lookup had an error")
@@ -452,7 +448,7 @@ def main(argv=None):
                           key=lambda g: g["nct_id"])
         rows = rows[:x.limit] if x.limit else rows
         with open(x.out, "a", encoding="utf-8") as f, cf.ThreadPoolExecutor(x.workers) as ex:
-            for res in ex.map(lambda g: wayback_lookup(g["nct_id"], day(g["disclosure"])), rows):
+            for res in ex.map(lambda g: wayback_lookup(g["nct_id"], lookup_before(g, x.before)), rows):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
         print(json.dumps({"looked_up": len(rows)}))

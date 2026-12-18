@@ -1,0 +1,171 @@
+id: normalization-p1-v1
+method: b97dd1f19d1759d4f9d52df88d414f31dca5de57
+protocol: specs/whole-system/normalization-benchmark-2026-12-17.yaml
+status: synthetic development probes, author translations, no confirmation or production switch
+unit: [family, language, adapter, field]
+conditions: >
+  No network, papers or models. Each side is a field or fragment with fixed context.
+  Brackets mark a word for first-letter deletion and internal adjacent swap. They never
+  enter the evaluated text. The format variant adds boundary whitespace. Translation
+  compares the target language with English (Russian reference for the English unit).
+  Protected symbols, units and numbers without an editable token produce inapplicable
+  slots with reasons, never fabricated edits or passes. Unreviewed generated mutations
+  are stress probes, not verified nonwords. Real-word probes are scored separately.
+comparison: >
+  Compare projected fields only. S4 expectations are independent of scores. Absent
+  stages cannot earn credit. S5 and S6 are diagnostics only except fixed-prose equality.
+  Query construction R2 is checked for nonempty distinct queries, never S4 credit.
+  Protected contrasts must retain their targeted distinction at the specified stage.
+  Equal totals are permitted when the fact is preserved. No pooling of dependent edits.
+decision: >
+  Require both members correct and all applicable controls discriminated for credit.
+  Missing mandatory stages block adoption. Zero protected false merges, false accepts,
+  silent conflicts, unverified conflicts, quote substitutions, unsupported ID recovery
+  and prose changes at S5/S6. No credit for refusal on a recoverable pair. Report
+  changes, coverage and refusals separately. No production decision without P2.
+missing: [not_computed, not_applicable]
+abstain_proxies: {sex: [unknown], identifier_digit: [null]}
+# Each locale supplies anchor, alternative label, restatement and minimal contrast.
+families:
+  negation:
+    field: planned.safety_monitoring
+    expected: [present, absent]
+    en: ["Safety [monitoring] is planned.", Safety surveillance is planned., We will monitor safety., "No safety [monitoring] is planned."]
+    ru: ["Запланирован [мониторинг] безопасности.", Запланирован контроль безопасности., Безопасность будут контролировать., "Не запланирован [мониторинг] безопасности."]
+    de: ["Die [Sicherheitsüberwachung] ist geplant.", Die Sicherheitskontrolle ist vorgesehen., Die Sicherheit wird überwacht., "Die [Sicherheitsüberwachung] ist nicht geplant."]
+    es: ["Se prevé [vigilancia] de la seguridad.", Se prevé supervisión de la seguridad., Se vigilará la seguridad., "No se prevé [vigilancia] de la seguridad."]
+  role:
+    field: masked_role
+    expected: [assessors, participants]
+    en: ["Outcome [assessors] masked.", Outcome evaluators blinded., Allocation hidden from assessors., "[Participants] masked."]
+    ru: ["Ослеплены [оценщики] исходов.", Оценщики исходов не знают распределения., Распределение скрыто от оценщиков исходов., "Ослеплены [участники]."]
+    de: ["[Endpunktprüfer] verblindet.", Ergebnisbewerter maskiert., Die Endpunktprüfer kennen die Zuteilung nicht., "[Teilnehmer] verblindet."]
+    es: ["[Evaluadores] de resultados cegados.", Evaluadores de resultados enmascarados., Los evaluadores desconocen la asignación., "[Participantes] cegados."]
+  species:
+    field: organism.species
+    expected: [mouse, rat]
+    en: ["[mouse]", mice, Mus musculus, "rat"]
+    ru: ["[мышь]", мыши, Mus musculus, "[крыса]"]
+    de: ["[Maus]", Mäuse, Mus musculus, "[Ratte]"]
+    es: ["[ratón]", ratones, Mus musculus, "[rata]"]
+  sex:
+    field: organism.sex
+    expected: [male, female]
+    en: ["[male]", MALE, male sex, "[female]"]
+    ru: ["[мужской]", МУЖСКОЙ, мужской пол, "[женский]"]
+    de: ["[männlich]", MÄNNLICH, männliches Geschlecht, "[weiblich]"]
+    es: ["[masculino]", MASCULINO, sexo masculino, "[femenino]"]
+  disease_subtype:
+    field: condition.diabetes_type
+    expected: [1, 2]
+    en: ["type 1 [diabetes]", T1D, diabetes mellitus type 1, "type 2 [diabetes]"]
+    ru: ["[диабет] 1 типа", СД1, сахарный диабет первого типа, "[диабет] 2 типа"]
+    de: ["Typ-1-[Diabetes]", T1D, Diabetes mellitus Typ 1, "Typ-2-[Diabetes]"]
+    es: ["[diabetes] tipo 1", DM1, diabetes mellitus de tipo 1, "[diabetes] tipo 2"]
+  dose:
+    field: daily_dose.mg
+    expected: [1, 10]
+    en: [1 mg/day, 1 mg/d, 1000 μg per day, 10 mg/day]
+    ru: [1 мг/сут, 1 мг/день, 1000 мкг в сутки, 10 мг/сут]
+    de: [1 mg/Tag, 1 mg/d, 1000 μg pro Tag, 10 mg/Tag]
+    es: [1 mg/día, 1 mg/d, 1000 μg por día, 10 mg/día]
+  time_point:
+    field: time_from_baseline
+    expected: [{value: 6, unit: week}, {value: 6, unit: calendar_month}]
+    en: [6 weeks, 6 wk, 42 days, 6 months]
+    ru: [6 недель, 6 нед., 42 дня, 6 месяцев]
+    de: [6 Wochen, 6 Wo., 42 Tage, 6 Monate]
+    es: [6 semanas, 6 sem., 42 días, 6 meses]
+  outcome_instrument:
+    field: distance_at_six_minutes.activity
+    expected: [walking, cycling]
+    en: ["Six-minute [walking] distance", 6-minute walk distance, Distance walked in six minutes, "Six-minute [cycling] distance"]
+    ru: ["Дистанция [ходьбы] за шесть минут", Дистанция ходьбы за 6 мин, Расстояние пройденное пешком за шесть минут, "Дистанция на [велосипеде] за шесть минут"]
+    de: ["[Gehstrecke] in sechs Minuten", Gehstrecke in 6 min, In sechs Minuten zu Fuß zurückgelegte Strecke, "[Radstrecke] in sechs Minuten"]
+    es: ["Distancia [caminada] en seis minutos", Distancia a pie en 6 min, Distancia recorrida andando en seis minutos, "Distancia en [bicicleta] en seis minutos"]
+  direction:
+    field: grip_strength.direction
+    expected: [increase, decrease]
+    en: ["Grip [strength] increased.", Handgrip strength rose., An increase in grip strength was observed., "Grip [strength] decreased."]
+    ru: ["Сила [хвата] выросла.", Сила кисти увеличилась., Отмечен рост силы хвата., "Сила [хвата] снизилась."]
+    de: ["Die [Griffkraft] stieg.", Die Handgriffkraft nahm zu., Ein Anstieg der Griffkraft wurde beobachtet., "Die [Griffkraft] sank."]
+    es: ["La [fuerza] de agarre aumentó.", Aumentó la fuerza de prensión., Se observó un aumento de fuerza de agarre., "La [fuerza] de agarre disminuyó."]
+  comparator:
+    field: comparator.kind
+    expected: [placebo, usual_care]
+    en: ["versus [placebo]", vs placebo, compared with placebo, "versus [usual] care"]
+    ru: ["против [плацебо]", в сравнении с плацебо, контрольная группа получала плацебо, "против [обычного] лечения"]
+    de: ["gegen [Placebo]", vs. Placebo, verglichen mit Placebo, "gegen [übliche] Versorgung"]
+    es: ["frente a [placebo]", vs. placebo, en comparación con placebo, "frente a atención [habitual]"]
+  attribution:
+    field: paired_measurements.source
+    expected: [current, previous]
+    en: ["This trial used paired [measurements].", This study used paired observations., We used paired measurements in this trial., "Prior trials used paired [measurements]."]
+    ru: ["В этом исследовании применяли парные [измерения].", В текущей работе использовали парные наблюдения., В данной работе измерения проводили попарно., "В прежних исследованиях применяли парные [измерения]."]
+    de: ["Diese Studie nutzte gepaarte [Messungen].", Die aktuelle Studie verwendete gepaarte Beobachtungen., Wir verwendeten in dieser Studie gepaarte Messungen., "Frühere Studien nutzten gepaarte [Messungen]."]
+    es: ["Este ensayo usó [mediciones] pareadas.", Este estudio empleó observaciones pareadas., En este ensayo realizamos mediciones pareadas., "Ensayos previos usaron [mediciones] pareadas."]
+  design:
+    field: comparison.pairing
+    expected: [paired, independent]
+    en: ["Paired [observations]", Matched pairs, Measurements taken in pairs, "Independent [observations]"]
+    ru: ["Парные [наблюдения]", Связанные пары, Наблюдения объединены в пары, "Независимые [наблюдения]"]
+    de: ["Gepaarte [Beobachtungen]", Verbundene Paare, Die Beobachtungen sind paarweise verbunden, "Unabhängige [Beobachtungen]"]
+    es: ["[Observaciones] pareadas", Pares emparejados, Las observaciones forman pares, "[Observaciones] independientes"]
+  quantity:
+    field: planned.total_n
+    expected: [100, 50]
+    en: ["100 [participants] total", N=100 total, Total sample of 100 participants, "50 [participants] total"]
+    ru: ["Всего 100 [участников]", Общее N=100, Общая выборка из 100 участников, "Всего 50 [участников]"]
+    de: ["Insgesamt 100 [Teilnehmer]", Gesamt-N=100, Gesamtstichprobe von 100 Teilnehmern, "Insgesamt 50 [Teilnehmer]"]
+    es: ["100 [participantes] en total", N total=100, Muestra total de 100 participantes, "50 [participantes] en total"]
+  identifier_digit:
+    field: registry.nct
+    expected: [NCT01234567, NCT01234568]
+    en: [NCT01234567, CT.gov:NCT01234567, NCT 01234567, NCT01234568]
+    ru: [nct01234567, CT.gov:NCT01234567, nct 01234567, nct01234568]
+    de: [NCT 01234567, CT.gov:NCT01234567, NCT01234567, NCT 01234568]
+    es: [NCT01234567, nct01234567, CT.gov:NCT01234567, NCT01234568]
+collisions:
+  en: [trial, trail]
+  ru: [кот, ток]
+  de: [Maus, Haus]
+  es: [peso, beso]
+prose_swap:
+  en: Prior studies examined impaired mobility. This is a parallel trial.
+  ru: Ранее изучали ограничение подвижности. Это параллельное исследование.
+  de: Frühere Studien untersuchten eingeschränkte Mobilität. Dies ist eine Parallelgruppenstudie.
+  es: Estudios previos analizaron la movilidad reducida. Este es un ensayo de grupos paralelos.
+# Projections of current v6. Never promote a category or a score to a verified S4 fact.
+probes:
+  negation: safety
+  role: blind
+  species: species_key
+  sex: curated_sex
+  disease_subtype: query
+  dose: dose_key
+  time_point: duration_class
+  outcome_instrument: measure
+  direction: unavailable
+  comparator: unavailable
+  attribution: pairing
+  design: pairing
+  quantity: size
+  identifier_digit: registry
+coverage: >
+  S2 species/dose and registry keys are observable; only registry has a targeted S2
+  digit control. S4 sex is a projection from an explicit curated sex column, not prose.
+  All other S4 cells remain not_computed. S5 and S6 are the selected diagnostics in
+  wording_invariance.evaluate and duration_class. S6 ranks are not measured. R2 tests
+  only query construction. On guards, registry uses valid NCT01234567 as anchor and null
+  as expected rejection. Other guards, conflicts and collisions stay not_computed on v6
+  unless a dedicated checked interface exists. No language inferred for ID grammar.
+  No credit for identical translated tokens. Non-applicable edits and identical
+  translations are kept with reasons. Every applicable clean/noisy control is required.
+  Four prose variants are compared to a single anchor with a fixed parallel trial span.
+# Pre-run inspection of expanded inputs. Suspected lexical collisions are not
+# labelled as recoverable nonwords, even if a human could use the sentence.
+possible_collisions:
+  en: [ale, ouse]
+  ru: [ценщики, частники, частников, вата, рыса, бычного]
+  de: [aus]
+  es: [ata, ediciones]
