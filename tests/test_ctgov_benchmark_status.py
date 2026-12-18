@@ -67,3 +67,18 @@ def test_strict_flag_plan_before_completion():
     assert before_completion(early, {**g, "primary_completion_type": "ESTIMATED"}) is None
     s = status_of({"decision": "ready_for_model_acceptance", "steps": []}, G3, {}, None, None, None, False)
     assert s["status"] == "ready" and s["plan_before_completion"] is False
+
+
+def test_strict_archive_search_result():
+    many = [{"status": "groups_3_or_more"}]
+    snap = dec("snapshot", "no_saved_snapshot_before_disclosure", ev={"detail": "no snapshot before primary completion"})
+    assert status_of(snap, G3, {}, None, None, searched=False)["class"] == "no_plan_copy_found"
+    assert status_of(snap, G3, {}, None, None, searched=True)["next"] == "archived_copy_unparsed"
+    assert status_of(snap, G3, {}, None, None)["next"] == "archive_search_before_completion"
+    est = dec("estimate", "x")
+    assert status_of(est, G3, {}, many, {"aact": False}, searched=False)["class"] == "no_plan_copy_found"
+    assert status_of(est, G3, {}, many, {"aact": False}, searched=True)["next"] == "archived_copy_unparsed"
+    assert status_of(est, G3, {}, many, {"aact": False}, ("named", "exact"), searched=True)["next"] == \
+        "comparator_or_measure_choice"
+    assert status_of(est, G3, {}, many, {"aact": False}, ("real_mismatch", "mismatch_number"), searched=True)["class"] == \
+        "outcome_changed"

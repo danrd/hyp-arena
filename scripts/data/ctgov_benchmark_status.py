@@ -30,7 +30,10 @@ retrospective benchmark point. Rules (fixed, no probabilities):
                mapping, a hold) - it may still become ready or irrevocable.
 Strict mode (run the version match and the funnel with --strict-completion, and give the strict --plan-window): the
 plan is a version dated on or before the actual primary completion; a trial whose versions all fall between completion
-and disclosure stops at the snapshot step and is prospective (archive_search_before_completion).
+and disclosure stops at the snapshot step and is prospective (archive_search_before_completion). With
+--archive-search (web archive index looked up for a copy on/before the actual primary completion): none found ->
+irrevocable no_plan_copy_found; a copy found and downloaded that still gives no plan version with primary outcomes ->
+prospective archived_copy_unparsed (an earlier copy or a manual read may still give it).
 Irrevocable trials are kept as calibration and test data (use = "calibration_and_tests"): an outcome change is a
 labelled example of a switched outcome, a single-group trial of a design without comparison, and so on.
 """
@@ -99,7 +102,10 @@ def before_completion(rows: list[dict], g: dict | None) -> bool | None:
 
 
 def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | None,
-              plan: tuple[str, str] | None = None, strict: bool | None = None) -> dict:
+              plan: tuple[str, str] | None = None, strict: bool | None = None,
+              searched: bool | None = None) -> dict:
+    """searched (strict mode): web archive index lookup for a copy on/before the actual primary completion —
+    True found, False looked up and none found, None not looked up."""
     stop, reason, dec = d.get("stop_step"), d.get("reason") or "", d.get("decision")
     gate = (g or {}).get("gate") or ""
     disc = (g or {}).get("disclosure") or ""
@@ -131,7 +137,13 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
             return irr("outcome_changed", detail=f"posted primary outcomes vs AACT plan: {plan[1]}")
         if plan and plan[0] == "data_gap" and "time" in plan[1]:
             return irr("plan_without_time_frame", detail=f"posted primary outcomes vs AACT plan: {plan[1]}")
-        if window is not None and not window.get("usable"):     # plan gate first: no plan version yet
+        if window is not None and not window.get("usable") and searched is False:
+            return irr("no_plan_copy_found", detail="web archive index: no copy on/before primary completion; AACT: "
+                       + (window.get("why") or "no snapshot in the plan window"), unchecked=["registry_history"])
+        if window is not None and not window.get("usable") and searched and plan is None:
+            return pro("archived_copy_unparsed", detail="a web archive copy before completion was downloaded but "
+                       "gave no plan version with primary outcomes", group_table=gs)
+        if window is not None and not window.get("usable") and not searched:     # plan gate first
             return pro("archive_search", detail=f"{reason}; AACT: {window.get('why') or 'no snapshot in the plan window'}"
                        + ("" if disc >= AACT_FIRST else " (disclosure before 2017)"), group_table=gs)
         if gs == "needs_choice":
@@ -151,6 +163,12 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
                    + ("disclosure before 2017" if disc < AACT_FIRST else (window or {}).get("why") or "no snapshot between first posting and disclosure"),
                    unchecked=["registry_history"])
     if stop == "snapshot":
+        if ev.get("detail") == "no snapshot before primary completion" and searched is False:
+            return irr("no_plan_copy_found", detail="web archive index: no copy on/before primary completion; "
+                       "plan versions exist only after it", unchecked=["registry_history"])
+        if ev.get("detail") == "no snapshot before primary completion" and searched:
+            return pro("archived_copy_unparsed", detail="a web archive copy before completion was downloaded but "
+                       "gave no plan version with primary outcomes")
         if ev.get("detail") == "no snapshot before primary completion":     # strict mode
             return pro("archive_search_before_completion", detail="plan versions exist only between primary completion "
                        "and disclosure; search the web archive index for a copy before completion")
@@ -185,6 +203,9 @@ def main(argv=None):
                     help="ctgov_version_match rows with the posted primary outcomes as targets (trials without estimate)")
     ap.add_argument("--versions", action="append", default=[],
                     help="ctgov_version_match rows of the funnel batches (strict flag: a passing version before completion)")
+    ap.add_argument("--archive-search", action="append", default=[],
+                    help="ctgov_kaggle_wayback captures (strict: --before completion): looked-up trials and whether a "
+                         "copy on/before primary completion exists")
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary")
     a = ap.parse_args(argv)
@@ -204,13 +225,17 @@ def main(argv=None):
         for r in read_jsonl(p):
             if r.get("grades_by_version"):
                 bv[r["nct_id"]].append(r)
+    found = {}
+    for p in a.archive_search:
+        for r in read_jsonl(p):
+            found[r["nct_id"]] = bool(r.get("capture_before_disclosure"))
     C = collections.Counter()
     with gzip.open(a.out, "wt", encoding="utf-8") as f:
         for d in read_jsonl(a.decisions):
             n = d["nct_id"]
             s = status_of(d, G.get(n), L.get(n) or {}, grp.get(n) if a.group_estimates else None,
                           (win.get(n) or {"aact": False}) if win is not None else None, plan_check(pv.get(n) or []),
-                          before_completion(bv.get(n) or [], G.get(n)) if a.versions else None)
+                          before_completion(bv.get(n) or [], G.get(n)) if a.versions else None, found.get(n))
             rec = {"nct_id": n, "ledger_stage": d.get("ledger_stage"), "stop_step": d.get("stop_step"),
                    "funnel_reason": d.get("reason"), **s}
             C[(s["status"], s.get("class") or s.get("next"))] += 1

@@ -24,7 +24,7 @@ statuses:
     single_group: "every posted primary outcome has one result group"
     no_group_data: "no group values posted for the primary outcomes"
     plan_single_arm: "the plan version names one arm while the estimate compares two groups"
-  prospective: "every other stop, with the next action: archive_search, download_archived_copy, meaning_check, comparator_or_measure_choice, paired_analysis_source (crossover), group_mapping, plan_metadata, estimate_hold, estimate_interval, estimate_recovery, plan_version_with_outcomes"
+  prospective: "every other stop, with the next action: archive_search, download_archived_copy, meaning_check, comparator_or_measure_choice, paired_analysis_source (crossover), group_mapping, plan_metadata, estimate_hold, estimate_interval, estimate_recovery, plan_version_with_outcomes, archived_copy_unparsed"
   use: "ready -> benchmark_candidate; irrevocable -> calibration_and_tests"
 
 sources:
@@ -44,5 +44,6 @@ group_drafts:
 
 strict_mode:
   plan_before_completion: "for ready trials: true when a plan version dated on/before the actual primary completion also passes step 7; versions between completion and disclosure were written when the data existed"
+  archive_search: "--archive-search (ctgov_kaggle_wayback --before completion): a trial waiting for an archive search (no AACT plan version in the window, or versions only between completion and disclosure) becomes irrevocable no_plan_copy_found when the index has no copy on/before the actual primary completion, and prospective archived_copy_unparsed when a copy was downloaded but gives no plan version with primary outcomes; a parsed copy enters the version match and the funnel as batch strict1218"
 
 step9_other_versions: "funnel/5: when the arms of the version that passed step 7 do not map the estimate groups, every other version before disclosure in which the target passes again (grade_version with the rule check) is tried; the version used is recorded"
