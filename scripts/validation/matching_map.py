@@ -15,6 +15,7 @@ from pathlib import Path
 import jinja2
 import yaml
 
+from scripts.validation import text_joins
 from scripts.validation.lexical_inventory import ROOT, categories, eligible, literal
 
 SPEC = ROOT / "specs/whole-system/normalization-2026-12-17.yaml"
@@ -262,7 +263,7 @@ def routes_for(topics, prefix):
     return routes
 
 
-def scan_tree(root, sources, routes, *, flows=None):
+def scan_tree(root, sources, routes, *, flows=None, joins=None):
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *sources], cwd=root).decode()
     files, rows, links, sources_py = {}, [], [], {}
     for path in sorted(Path(s) for s in tracked.split("\0") if s):
@@ -278,6 +279,8 @@ def scan_tree(root, sources, routes, *, flows=None):
         rules = routes.get(name, {})
         if path.suffix == ".py":
             sources_py[name] = source
+            if joins is not None:
+                joins.extend(text_joins.inventory(source, name))
         hits = (python_sites(source, scopes, with_flow=flows is not None) if path.suffix == ".py"
                 else other_sites(path, source))
         counts, instances = Counter(), Counter()
@@ -326,7 +329,7 @@ def write_index(out, files, rows, links):
                for (name, scope, topics), lines in scopes.items()))
     doc = ["# Указатель по модулям", "",
            "[Связи словарей с операциями](vocabulary-flow.tsv) · [Объявления и ссылки](vocabulary.tsv) · [Функции и строки](functions.tsv) · [Прямые кандидаты](patterns.tsv) · "
-           "[Все операции](sites.tsv) · [Привязка функций к спецификации](routes.tsv)", "",
+           "[Все операции](sites.tsv) · [Сборка текста](text-joins.tsv) · [Привязка функций к спецификации](routes.tsv)", "",
            "Числа обозначают операции. Одна строка может содержать несколько операций. "
            "Привязка к теме указывает, что проверять в функции. "
            "Отсутствие темы означает, что требуется разбор.", "",
@@ -362,8 +365,8 @@ def main():
     else:
         root, sources = ROOT, ["hyparena", "configs", "scripts"]
         routes = routes_for(spec["topics"], "hyparena/")
-    flows = []
-    files, rows, links, vocabulary = scan_tree(root, sources, routes, flows=flows)
+    flows, joins = [], []
+    files, rows, links, vocabulary = scan_tree(root, sources, routes, flows=flows, joins=joins)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.previous:
         if args.previous.resolve() == args.out.resolve():
@@ -388,13 +391,15 @@ def main():
                   ([p, old_files.get(p, {}).get("sha256", "-"), files.get(p, {}).get("sha256", "-")]
                    for p in sorted(old_files.keys() | files.keys())
                    if old_files.get(p, {}).get("sha256") != files.get(p, {}).get("sha256")))
+    write_tsv(args.out / "text-joins.tsv", text_joins.HEADER, sorted(joins, key=lambda row: row[1:4]))
     write_tsv(args.out / "sites.tsv", HEAD, rows)
     write_tsv(args.out / "vocabulary-flow.tsv", [*HEAD[:7], "symbol", "definition_line", "route"], sorted(flows))
     write_tsv(args.out / "routes.tsv", ["path", "line", "function", "topics"], links)
     write_tsv(args.out / "vocabulary.tsv",
               ["symbol", "definition", "start", "end", "used_in", "line", "scope"], vocabulary)
     write_index(args.out, files, rows, links)
-    summary = dict(vocabulary_paths=len(flows), vocabulary_sites=len({r[0] for r in flows}),
+    summary = dict(join_candidates=len(joins), joins_with_consumers=sum(row[-1] != "-" for row in joins),
+                   vocabulary_paths=len(flows), vocabulary_sites=len({r[0] for r in flows}),
                    project="longevity-kg" if args.kg_dir else "hyp-arena", files=len(files),
                    selectors=len(links), layers=Counter(r[4] for r in rows),
                    operations=Counter(r[5] for r in rows), routed=Counter(r[4] for r in rows if r[6] != "-"))
