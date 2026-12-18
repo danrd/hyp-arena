@@ -38,7 +38,7 @@ def categories(n):
             yield "string_op"
         elif HELPER.search(name):
             yield "lexical_helper"
-        if MODEL.search(name):
+        if name != "fullmatch" and MODEL.search(name):  # fullmatch contains the substring "llm"
             yield "model_or_prompt"
         if name == "get" and n.args and literal(n.args[0]) and n.args[0].value in FIELDS:
             yield "field"

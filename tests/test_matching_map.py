@@ -96,3 +96,50 @@ def test_strain_containment_is_visible():
     expressions = {expr for _, scope, op, expr in m.python_sites(source, {})
                    if scope == "strain_match" and op == "derived_text_membership"}
     assert {"a in b", "b in a"} <= expressions
+
+
+def test_fullmatch_is_a_regex_not_a_model_call():
+    source = "re.fullmatch(rx, text)\nSTUDY.fullmatch(value)\ncall_llm(text)\n"
+    hits = list(m.python_sites(source, {}))
+    assert [line for line, _, op, _ in hits if op == "model_or_prompt"] == [3]
+    assert [line for line, _, op, _ in hits if op == "regex_or_match"] == [1, 2]
+
+
+def test_nested_vocabulary_paths_and_legacy_ids():
+    source = """TERMS = {'en': {True: ('masked',)}}
+def decide(value):
+    table = TERMS
+    flags = [v for lang, forms in table.items() for v, labels in forms.items() if value in labels]
+    return flags, value in labels
+"""
+    hits = list(m.python_sites(source, {}, with_flow=True))
+    assert [hit[:4] for hit in hits] == list(m.python_sites(source, {}))
+    assert [(line, flow) for line, _, _, expr, flow in hits if expr == "value in labels"] == [
+        (4, [("TERMS", 1, "literal/assign/items/[1]/items/[1]/right")]), (5, [])]
+
+
+def test_dictionary_aliases_are_scoped_and_rebinding_abstains():
+    source = """RULES = {'x': 'example'}
+def one(raw):
+    aliases = RULES
+    aliases = incoming()
+    return raw in aliases
+def two(RULES, raw):
+    return RULES.get(raw)
+def three(raw):
+    labels = {"en": "ex"}
+    return labels.get(raw), re.search(RULES[raw], raw)
+"""
+    refs = [(line, op, names[0][0]) for line, _, op, _, names in m.python_sites(source, {}, with_flow=True)
+            if names]
+    assert sorted(refs) == [(10, "index", "RULES"), (10, "lookup", "three.labels"), (10, "regex_or_match", "RULES")]
+
+
+def test_map_joins_site_key_and_vocabulary_without_source_snippets(monkeypatch, tmp_path):
+    monkeypatch.setattr(m.subprocess, "check_output", lambda *a, **k: b"rules.py\0")
+    (tmp_path / "rules.py").write_text("VALUES = {'private': 1}\ndef lookup(x): return x in VALUES\n")
+    flows = []
+    _, rows, _, _ = m.scan_tree(tmp_path, ["rules.py"], {}, flows=flows)
+    row, = [r for r in rows if r[5] == "membership"]
+    assert flows == [[*row[:7], "VALUES", 1, "literal/right"]]
+    assert "private" not in repr(flows)

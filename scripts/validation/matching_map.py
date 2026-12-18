@@ -166,8 +166,11 @@ def _text_bindings(scope, returns_text):
     return is_text
 
 
-def python_sites(source, scopes):
+def python_sites(source, scopes, *, with_flow=False):
     tree = ast.parse(source)
+    if with_flow:
+        from scripts.validation.vocabulary_flow import trace
+        flows = trace(tree)
     returns_text = {node.name for node in tree.body
                     if isinstance(node, ast.FunctionDef) and _str_annotation(node.returns)}
 
@@ -211,7 +214,8 @@ def python_sites(source, scopes):
         if kinds:
             expr = ast.unparse(n)
             for op in sorted(kinds):
-                yield n.lineno, ".".join(scope) or "<module>", op, expr
+                hit = n.lineno, ".".join(scope) or "<module>", op, expr
+                yield (*hit, sorted(flows.get(n, ()))) if with_flow else hit
         for child in ast.iter_child_nodes(n):
             yield from walk(child, scope, is_text)
     yield from walk(tree, (), None)
@@ -258,7 +262,7 @@ def routes_for(topics, prefix):
     return routes
 
 
-def scan_tree(root, sources, routes):
+def scan_tree(root, sources, routes, *, flows=None):
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *sources], cwd=root).decode()
     files, rows, links, sources_py = {}, [], [], {}
     for path in sorted(Path(s) for s in tracked.split("\0") if s):
@@ -274,9 +278,10 @@ def scan_tree(root, sources, routes):
         rules = routes.get(name, {})
         if path.suffix == ".py":
             sources_py[name] = source
-        hits = python_sites(source, scopes) if path.suffix == ".py" else other_sites(path, source)
+        hits = (python_sites(source, scopes, with_flow=flows is not None) if path.suffix == ".py"
+                else other_sites(path, source))
         counts, instances = Counter(), Counter()
-        for line, scope, op, expr in hits:
+        for line, scope, op, expr, *refs in hits:
             topics = sorted({t for fn in rules if scope == fn or scope.startswith(fn + ".")
                              for t in rules[fn]})
             key = hashlib.sha256(json.dumps([name, scope, op, expr]).encode()).hexdigest()[:24]
@@ -286,6 +291,9 @@ def scan_tree(root, sources, routes):
                 snippet = "[omitted]"
             rows.append([f"{key}-{instances[key]}", name, line, scope, layer(op), op,
                          ",".join(topics) or "-", snippet])
+            if refs:
+                for symbol, definition, route in refs[0]:
+                    flows.append([*rows[-1][:7], symbol, definition, route])
             counts[layer(op)] += 1
         for fn, topics in rules.items():
             if fn not in scopes:
@@ -317,7 +325,7 @@ def write_index(out, files, rows, links):
               ([name, scope, topics, ",".join(map(str, sorted(set(lines))))]
                for (name, scope, topics), lines in scopes.items()))
     doc = ["# Указатель по модулям", "",
-           "[Объявления и ссылки](vocabulary.tsv) · [Функции и строки](functions.tsv) · [Прямые кандидаты](patterns.tsv) · "
+           "[Связи словарей с операциями](vocabulary-flow.tsv) · [Объявления и ссылки](vocabulary.tsv) · [Функции и строки](functions.tsv) · [Прямые кандидаты](patterns.tsv) · "
            "[Все операции](sites.tsv) · [Привязка функций к спецификации](routes.tsv)", "",
            "Числа обозначают операции. Одна строка может содержать несколько операций. "
            "Привязка к теме указывает, что проверять в функции. "
@@ -354,7 +362,8 @@ def main():
     else:
         root, sources = ROOT, ["hyparena", "configs", "scripts"]
         routes = routes_for(spec["topics"], "hyparena/")
-    files, rows, links, vocabulary = scan_tree(root, sources, routes)
+    flows = []
+    files, rows, links, vocabulary = scan_tree(root, sources, routes, flows=flows)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.previous:
         if args.previous.resolve() == args.out.resolve():
@@ -380,11 +389,13 @@ def main():
                    for p in sorted(old_files.keys() | files.keys())
                    if old_files.get(p, {}).get("sha256") != files.get(p, {}).get("sha256")))
     write_tsv(args.out / "sites.tsv", HEAD, rows)
+    write_tsv(args.out / "vocabulary-flow.tsv", [*HEAD[:7], "symbol", "definition_line", "route"], sorted(flows))
     write_tsv(args.out / "routes.tsv", ["path", "line", "function", "topics"], links)
     write_tsv(args.out / "vocabulary.tsv",
               ["symbol", "definition", "start", "end", "used_in", "line", "scope"], vocabulary)
     write_index(args.out, files, rows, links)
-    summary = dict(project="longevity-kg" if args.kg_dir else "hyp-arena", files=len(files),
+    summary = dict(vocabulary_paths=len(flows), vocabulary_sites=len({r[0] for r in flows}),
+                   project="longevity-kg" if args.kg_dir else "hyp-arena", files=len(files),
                    selectors=len(links), layers=Counter(r[4] for r in rows),
                    operations=Counter(r[5] for r in rows), routed=Counter(r[4] for r in rows if r[6] != "-"))
     (args.out / "manifest.json").write_text(json.dumps(dict(summary=summary, files=files),

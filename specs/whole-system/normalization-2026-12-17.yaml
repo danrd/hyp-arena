@@ -46,7 +46,7 @@ topics:
     cases: [mask, no_mask, fixed_mask]
     selectors:
       normalization/masking: [statement, registry, roles]
-      alternatives/threats: [checklist_v5, preclinical_verdict, human_verdict, design_fields]
+      alternatives/threats: [checklist_v5, preclinical_verdict, human_verdict, design_fields, audit_masking_spans]
       reading/verifier: [verify_risk_domains]
   readiness:
     output: intervention_modality, component_status, readiness, feasibility
