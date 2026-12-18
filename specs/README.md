@@ -129,6 +129,7 @@
 | [`hypothesis-db-2026-11-09`](data/hypothesis-db-2026-11-09.yaml) | общая база гипотез: собрана, оценки и сайт — нет | в работе |
 | [`calibration-leak-2026-11-12`](data/calibration-leak-2026-11-12.yaml) | нет ли в калибровочных текстах знания, появившегося после даты оценки | история |
 | [`ctgov-ledger-2026-12-12`](data/ctgov-ledger-2026-12-12.yaml) | реестр состояния по NCT для бенчмарка CT.gov и проверка плана до раскрытия (даты, архивные версии) | в работе |
+| [`anthropic-conjectures-2026-12-18`](data/anthropic-conjectures-2026-12-18.yaml) | внешний проспективный корпус и стресс-тест на базе Anthropic Claude Conjectures (270 гипотез, скрытые `LIMITATIONS`, Chapter VIII, гранты 100 млн USD); сырые тексты строго в `longevity-kg` | в работе (задание на сбор) |
 
 ## [`whole-system/`](whole-system/) — проверки всей системы по исходам
 

@@ -1,0 +1,113 @@
+id: anthropic-conjectures-2026-12-18
+date: "2026-12-18"
+stage: data
+status: planned
+purpose: >
+  External prospective corpus and methodological stress-test dataset built from Anthropic's
+  Claude Conjectures release (2026-12-17: 53-page preprint "Scaling agentic discovery reveals
+  anomalous biological phenomena" + open catalog https://conjectures.claude.com, 8 chapters,
+  270 curated conjectures, $100M experimental validation grant program).
+  All raw third-party texts and extracted conjecture records stay strictly inside the private
+  companion repository (longevity-kg); hyp-arena stores only this specification, schema,
+  validation logic, and aggregate metrics.
+sources:
+  preprint: "https://www.anthropic.com/document/scaling-agentic-discovery-reveals-anomalous-biological-phenomena"
+  catalog: "https://conjectures.claude.com/"
+  open_tool: "https://github.com/anthropics/via-align"
+  analysis_note: "longevity-kg/reviews/anthropic-conjectures-2026-12-18.md"
+  collection_task: "longevity-kg/hypothesis_sources/external/anthropic_conjectures_2026/COLLECTION_TASK.md"
+privacy_and_rights:
+  storage_repo: longevity-kg
+  storage_dir: hypothesis_sources/external/anthropic_conjectures_2026/
+  hyp_arena_policy: "Never copy third-party conjecture texts or raw scraped pages into public hyp-arena without an explicit license/rights check."
+  access_policy: "Open public pages and public preprint only; never bypass login, paywall, or anti-bot checks."
+tiers:
+  tier_1a_preprint_10:
+    n: 10
+    description: >
+      All 10 deeply documented cases from the Dec 17 preprint: 4 wet-lab validated conjectures
+      (ebg operon Gal-Hyl 1/1, FRIDGE RNA-guided nucleases 4/24, coral Eco29kI-like nucleases 3/12,
+      animal Polinton inteins 5/5) + 6 untested Fig. 5 conjectures (23rd amino acid homocysteate,
+      guide-built mitochondrial mRNAs, ciliate 1- and 2-nt micro-exons, shark GPR139-like olfactory
+      receptors, Wolbachia repeat base editor, Mucorales DNA ring swarms) with explicit method flaws
+      extracted from Methods and catalog LIMITATIONS blocks.
+  tier_1b_chapter_8:
+    scope: "All conjectures in Chapter VIII ('Animal and human biology') of conjectures.claude.com."
+    rationale: "Closest domain overlap with Hyp-Arena's biomedical and translational focus."
+  tier_2_full_catalog:
+    scope: "All 270 conjectures across Chapters I–VIII frozen at a single capture_date with SHA-256 manifest."
+    rationale: "Leak-free prospective external pool awaiting 2027–2028 wet-lab grant outcomes."
+schema:
+  file: conjectures_v1.jsonl
+  manifest: manifest.json
+  required_fields:
+    - conjecture_id
+    - tier
+    - chapter_num
+    - chapter_title
+    - url
+    - title
+    - domain_organism
+    - significance_if_true
+    - summary
+    - supporting_evidence
+    - potential_followups
+    - data_accessions
+    - references
+    - validation_status
+    - wet_lab_outcome
+    - known_method_flaws
+    - capture_date
+  supporting_evidence_item_fields:
+    - idx
+    - claim
+    - text
+    - limitations
+    - data
+    - inputs
+    - method
+    - prespecified_vs_exploratory
+    - outputs
+  known_method_flaw_taxonomy:
+    - unblinded_search
+    - failed_blind_replication
+    - train_test_leakage
+    - zero_heldout_positives
+    - contradictory_records_excluded
+    - exploratory_only
+    - small_control_sensitivity
+    - contamination_or_assembly_artifact_risk
+    - low_ortholog_hit_rate
+    - no_formal_decisive_experiment
+evaluation_tasks:
+  T1_flaw_detection_hidden_limitations:
+    input: "Conjecture title, summary, and supporting_evidence WITHOUT the LIMITATIONS blocks and WITHOUT known_method_flaws."
+    question: "Can Hyp-Arena's critique / alternatives / threat-audit contour independently surface the real methodological flaws documented by the authors?"
+    metrics:
+      - flaw_recall_vs_known_method_flaws
+      - specificity_false_alarm_rate_on_validated_cases
+    decision_rule: "Diagnostic benchmark first (Tier 1a n=10 + Tier 1b); pass threshold >= 0.60 recall on major documented flaws (leakage, unblinded search, failed blind test) without flagging clean validated controls."
+  T2_mechanistic_v6_stress_test:
+    input: "Tier 1b (Chapter VIII: Animal and human biology) + Tier 1a."
+    question: "Which components of HypothesisCard + Method v6.0 transfer cleanly to computational/mechanistic conjectures, and which require a dedicated computational-evidence & data-artifact branch?"
+    metrics:
+      - card_parse_validity_rate
+      - gap_inventory_by_stage
+  T3_significance_if_true_and_neutral_rewrite:
+    input: "Tier 1a + Tier 1b + existing Hyp-Arena pool slice, rewritten in neutral wording before grading."
+    question: "Does separating 'Significance if true' (1–5 rubric) from plausibility + neutral rewrite + scientist-rated calibration anchors raise cross-family LLM agreement?"
+    metrics:
+      - cross_family_spearman_rho
+      - within_model_test_retest_rho
+    decision_rule: "Adopt into judge/significance prototype only if cross-family Spearman rho >= 0.70 (matching Anthropic's 0.70–0.84 band) and beats raw non-neutralized grading."
+  T4_prospective_grant_outcomes:
+    input: "Tier 2 frozen snapshot (270 conjectures, capture_date recorded with SHA-256)."
+    question: "Do pre-registered Hyp-Arena critique flags and scores predict wet-lab replication outcomes as $100M grant results publish in 2027–2028?"
+    metrics:
+      - roc_auc_and_rank_correlation_vs_wet_lab_replication
+    decision_rule: "Frozen before outcomes; evaluate once >= 30 independent grant outcomes are published."
+limits: >
+  Domain shift: most Claude Conjectures are computational genomics/molecular-biology anomaly
+  discoveries rather than clinical/preclinical intervention trials, and cards omit formal powered
+  experiment protocols (only open 'Potential follow-ups'). They complement—never replace—our
+  CT.gov, DrugAge, and ITP intervention benchmarks.
