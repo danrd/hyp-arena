@@ -49,6 +49,8 @@ def audit(requested, observed, *, model, support, quote, confirmed=False):
     left, right = descriptor(requested), descriptor(observed)
     trace = dict(version=VERSION, vocabulary=DIGEST, requested=requested, observed=observed,
                  requested_id=left, observed_id=right, scoring_eligible=False)
+    if requested is None:
+        return dict(trace, status="missing_request")
     if not left or not right:
         return dict(trace, status="unresolved_descriptor")
     if left != right:
