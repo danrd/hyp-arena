@@ -3,7 +3,8 @@ from copy import deepcopy
 from dataclasses import asdict
 
 from hyparena.normalization import target_scope as scope
-from hyparena.scoring import rules_v5
+from hyparena.reading import implementation as impl_mod
+from hyparena.scoring import rules_v5, v3_extra
 
 
 def audit_cell_adequacy(card, ver_claims, alt_verifications=None, *, reviews=(), source=None, **options):
@@ -39,6 +40,22 @@ def audit_cell_adequacy(card, ver_claims, alt_verifications=None, *, reviews=(),
         reasons.append("organismal_target_in_cell_system")
     if not direct and cellular.state == "confirmed":
         reasons.append("keep_existing_restriction")
+
+    if source is not None:
+        source_trace["isolated"] = None
+        if (result.gate == "pass" and experiment.system == "cells" and experiment.tested_scope == "direct"
+                and human.state == "confirmed" and cellular.state in {"confirmed", "contradicted"}):
+            text = options.get("experiment_text") or experiment.span or ""
+            impl = impl_mod.apply_pilot_placeholder_guard(deepcopy(options.get("implementation")), text)
+            args = (card, result.precision_diagnostic, result.operational_feasibility, impl, result.checklist)
+            legacy = v3_extra.claim_is_human_organismal(card, text)
+            check = rules_v5._adequacy_for_target(*args, is_hum_org=legacy)
+            if check != (result.adequacy, result.adequacy_reasons):
+                raise ValueError("could not reproduce original grade with frozen inputs")
+            organismal = cellular.state == "contradicted"
+            grade, why = rules_v5._adequacy_for_target(*args, is_hum_org=organismal)
+            source_trace["isolated"] = dict(original_organismal=legacy, source_organismal=organismal,
+                                            adequacy=grade, reasons=why)
 
     # A missing projection never overrides a veto. Retain all original reasons separately.
     return dict(version=scope.VERSION, fingerprint=scope.fingerprint(card),

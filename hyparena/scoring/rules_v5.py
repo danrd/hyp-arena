@@ -119,13 +119,20 @@ def assess_adequacy_v5(
     exp_txt: str = "",
 ) -> tuple[str, list[str]]:
     """Deterministic 5-tier ordinal adequacy assignment with explicit reason codes."""
+    return _adequacy_for_target(c4, prec, feas_v5, impl_eff, threats_v5,
+                                is_hum_org=v3_extra.claim_is_human_organismal(card_orig, exp_txt))
+
+
+def _adequacy_for_target(c4, prec, feas_v5, impl_eff, threats_v5, *, is_hum_org: bool) -> tuple[str, list[str]]:
+    """One grading rule for the usual calculation and the isolated P1 target check."""
+    if type(is_hum_org) is not bool:
+        raise TypeError("an unresolved target cannot be graded")
     reasons: list[str] = []
     t_scope = getattr(c4.decisive_experiment, "tested_scope", None)
     ev_flags = set(getattr(c4.decisive_experiment, "external_validity_flags", None) or [])
     if isinstance(impl_eff, dict):
         ev_flags |= set(impl_eff.get("external_validity_flags") or [])
 
-    is_hum_org = v3_extra.claim_is_human_organismal(card_orig, exp_txt)
     sys_name = str(c4.decisive_experiment.system or "unknown").lower()
     ex_vivo = v3_extra.is_human_ex_vivo(c4, impl_eff)
     non_human_gap = is_hum_org and (sys_name not in ("human", "unknown"))

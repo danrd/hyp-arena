@@ -79,6 +79,7 @@ def test_reviewer_disagreement_and_stale_review_both_hold():
     for review in (LevelReview(fingerprint(card), "organismal"), LevelReview("stale", "cellular")):
         report = audit_cell_adequacy(card, [], source=source, reviews=[review], implementation={})
         assert report["cellular"]["state"] == "unknown" and report["projected"] is None
+        assert report["isolated"] is None
 
 
 def test_composed_and_decomposed_forms_preserve_original_positions():
@@ -88,3 +89,30 @@ def test_composed_and_decomposed_forms_preserve_original_positions():
     assert raw[slice(*frame["spans"]["verb"])] == "erho\u0308ht"
     assert parse(raw, "Factor2", role="result") is None
     assert parse(raw.replace("der", "der\u200b"), "Factor2", role="hypothesis") is None
+
+
+def test_isolated_target_retains_design_and_precision_limits():
+    card, source = example()
+    exp = card.decisive_experiment
+    card.claim_plain = source.text
+    exp.control = "none"
+    report = audit_cell_adequacy(card, [], source=source, implementation={})
+    assert report["isolated"]["adequacy"] == report["original"] == "flawed"
+    assert "no_control_arm" in report["isolated"]["reasons"]
+    exp.control = "active"
+    exp.n_planned = 6
+    ready = "confirmed_in_context"
+    impl = dict(min_readiness_score=1.0, overall_evidence_status=ready,
+                component_checks=[dict(component="delivery_or_intervention", evidence_status=ready, notes="")])
+    report = audit_cell_adequacy(card, [], source=source, implementation=impl)
+    assert report["isolated"]["adequacy"] == "direct_partial"
+    assert "missing_mde_or_underpowered" in report["isolated"]["reasons"]
+    assert report["projected"] is None
+    exp.tested_scope = "prerequisite"
+    assert audit_cell_adequacy(card, [], source=source, implementation=impl)["isolated"] is None
+
+
+def test_unknown_does_not_pass_for_a_cellular_assertion():
+    from hyparena.scoring.rules_v5 import _adequacy_for_target
+    with pytest.raises(TypeError):
+        _adequacy_for_target(None, {}, {}, None, {}, is_hum_org=None)
