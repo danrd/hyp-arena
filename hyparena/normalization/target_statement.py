@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from . import facts
 from .evidence import digest
 from .target_scope import Decision, human_target
 
@@ -25,6 +26,21 @@ _VERBS = {
     "ru": (("повышает", "увеличивает"), ("снижает", "уменьшает"), ("повысил", "снизил")),
     "de": (("erhöht", "steigert"), ("senkt", "verringert"), ("erhöhte", "senkte")),
     "es": (("aumenta", "incrementa"), ("disminuye", "reduce"), ("aumentó", "disminuyó")),
+}
+# Full labels must use the language of the assertion. Shared field rules
+# supply the canonical value. Grammatical gender alone is never used.
+_SEX_FIELDS = {
+    "en": ("sex", ("female", "male")),
+    "ru": ("пол", ("женский", "мужской")),
+    "de": ("geschlecht", ("weiblich", "männlich")),
+    "es": ("sexo", ("femenino", "masculino")),
+}
+_SCOPED = re.compile(r"(?P<base>[^()]*[^()\s])[ \u00a0]+\((?P<key>\w+):[ \u00a0]+(?P<value>[^():\s]+)\)")
+_NEUTRAL = {
+    "en": "Supplementary material is available online.",
+    "ru": "Дополнительные материалы доступны онлайн.",
+    "de": "Ergänzendes Material ist online verfügbar.",
+    "es": "El material suplementario está disponible en línea.",
 }
 _SPACE = r"[ \u00a0]+"
 # A single named factor. Identity must be supplied separately and match verbatim.
@@ -59,16 +75,25 @@ def parse(text, subject, *, role):
             up, down = (past[0],), (past[1],)
         if verb not in up + down:
             continue
+        spans = {k: list(match.span(k)) for k in ("subject", "verb", "object")}
+        frame = dict(language=lang, direction="increase" if verb in up else "decrease",
+                     endpoint="survival", role=role, quote_sha256=digest(text), spans=spans)
         for label, level in zip(objects, ("cellular", "organismal"), strict=True):
             if obj == _surface(label):
-                return dict(language=lang, level=level, direction="increase" if verb in up else "decrease",
-                            endpoint="survival", role=role, quote_sha256=digest(text),
-                            spans={k: list(match.span(k)) for k in ("subject", "verb", "object")})
+                return dict(frame, level=level)
+        scoped = _SCOPED.fullmatch(match["object"])
+        key, labels = _SEX_FIELDS[lang]
+        if (scoped and _surface(scoped["base"]) == _surface(objects[1])
+                and _surface(scoped["key"]) == key and _surface(scoped["value"]) in labels):
+            fact = facts.parse("organism.sex", scoped["value"])
+            if fact.status == "resolved":
+                spans["sex"] = [match.start("object") + n for n in scoped.span("value")]
+                return dict(frame, level="organismal", sex=fact.value, sex_rule=fact.version)
     return None
 
 
 def paired_context(text, quote, subject, *, role):
-    """Recognize exactly two independent statements with distinct survival bearers.
+    """Require full coverage of two sentences and disjoint or neutral context.
 
     Positions are relative to the complete input. No sentence can contribute
     a field to the other. The grammar excludes internal periods.
@@ -87,13 +112,36 @@ def paired_context(text, quote, subject, *, role):
         selected, other = right, left
     else:
         return None
-    neighbor = parse(text[slice(*other)], subject, role=role)
-    if (neighbor is None or neighbor["language"] != focus["language"]
-            or neighbor["level"] == focus["level"]):
+    raw = text[slice(*other)]
+    context = dict(selected=list(selected), neighbor=list(other), neighbor_sha256=digest(raw))
+    if _surface(raw) == _surface(_NEUTRAL[focus["language"]]):
+        return dict(context, version="supplement-note-1")
+    neighbor = parse(raw, subject, role=role)
+    if neighbor is None or neighbor["language"] != focus["language"]:
         return None
-    return dict(version="paired-survival-1", selected=list(selected), neighbor=list(other),
-                neighbor_sha256=neighbor["quote_sha256"], neighbor_level=neighbor["level"],
-                neighbor_direction=neighbor["direction"])
+    if "sex" in focus or "sex" in neighbor:
+        if {focus.get("sex"), neighbor.get("sex")} != {"female", "male"}:
+            return None
+        context.update(version="paired-strata-1", neighbor_sex=neighbor["sex"])
+    elif neighbor["level"] == focus["level"]:
+        return None
+    else:
+        context["version"] = "paired-survival-1"
+    return dict(context, neighbor_level=neighbor["level"], neighbor_direction=neighbor["direction"])
+
+
+def _scope_matches(claim, population, frame, text):
+    if claim.sex_scope != "unspecified":
+        return False
+    if "sex" not in frame:
+        return "sex" not in claim.qualifiers and population.sex == "unknown"
+    if population.span != text[slice(*frame["spans"]["sex"])]:
+        return False
+    for value in (claim.qualifiers.get("sex"), population.sex):
+        fact = facts.parse("organism.sex", value)
+        if fact.status != "resolved" or fact.value != frame["sex"]:
+            return False
+    return True
 
 
 def audit(card, source: Assertion):
@@ -137,6 +185,8 @@ def audit(card, source: Assertion):
     obj = source.text[slice(*frame["spans"]["object"])]
     if obj != claim.object.label or obj != card.pico.outcome.span:
         return stop("unbound_outcome")
+    if not _scope_matches(claim, card.pico.population, frame, source.text):
+        return stop("unbound_population_scope")
     direction = frame["direction"]
     if (claim.relation != {"increase": "promotes", "decrease": "suppresses"}[direction]
             or claim.qualifiers.get("direction", direction) != direction

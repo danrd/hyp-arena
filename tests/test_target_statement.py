@@ -150,3 +150,54 @@ def test_whole_context_must_resolve_on_both_sides(other):
     card, source = example()
     for text in (source.text + " " + other, other + " " + source.text):
         assert audit(card, replace(source, text=text, expected_sha256=digest(text)))[0].state == "unknown"
+
+
+def stratum_example():
+    card, source = example()
+    obj = "survival of study participants (sex: female)"
+    quote = "Factor2 increases " + obj + "."
+    text = "Factor2 decreases survival of study participants (sex: male).\r\n" + quote
+    card.claims[0].object.label = card.pico.outcome.span = obj
+    card.claims[0].qualifiers["sex"] = card.pico.population.sex = "female"
+    card.pico.population.span = "female"
+    card.claims[0].source_span = quote
+    return card, replace(source, text=text, expected_sha256=digest(text))
+
+
+def test_unpooled_scope_has_absolute_offsets_and_cannot_borrow_neighbor():
+    card, source = stratum_example()
+    before = card.model_dump()
+    decision, trace = audit(card, source)
+    assert card.model_dump() == before and decision.reason == "explicit_organismal"
+    assert trace["frame"]["sex"] == "female" and trace["context"]["neighbor_sex"] == "male"
+    assert source.text[slice(*trace["frame"]["spans"]["sex"])] == "female"
+    assert trace["frame"]["direction"] == "increase"
+    card.pico.population.span = "male"
+    assert audit(card, source)[0].reason == "unbound_population_scope"
+
+
+@pytest.mark.parametrize("value", ["both", "unknown", "male", "femlae", "any"])
+def test_any_unverified_or_conflicting_population_vetoes_the_target(value):
+    card, source = stratum_example()
+    card.pico.population.sex = value
+    assert audit(card, source)[0].state == "unknown"
+    card.pico.population.sex = "female"
+    card.claims[0].qualifiers["sex"] = value
+    assert audit(card, source)[0].state == "unknown"
+
+
+def test_explicit_any_is_not_an_unrestricted_target():
+    card, source = example()
+    card.claims[0].sex_scope = "any"
+    assert audit(card, source)[0].state == "unknown"
+
+
+def test_no_automatic_transfer_of_participant_sex_to_cells_or_unlabeled_groups():
+    card, source = example()
+    for obj in ["isolated human fibroblasts (sex: female)", "study participants (sex: female or male)",
+                "study participants (sex: mujer)", "study participants (female)"]:
+        assert parse("Factor2 increases survival of " + obj + ".", "Factor2", role="hypothesis") is None
+    note = "Supplementary material is available online."
+    for tail in [" Only in a subgroup.", " This was withdrawn.", "\u200b"]:
+        text = source.text + " " + note + tail
+        assert audit(card, replace(source, text=text, expected_sha256=digest(text)))[0].state == "unknown"
