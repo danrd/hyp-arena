@@ -6,10 +6,20 @@ from hyparena.normalization import target_scope as scope
 from hyparena.scoring import rules_v5
 
 
-def audit_cell_adequacy(card, ver_claims, alt_verifications=None, *, reviews=(), **options):
+def audit_cell_adequacy(card, ver_claims, alt_verifications=None, *, reviews=(), source=None, **options):
     """Keep the original score and report a nullable projection on the same snapshot."""
     human = scope.human_target(card)
+    reviews = tuple(reviews)
     cellular = scope.cellular_target(card, reviews)
+    source_trace = {}
+    if source is not None:
+        from hyparena.normalization.target_statement import audit
+        declared, trace = audit(card, source)
+        source_trace["source"] = trace
+        if not reviews or declared.state == "unknown":
+            cellular = declared
+        elif cellular.state != "unknown" and declared.state != cellular.state:
+            cellular = scope.Decision("unknown", "review_source_conflict")
     result = rules_v5.evaluate(deepcopy(card), deepcopy(ver_claims),
                                deepcopy(alt_verifications), **deepcopy(options))
     experiment = card.decisive_experiment
@@ -36,4 +46,4 @@ def audit_cell_adequacy(card, ver_claims, alt_verifications=None, *, reviews=(),
                 gate=result.gate, gate_reason=result.gate_reason,
                 original=result.adequacy, original_reasons=result.adequacy_reasons,
                 projected=None if reasons else result.adequacy, reasons=reasons,
-                release_eligible=False)
+                release_eligible=False, **source_trace)

@@ -1,0 +1,90 @@
+from copy import deepcopy
+from dataclasses import replace
+
+import pytest
+
+from hyparena.normalization.evidence import digest
+from hyparena.normalization.target_scope import LevelReview, fingerprint
+from hyparena.normalization.target_statement import Assertion, audit, parse
+from hyparena.scoring.target_audit import audit_cell_adequacy
+from scripts.validation.wording_invariance import experiment_card
+
+
+def example():
+    obj = "survival of isolated human fibroblasts"
+    text = "Factor2 increases " + obj + "."
+    card = experiment_card("blind", "Assay.")
+    card.raw_id = "source-7"
+    card.pico.population.taxon = "Homo sapiens"
+    card.pico.intervention[0].label = "Factor2"
+    card.pico.outcome.span = obj
+    card.pico.outcome.direction = "increase"
+    card.decisive_experiment.system = "cells"
+    claim = card.claims[0]
+    claim.subject.label = "Factor2"
+    claim.object.label = obj
+    claim.relation = "promotes"
+    claim.source_span = text
+    claim.stated_as = "claimed"
+    claim.qualifiers = {"species": "NCBITaxon:9606"}
+    return card, Assertion(card.raw_id, text, digest(text))
+
+
+def test_source_and_spans_survive_without_inference_from_paraphrase():
+    card, source = example()
+    card.claim_plain = "Patients improve."
+    before = card.model_dump()
+    decision, trace = audit(card, source)
+    assert decision.state == "confirmed"
+    assert source.text[slice(*trace["frame"]["spans"]["object"])] == card.pico.outcome.span
+    assert card.model_dump() == before
+    assert audit(card, replace(source, document="other"))[0].state == "unknown"
+    assert audit(card, replace(source, text="Different."))[0].reason == "unverified_snapshot"
+    card.claims[0].source_span = source.text[:-1]
+    assert audit(card, source)[0].reason == "incomplete_assertion"
+
+
+@pytest.mark.parametrize("change", ["implicit", "duplicate_id", "direction", "level", "population", "actor",
+                                    "span", "role", "no_primary", "known"])
+def test_separate_fields_can_veto_but_never_fill(change):
+    card, source = example()
+    c = card.claims[0]
+    if change == "implicit":
+        c.is_implicit = True
+    if change == "duplicate_id":
+        other = deepcopy(c)
+        other.primary = False
+        card.claims.append(other)
+    if change == "direction":
+        c.qualifiers["direction"] = "decrease"
+    if change == "level":
+        c.level = "tissue"
+    if change == "population":
+        card.pico.population.taxon = "Mus musculus"
+    if change == "actor":
+        c.subject.label = "Factor3"
+    if change == "span":
+        card.pico.outcome.span = ""
+    if change == "role":
+        c.role = "mechanism"
+    if change == "no_primary":
+        c.primary = None
+    if change == "known":
+        c.stated_as = "known"
+    assert audit(card, source)[0].state == "unknown"
+
+
+def test_reviewer_disagreement_and_stale_review_both_hold():
+    card, source = example()
+    for review in (LevelReview(fingerprint(card), "organismal"), LevelReview("stale", "cellular")):
+        report = audit_cell_adequacy(card, [], source=source, reviews=[review], implementation={})
+        assert report["cellular"]["state"] == "unknown" and report["projected"] is None
+
+
+def test_composed_and_decomposed_forms_preserve_original_positions():
+    raw = "Factor2\u00a0erho\u0308ht das Überleben der Studienteilnehmer."
+    frame = parse(raw, "Factor2", role="hypothesis")
+    assert frame["level"] == "organismal"
+    assert raw[slice(*frame["spans"]["verb"])] == "erho\u0308ht"
+    assert parse(raw, "Factor2", role="result") is None
+    assert parse(raw.replace("der", "der\u200b"), "Factor2", role="hypothesis") is None
