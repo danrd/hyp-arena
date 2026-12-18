@@ -104,3 +104,15 @@ def test_old_outcome_match_needs_a_planned_time_frame():
     from scripts.data.ctgov_plan_gate import outcome_match
     plan = [{"measure": "Death", "timeFrame": None, "time_frame_missing": True}]
     assert outcome_match({"outcome": "Death", "timeframe": ""}, plan) == "title_only"
+
+
+def test_strict_completion_cutoff():
+    from scripts.data.ctgov_plan_gate import day
+    from scripts.data.ctgov_version_match import plan_cutoff
+    g = {"disclosure": "2020-06-01", "primary_completion": "2019-12-31", "primary_completion_type": "ACTUAL"}
+    ok, kind = plan_cutoff(g, strict=True)
+    assert kind == "primary_completion" and ok(day("2019-12-31")) and not ok(day("2020-01-15"))
+    ok, kind = plan_cutoff(g)
+    assert kind == "disclosure" and ok(day("2020-01-15")) and not ok(day("2020-06-01"))
+    ok, kind = plan_cutoff({**g, "primary_completion_type": "ESTIMATED"}, strict=True)
+    assert kind == "disclosure_no_actual_completion" and ok(day("2020-01-15"))

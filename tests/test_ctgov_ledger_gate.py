@@ -238,3 +238,12 @@ def test_wayback_lookup_gives_up_at_once_on_a_client_error(monkeypatch):
     monkeypatch.setattr(G.time, "sleep", lambda s: None)
     res = G.wayback_lookup("NCT1", G.day("2015-01-01"), pause=0)
     assert res["captures"] == [{"target": "https://clinicaltrials.gov/ct2/show/NCT1", "error": "HTTP404"}]
+
+
+def test_wayback_lookup_before_completion():
+    import datetime as dt
+    from scripts.data.ctgov_plan_gate import lookup_before
+    g = {"disclosure": "2015-06-01", "primary_completion": "2014-12-31", "primary_completion_type": "ACTUAL"}
+    assert lookup_before(g) == dt.date(2015, 6, 1)
+    assert lookup_before(g, "completion") == dt.date(2015, 1, 1)
+    assert lookup_before({**g, "primary_completion_type": "ESTIMATED"}, "completion") == dt.date(2015, 6, 1)

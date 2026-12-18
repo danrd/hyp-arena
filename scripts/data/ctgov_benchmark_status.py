@@ -28,6 +28,9 @@ retrospective benchmark point. Rules (fixed, no probabilities):
      plan_single_arm                 the plan version names one arm while the estimate compares two groups.
   prospective  everything else, with the next action (archive search, a meaning check, a comparator choice, group
                mapping, a hold) - it may still become ready or irrevocable.
+Strict mode (run the version match and the funnel with --strict-completion, and give the strict --plan-window): the
+plan is a version dated on or before the actual primary completion; a trial whose versions all fall between completion
+and disclosure stops at the snapshot step and is prospective (archive_search_before_completion).
 Irrevocable trials are kept as calibration and test data (use = "calibration_and_tests"): an outcome change is a
 labelled example of a switched outcome, a single-group trial of a design without comparison, and so on.
 """
@@ -123,14 +126,14 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         if gs in ("single_group", "no_group_data"):
             return irr(gs, detail=reason)
         if window and window.get("why") == "no_primary_outcomes":
-            return irr("plan_without_primary_outcomes", detail="AACT snapshot before disclosure lists no primary outcome")
-        if window is not None and not window.get("usable") and disc and disc >= AACT_FIRST:
-            return irr("no_plan_copy_found", detail=f"AACT: {window.get('why') or 'no snapshot between first posting and disclosure'}; "
-                       "web archive index not searched for this trial", unchecked=["web_archive", "registry_history"])
+            return irr("plan_without_primary_outcomes", detail="the AACT plan version lists no primary outcome")
         if plan and plan[0] == "real_mismatch" and plan[1] not in CHANGE_NOT_FINAL:
             return irr("outcome_changed", detail=f"posted primary outcomes vs AACT plan: {plan[1]}")
         if plan and plan[0] == "data_gap" and "time" in plan[1]:
             return irr("plan_without_time_frame", detail=f"posted primary outcomes vs AACT plan: {plan[1]}")
+        if window is not None and not window.get("usable"):     # plan gate first: no plan version yet
+            return pro("archive_search", detail=f"{reason}; AACT: {window.get('why') or 'no snapshot in the plan window'}"
+                       + ("" if disc >= AACT_FIRST else " (disclosure before 2017)"), group_table=gs)
         if gs == "needs_choice":
             return pro("comparator_or_measure_choice", detail=reason, plan_check=plan)
         if gs == "crossover":
@@ -148,6 +151,9 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
                    + ("disclosure before 2017" if disc < AACT_FIRST else (window or {}).get("why") or "no snapshot between first posting and disclosure"),
                    unchecked=["registry_history"])
     if stop == "snapshot":
+        if ev.get("detail") == "no snapshot before primary completion":     # strict mode
+            return pro("archive_search_before_completion", detail="plan versions exist only between primary completion "
+                       "and disclosure; search the web archive index for a copy before completion")
         return pro("download_archived_copy", detail=reason)
     if stop == "version":
         cat = ev.get("category") or ""
@@ -173,7 +179,8 @@ def main(argv=None):
     ap.add_argument("--gate", required=True)
     ap.add_argument("--ledger", required=True)
     ap.add_argument("--group-estimates", help="ctgov_group_estimate output for the trials without an estimate")
-    ap.add_argument("--plan-window", help="{nct: {aact, usable, why}}: an AACT snapshot between first posting and disclosure, and whether it gives a plan version")
+    ap.add_argument("--plan-window", help="{nct: {aact, usable, why}}: an AACT plan version within the cutoff (first posting .. "
+                    "disclosure, strict: .. actual primary completion) and whether it is usable")
     ap.add_argument("--plan-versions", action="append", default=[],
                     help="ctgov_version_match rows with the posted primary outcomes as targets (trials without estimate)")
     ap.add_argument("--versions", action="append", default=[],

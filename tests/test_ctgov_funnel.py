@@ -167,5 +167,8 @@ def test_other_passing_version_used_for_group_mapping(monkeypatch):
     after = {**later, "public_date": "2019-01-01"}
     monkeypatch.setattr(F, "META_BY_DATE", {"NCT90000003": [early, later, other, after]})
     best = {"target_outcome": "Walking distance", "target_timeframe": "Week 12"}
-    got = list(F.other_passing_versions("NCT90000003", best, early, "2018-06-01"))
+    got = list(F.other_passing_versions("NCT90000003", best, early, {"disclosure": "2018-06-01"}))
     assert got == [later]
+    monkeypatch.setattr(F, "STRICT", True)
+    g = {"disclosure": "2018-06-01", "primary_completion": "2017-06-30", "primary_completion_type": "ACTUAL"}
+    assert list(F.other_passing_versions("NCT90000003", best, early, g)) == []     # later version: after completion

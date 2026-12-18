@@ -273,7 +273,7 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
         return rec
     # the version that passed step 7 first; when its arms do not map, any other version before disclosure that also
     # passed for this target (a drug renamed from its code name between versions) - the version used is recorded
-    alts = itertools.chain([meta], other_passing_versions(nct, best, meta, (G or {}).get("disclosure")))   # lazy
+    alts = itertools.chain([meta], other_passing_versions(nct, best, meta, G or {}))   # lazy
     first = None
     for k, mv in enumerate(alts):
         arms = mv.get("arms") or []
@@ -308,6 +308,7 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
 
 
 META = None       # (nct, timestamp) -> meta row of ctgov_record_meta
+STRICT = False    # --strict-completion: plan versions on or before the actual primary completion (as ctgov_version_match)
 META_BY_DATE = None   # nct -> distinct meta rows (other passing versions at step 9)
 GROUP_RULES = True   # map groups by an exact copy of the arm description too (the CLI sets it from --rules)
 MEAS = None       # nct -> group values of the outcome measures (ctgov_record_meta results --measurements)
@@ -426,16 +427,18 @@ def map_groups(groups: list[dict], arms: list[dict]) -> list[dict]:
     return out
 
 
-def other_passing_versions(nct: str, best: dict, used: dict, disclosure: str | None):
-    """Plan versions before disclosure, other than the one used, in which the target of step 7 also passes (graded
-    again by ctgov_version_match.grade_version with the rule check), earliest first."""
-    from scripts.data.ctgov_version_match import grade_version
-    if not META_BY_DATE or not disclosure:
+def other_passing_versions(nct: str, best: dict, used: dict, g: dict):
+    """Plan versions within the cutoff (before disclosure; with --strict-completion also on/before the actual primary
+    completion), other than the one used, in which the target of step 7 also passes (graded again by
+    ctgov_version_match.grade_version with the rule check), earliest first. g: the trial's gate row."""
+    from scripts.data.ctgov_version_match import day, grade_version, plan_cutoff
+    if not META_BY_DATE or not g.get("disclosure"):
         return
+    ok, _ = plan_cutoff(g, STRICT)
     t = {"outcome": best.get("target_outcome"), "timeframe": best.get("target_timeframe"), "pool": best.get("target_pool")}
     for m in sorted(META_BY_DATE.get(nct) or [], key=lambda m: m.get("public_date") or ""):
         d = m.get("public_date")
-        if m is used or not d or d[:10] >= disclosure[:10] or m.get("parse_error") or not m.get("primary_outcomes"):
+        if m is used or not ok(day(d)) or m.get("parse_error") or not m.get("primary_outcomes"):
             continue
         g, _ = grade_version(t, m["primary_outcomes"], m.get("secondary_outcomes"), GROUP_RULES)
         if g in PASS_GRADES:
@@ -533,10 +536,13 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary", required=True)
     ap.add_argument("--measurements", help="ctgov_record_meta results --measurements rows (group values)")
+    ap.add_argument("--strict-completion", action="store_true",
+                    help="step 9 tries only versions on or before the actual primary completion (version files made the same way)")
     ap.add_argument("--rules", action="store_true",
                     help="map estimate groups to plan arms also by an exact copy of the arm description (step 9)")
     a = ap.parse_args(argv)
-    global GROUP_RULES, MEAS
+    global GROUP_RULES, MEAS, STRICT
+    STRICT = a.strict_completion
     GROUP_RULES = a.rules
     if a.measurements:
         MEAS = {r["nct_id"]: r for r in read_jsonl(a.measurements) if not r.get("error")}

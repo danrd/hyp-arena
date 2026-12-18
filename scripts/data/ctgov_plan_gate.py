@@ -13,7 +13,8 @@ dates     official API v2, current record: first posted, primary completion (wit
           last update, current primary outcomes. By default only trials that hold an estimate (--all: every trial).
 screen    rules G0-G3 below on dates alone (no network).
 wayback   Internet Archive availability index: is there a capture of the record made before first disclosure? Gives
-          the capture's address; it does not fetch or read it.
+          the capture's address; it does not fetch or read it. --before completion (strict mode): a capture on or
+          before the actual primary completion instead.
 fetch     downloads the captures made before disclosure (needs access to web.archive.org) and stores each as a dated
           version: API v2 JSON as is, a legacy ct2/show page reduced to its primary outcomes.
 versions  compares a dated version of the record (any API v2 study JSON with a public date: a Wayback capture, a
@@ -240,6 +241,15 @@ def wayback_targets(nct: str, before: dt.date) -> list[str]:
 COOLDOWN = 600   # seconds to wait out a block of the availability index before up to three more rounds of tries
 
 
+def lookup_before(g: dict, mode: str = "disclosure") -> dt.date:
+    """The day a capture must precede: disclosure, or (strict mode, "completion") the day after the actual primary
+    completion when that is earlier - a capture on the completion day still counts."""
+    before = day(g["disclosure"])
+    if mode == "completion" and g.get("primary_completion_type") == "ACTUAL" and g.get("primary_completion"):
+        before = min(before, day(g["primary_completion"]) + dt.timedelta(days=1))
+    return before
+
+
 def wayback_lookup(nct: str, before: dt.date, pause=1.0) -> dict:
     """Closest Internet Archive capture of the record (API v2 JSON, then the legacy page) to the day before disclosure.
     Only a capture strictly before disclosure counts; the index may return a later one even when an earlier exists."""
@@ -405,6 +415,8 @@ def main(argv=None):
     b = sub.add_parser("screen"); b.add_argument("--ledger", type=Path, required=True); b.add_argument("--dates", type=Path, required=True)
     b.add_argument("--out", type=Path, required=True); b.add_argument("--summary", type=Path); b.add_argument("--all", action="store_true")
     c = sub.add_parser("wayback"); c.add_argument("--gate", type=Path, required=True); c.add_argument("--out", type=Path, required=True)
+    c.add_argument("--before", choices=("disclosure", "completion"), default="disclosure",
+                   help="capture before disclosure, or (strict) on/before the actual primary completion")
     c.add_argument("--limit", type=int); c.add_argument("--stage", action="append", help="only these ledger stages")
     c.add_argument("--workers", type=int, default=2)
     c.add_argument("--retry-errors", action="store_true", help="look up again the trials whose earlier lookup had an error")
@@ -436,7 +448,7 @@ def main(argv=None):
                           key=lambda g: g["nct_id"])
         rows = rows[:x.limit] if x.limit else rows
         with open(x.out, "a", encoding="utf-8") as f, cf.ThreadPoolExecutor(x.workers) as ex:
-            for res in ex.map(lambda g: wayback_lookup(g["nct_id"], day(g["disclosure"])), rows):
+            for res in ex.map(lambda g: wayback_lookup(g["nct_id"], lookup_before(g, x.before)), rows):
                 f.write(json.dumps(res, ensure_ascii=False) + "\n")
                 f.flush()
         print(json.dumps({"looked_up": len(rows)}))

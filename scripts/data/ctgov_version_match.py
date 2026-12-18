@@ -362,8 +362,19 @@ def with_description(t: dict, measures: list[dict]) -> dict:
     return {**t, "results_description": same[0]["description"]}
 
 
+def plan_cutoff(g: dict, strict: bool = False) -> tuple:
+    """(test, kind): which version dates count as the plan. Default: before disclosure. Strict (--strict-completion):
+    also on or before the actual primary completion - a version written once the data existed is not the plan; with
+    no actual completion date the disclosure rule is kept and named."""
+    disc = day(g.get("disclosure"))
+    pc = day(g.get("primary_completion")) if g.get("primary_completion_type") == "ACTUAL" else None
+    if strict and pc:
+        return (lambda d: bool(disc and d and d < disc and d <= pc)), "primary_completion"
+    return (lambda d: bool(disc and d and d < disc)), ("disclosure_no_actual_completion" if strict else "disclosure")
+
+
 def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None, rules: bool = False,
-          descriptions: dict[str, list[dict]] | None = None):
+          descriptions: dict[str, list[dict]] | None = None, strict: bool = False):
     """One row per (trial, target outcome); trials assigned to the batch without a usable version get one row."""
     for g in gate_rows:
         nct = g["nct_id"]
@@ -371,16 +382,18 @@ def check(gate_rows, versions: dict[str, list[dict]], assigned: set[str] | None,
             continue
         if assigned is None and nct not in versions:
             continue
-        disc = day(g.get("disclosure"))
-        vs = [v for v in versions.get(nct, []) if disc and day(v["public_date"]) and day(v["public_date"]) < disc]
+        ok, cut = plan_cutoff(g, strict)
+        vs = [v for v in versions.get(nct, []) if ok(day(v["public_date"]))]
+        before_disc = [v for v in versions.get(nct, []) if plan_cutoff(g)[0](day(v["public_date"]))]
         base = {"nct_id": nct, "gate": g["gate"], "stage": g.get("stage"), "disclosure": g.get("disclosure"),
-                "n_versions_before": len(vs), "n_versions_all": len(versions.get(nct, []))}
+                "cutoff": cut, "n_versions_before": len(vs), "n_versions_all": len(versions.get(nct, []))}
         if g["gate"] != "G3_prospective":
             yield {**base, "grade": "not_g3"}
             continue
         if not vs:
             yield {**base, "grade": "no_version",
-                   "reason": "no snapshot" if nct not in versions else "no snapshot before disclosure"}
+                   "reason": "no snapshot" if nct not in versions else
+                   ("no snapshot before primary completion" if before_disc else "no snapshot before disclosure")}
             continue
         targets = g.get("targets") or []
         if not targets:
@@ -435,16 +448,20 @@ def main(argv=None):
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--summary", type=Path)
     ap.add_argument("--rules", action="store_true", help="apply ctgov_outcome_rules (exact_rule, meaning check)")
+    ap.add_argument("--strict-completion", action="store_true",
+                    help="plan = versions on or before the actual primary completion (and before disclosure)")
     ap.add_argument("--target-descriptions", type=Path,
                     help="results measure descriptions (ctgov_record_meta results --descriptions), read with --rules")
     x = ap.parse_args(argv)
     versions = load_versions(x.snapshots, x.meta)
     assigned = {r["nct_id"] for r in read_jsonl(x.input)} if x.input else None
-    rows = list(check(read_jsonl(x.gate), versions, assigned, x.rules, load_descriptions(x.target_descriptions)))
+    rows = list(check(read_jsonl(x.gate), versions, assigned, x.rules, load_descriptions(x.target_descriptions),
+                      x.strict_completion))
     with (gzip.open if str(x.out).endswith(".gz") else open)(x.out, "wt", encoding="utf-8") as f:
         for r in rows:
             f.write(json.dumps(r, ensure_ascii=False) + "\n")
     s = {"snapshots": str(x.snapshots.name) if x.snapshots else None, "meta": [m.name for m in x.meta], "rules": x.rules,
+         "strict_completion": x.strict_completion,
          "trials_with_snapshots": len(versions),
          "distinct_versions": sum(len(v) for v in versions.values()),
          "duplicate_snapshots_collapsed": sum(v["duplicates"] for vs in versions.values() for v in vs),

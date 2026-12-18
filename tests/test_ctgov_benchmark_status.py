@@ -19,9 +19,13 @@ def test_estimate_queue():
     assert group_summary(one) == "single_group"
     assert status_of(dec("estimate", "x"), G3, {}, one, {"aact": True})["class"] == "single_group"
     many = [{"status": "groups_3_or_more"}]
-    assert status_of(dec("estimate", "x"), G3, {}, many, {"aact": False})["class"] == "no_plan_copy_found"
+    assert status_of(dec("estimate", "x"), G3, {}, many, {"aact": False})["next"] == "archive_search"
     assert status_of(dec("estimate", "x"), {**G3, "disclosure": "2015-01-01"}, {}, many, {"aact": False})["next"] == \
-        "comparator_or_measure_choice"
+        "archive_search"
+    assert status_of(dec("estimate", "x"), G3, {}, many, {"usable": True})["next"] == "comparator_or_measure_choice"
+    s = status_of(dec("snapshot", "no_saved_snapshot_before_disclosure", ev={"detail": "no snapshot before primary completion"}),
+                  G3, {}, None, None)
+    assert s["next"] == "archive_search_before_completion"
     changed = status_of(dec("estimate", "x"), G3, {}, many, {"aact": True, "usable": True}, ("real_mismatch", "mismatch_number"))
     assert changed["class"] == "outcome_changed"
     other = status_of(dec("estimate", "x"), G3, {}, many, {"aact": True, "usable": True}, ("real_mismatch", "discrepancy_other_outcomes_named"))
