@@ -39,7 +39,7 @@ def _unique(items):
     return result
 
 
-def _protocol(source, cutoff):
+def _protocol(source, cutoff, *, masking_info=False):
     nct = source.scope.study
     if not re.fullmatch(r"NCT[0-9]{8}", nct) or source.scope != study_scope(nct):
         return "wrong_scope", None
@@ -59,6 +59,8 @@ def _protocol(source, cutoff):
             n = entry.get("count")
             return (None, n) if type(n) is int and n > 0 else ("invalid_count", None)
         mask = snap["design"].get("maskingInfo", {})
+        if masking_info:
+            return None, mask
         who = mask.get("whoMasked")
         if (mask.get("masking") == "SINGLE" and isinstance(who, list) and len(who) == 1
                 and isinstance(who[0], str) and who[0] in ROLES):

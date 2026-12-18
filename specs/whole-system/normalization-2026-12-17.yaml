@@ -45,6 +45,7 @@ topics:
     pilot: [8, 9, 19, 29]
     cases: [mask, no_mask, fixed_mask]
     selectors:
+      normalization/masking: [statement, registry, roles]
       alternatives/threats: [checklist_v5, preclinical_verdict, human_verdict, design_fields]
       reading/verifier: [verify_risk_domains]
   readiness:
