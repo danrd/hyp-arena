@@ -132,7 +132,8 @@ topics:
     selectors:
       normalization/keys: [key, relate]
       normalization/strain: [_key, audit]
-      scoring/rules: [strain_key, strain_match, add_strain_analogs]
+      normalization/disease: [_index, descriptor, audit]
+      scoring/rules: [strain_key, strain_match, add_strain_analogs, valid_model_label, claim_disease, disease_match, add_disease_analogs]
       normalization/taxon_terms: [candidate]
       normalization/suggestions: [_words, _script, _edit, suggest]
       normalization/facts: [diabetes_query]
