@@ -7,11 +7,11 @@
 [`foundations.md`](foundations.md). Предыдущий этап — [чтение](reading.md): оно даёт записи; следующие — новизна,
 эксперимент и альтернативы, ранжирование.
 
-Код: [`hyparena/scoring/rules_v4.py`](../../hyparena/scoring/rules_v4.py) (свёртка фонового шлюза `background_gate`, обязательные слоты `novel_contribution`, межвидовой мост исхода и фильтрация `relation_to_claim` в **Method v4.2**) поверх [`hyparena/scoring/rules_v32.py`](../../hyparena/scoring/rules_v32.py) (вес записи, свёртка, сила звена, баланс,
+Код: в актуальном **Method v6.0** — [`hyparena/scoring/rules_v5.py`](../../hyparena/scoring/rules_v5.py) ([спецификация v6.0](../../specs/scoring/v60-method-revision-2026-12-17.yaml): `null_inference` с фиксом `is_human_ex_vivo`, суммарная мощность независимых нулевых РКИ в `strong_refutation`, строгий направленный `related`, аудитор цели [`hyparena/scoring/target_audit.py`](../../hyparena/scoring/target_audit.py) поверх [`hyparena/normalization/`](../../hyparena/normalization/)), опирающийся на [`hyparena/scoring/rules_v4.py`](../../hyparena/scoring/rules_v4.py) (свёртка фонового шлюза `background_gate`, обязательные слоты `novel_contribution`, межвидовой мост исхода и фильтрация `relation_to_claim`) и [`hyparena/scoring/rules_v32.py`](../../hyparena/scoring/rules_v32.py) (вес записи, свёртка, сила звена, баланс,
 ворота), [`hyparena/reading/effect_class.py`](../../hyparena/reading/effect_class.py) (величина эффекта),
 [`hyparena/reading/review_kind.py`](../../hyparena/reading/review_kind.py) (уверенность метаанализа). Моделей на этом этапе
 нет: всё считает код, и каждое число можно пересчитать вручную по этому мануалу. Константы сверяет с кодом
-[`tests/test_manual.py`](../../tests/test_manual.py).
+[`tests/test_manual.py`](../../tests/scoring/test_manual.py).
 
 > **Обновление Method v4.2 (2026-11-28):** (1) чисто фоновые утверждения (`chain_roles == ["background"]`) сворачиваются в единый блок-шлюз `background_gate` — опровержение фундамента отсеивает гипотезу (`gate = filtered`, `refuted_background`), но добавление фоновых звеньев не создаёт положительных слотов (`M2`); (2) `enforce_relation_to_claim` сохраняет `direct_contradiction` для подготовленных межгрупповых записей с дословной цитатой (`between_groups`), устраняя потерю прямых опровержений при пустом служебном поле `actual_contrast`; (3) помимо промежуточных звеньев `mechanism`, на звене исхода `outcome` допускаются проверенные организменные испытания `relation_to_claim = "related"` (исключая клетки/срезы, обзоры, дубликаты из ранних звеньев и чисто безопасные сводки НЯ) со смежным весом `0,5×` и передачей в расчёт новизны `N` (с распознаванием `"same_class"` как `analog`).
 

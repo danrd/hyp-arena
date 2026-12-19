@@ -4,9 +4,9 @@
 ([`docs/method/manual.md`](manual.md)) — сжатая агрегация мануалов этапов; карточка в нём — раздел 3.
 Как этап пришёл к текущим правилам — в [журнале изменений](changelog.md#этап-2-карточка). Приложение — интерактивный разбор
 карточек поле за полем: [страница](https://claude.ai/artifact/8UbgShne44dwkBXMe5gB4K), её файл —
-[`card_walkthrough.html`](../walkthrough/card_walkthrough.html).
+[`card_walkthrough.html`](../../archive/docs/walkthrough/card_walkthrough.html).
 
-Шаблон нормализатора в **Method v4.0**: `normalize_card/v19` ([`hyparena/prompts/normalize_card/v19.j2`](../../hyparena/prompts/normalize_card/v19.j2); в прежних прогонах `v3` — [`v17.j2`](../../hyparena/prompts/normalize_card/v17.j2)).
+Шаблон нормализатора в актуальном **Method v6.0** (`configs/runs/v5-flash.yaml`): `normalize_card/v20` ([`hyparena/prompts/normalize_card/v20.j2`](../../hyparena/prompts/normalize_card/v20.j2)); в прежнем **Method v4.0** — `v19` ([`v19.j2`](../../hyparena/prompts/normalize_card/v19.j2)), в `v3` — [`v17.j2`](../../hyparena/prompts/normalize_card/v17.j2). Строгие правила нормализации полей, контрастов и болезней вынесены в [`hyparena/normalization/`](../../hyparena/normalization/) ([контракт](../spec/normalization.md)).
 Модель данных — [`hyparena/card/models.py`](../../hyparena/card/models.py), правила кода (`v19_code_fields`, `extract_decisive_contrast_v19`, `derive_chain_roles_v19`) —
 [`hyparena/card/normalizer.py`](../../hyparena/card/normalizer.py). На какие принятые схемы опирается этап —
 [`foundations.md`](foundations.md#этап-2-карточка).
@@ -238,7 +238,7 @@ PARP1») или объяснительная, цепочку начинает **
 
 **Тип звена по отдельности.** Эталон — разметка Argon по определениям раздела 1 (пакет 20: те же 60 текстов, 225
 утверждений). Сравнение на 121 утверждении, которое нашлось и в карточке (шаблон v13), и в эталоне
-([скрипт](../../scripts/argon/relabel_compare.py)); посылки эталона — одна строка.
+([скрипт](../../archive/scripts/argon/relabel_compare.py)); посылки эталона — одна строка.
 
 | Звено эталона | Сколько из 121 | Совпало у карточки | С чем путается |
 |---|---|---|---|

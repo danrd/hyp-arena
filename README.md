@@ -39,7 +39,7 @@ Code is distributed under the [MIT licence](LICENSE).
 - **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
   [Method index](docs/method/README.md) · [Workflow](docs/method/steps.md) · [Diagrams](docs/method/schemes/) · [Changelog](docs/method/changelog.md)
 - **Method v4.4 reference.** The consolidated manual covers the v4.4 rules and how to read their reports.
-  [Manual](docs/method/manual.md) · [v4.4 release notes](docs/method/changelog-v4.4.md)
+  [Manual](docs/method/manual.md) · [v4.4 release notes](archive/docs/method/changelog-v4.4.md)
 - **Project presentation.** Overview in Russian, dated 27 November 2026.
   [PDF](docs/presentation/hyp-arena-v5-2026-11-27.pdf) · [Slides and details](docs/presentation/README.md)
 

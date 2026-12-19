@@ -110,7 +110,7 @@ def _link(c: dict, levels: dict) -> dict:
 
 def data(rep: dict) -> dict:
     H, m = rep["hyps"], rep["meta"]
-    is_v5 = str(m.get("method") or "").startswith("v5")
+    is_v5 = str(m.get("method") or "").startswith(("v5", "v6"))
     profiles = aspid_v3.load(aspid_v3.PROFILES_V5) if is_v5 else aspid_v3.load()
     evo = rep.get("evolution") or {}
     drift_of = {}
@@ -259,9 +259,19 @@ def flag_details(x: dict) -> list[dict]:
                 f"при неудаче — {rh.DISC.get(a['on_negative'], (a['on_negative'],))[0]})" for a in open_) +
                 f". Если отсекать их все, I выросла бы с {x['I']:.2f} до {(x.get('values') or {}).get('I_headroom') or x['I']:.2f}.")
         elif fl == "threats_open":
-            detail = (f"Методологические угрозы ({THREAT_SYSTEM.get(ck['system'], ck['system'])}), которые эксперимент не отсекает: " + "; ".join(
-                f"{THREAT_NAMES.get(o['threat'], o['threat'])} ({'ослабляет' if o['verdict'] == 'weakened' else 'не различает'}; "
-                f"отсечёт: {THREAT_FIX.get(o['threat'], o['fix'])})" for o in ck["open"]) + f". Доля отсечённых угроз {ck['share']:.2f}.")
+            def _threat_status(o: dict) -> str:
+                v = o.get("verdict") or o.get("status") or ""
+                if v == "weakened":
+                    return "ослабляет"
+                if v == "violated":
+                    return "нарушена"
+                if v == "unclear":
+                    return "не указано"
+                return "не различает"
+            share_s = f". Доля отсечённых угроз {ck['share']:.2f}." if ck.get("share") is not None else "."
+            detail = (f"Методологические угрозы ({THREAT_SYSTEM.get(ck.get('system', ''), ck.get('system', ''))}), которые эксперимент не отсекает: " + "; ".join(
+                f"{THREAT_NAMES.get(o.get('threat', ''), o.get('threat', ''))} ({_threat_status(o)}; "
+                f"отсечёт: {THREAT_FIX.get(o.get('threat', ''), o.get('fix', '—'))})" for o in ck["open"]) + share_s)
         elif fl == "name_supported_alternatives":
             n = len(x.get("alternatives", []))
             detail = (f"Ни у одной из {n} предложенных альтернатив нет опоры в литературе до даты среза, поэтому эксперимент "

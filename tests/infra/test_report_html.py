@@ -116,3 +116,59 @@ def test_report_v2_passes_feasibility_breakdown_and_renders_tooltips():
     assert d["results"][0]["feasibility_breakdown"] == fb
     html = r2.render(rep)
     assert '"feasibility_breakdown"' in html
+
+
+def test_v60_reports_use_profiles_v5_and_render_adequacy():
+    """Regression test: Method v6.0 pools must use PROFILES_V5 (not silently fall back to v3),
+    render ordinal adequacy in report_html without ValueError, and handle v5/v6 checklist status in report_v2."""
+    from hyparena import pipeline
+    from hyparena.reports import report_v2
+
+    res = pipeline.run(
+        [
+            "Metformin 1500 mg daily reduces all-cause mortality and slows epigenetic aging in non-diabetic older adults aged 65-79 in a double-blind randomized controlled trial of 3000 participants over 5 years.",
+        ],
+        writer="test_v6",
+        config="configs/runs/v5-flash.yaml",
+        fake=True,
+        as_of="2025-01-01",
+        max_calls=80,
+    )
+    items = [it for it in res["items"] if it.get("v5")]
+    assert items, "expected at least one v5/v6 scored item"
+    run_map = {it["id"]: {"items": [it], "meta": res["meta"]} for it in items}
+    scores = {it["id"]: it["v5"] for it in items}
+    units = [{"id": it["id"], "type": "drug/supplement"} for it in items]
+    texts = {it["id"]: f"Title: Metformin trial\n{it['text']}" for it in items}
+
+    rep = rh.build(
+        run_map,
+        scores,
+        units,
+        texts,
+        meta={
+            "pool": "Smoke v6.0",
+            "pool_en": "Smoke v6.0",
+            "title_ru": "Тест v6.0",
+            "title_en": "Test v6.0",
+            "about_ru": "smoke",
+            "about_en": "smoke",
+            "source_ru": "smoke",
+            "source_en": "smoke",
+            "date": "2025-01-01",
+            "method": "v6.0",
+            "sha": "smoke000",
+            "model": "fake",
+            "run_id": "smoke",
+            "built": "2026-12-20",
+        },
+    )
+    # 1. report_html renders ordinal adequacy cleanly
+    html_v1 = rh.render(rep)
+    assert 'data-c="adequacy"' in html_v1
+    # 2. report_v2 uses PROFILES_V5 (contains adequacy) and handles v5/v6 checklist status without KeyError
+    d2 = report_v2.data(rep)
+    assert any("адекватность" in p.get("order", "").lower() for p in d2["profiles"])
+    html_v2 = report_v2.render(rep)
+    assert "adequacy" in html_v2
+

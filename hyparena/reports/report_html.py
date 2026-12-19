@@ -265,7 +265,7 @@ def _link_novelty_basis(record, claim) -> dict:
 
 
 def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], meta: dict) -> dict:
-    is_v5_pool = str(meta.get("method") or "").startswith("v5")
+    is_v5_pool = str(meta.get("method") or "").startswith(("v5", "v6"))
     is_v4_pool = str(meta.get("method") or "").startswith("v4")
     is_v4_or_v5_pool = is_v4_pool or is_v5_pool
     profiles = aspid_v3.load(aspid_v3.PROFILES_V5) if is_v5_pool else aspid_v3.load()
@@ -1048,6 +1048,9 @@ def render(rep: dict) -> str:
             hd = x["values"].get("I_headroom")
             return (f'<td class="n" data-c="I" data-v="{x["I"]}">{fmt(x["I"])}' +
                     (f'<br><span class="muted" style="font-size:.75rem">{t("запас","room")} {fmt(hd)}</span>' if hd and hd > x["I"] + 0.005 else "") + '</td>')
+        if ind == "adequacy":
+            lv = ORDINAL["adequacy"]
+            return f'<td data-c="adequacy" data-v="{lv.index(v) if v in lv else -1}">{tn(ADEQUACY_NAMES.get(v, ADEQUACY_NAMES[None]))}</td>'
         if ind == "W":
             return f'<td data-c="W" data-v="{ORDINAL["W"].index(v) if v in ORDINAL["W"] else -1}">{tn(SCOPE_NAMES.get(v, (str(v),)*2))}</td>'
         if ind == "endpoint_clinical":

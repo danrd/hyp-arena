@@ -68,7 +68,7 @@ A script of a finished check stays: its spec names it as the calculation of its 
 | [`search_rerank_check`](search/search_rerank_check.py) | Free experiments on choosing the 20 papers per claim (plan archive/docs/search-2026-11-14.md, step 2; the admission rule is in specs/search/benchmark-search-2026-11-12.yaml, free_experiments_2026_11_14). PubMed only, no model call. |
 | [`search_simple_check`](../archive/scripts/search/search_simple_check.py) *(archive)* | Do plain code-built queries (PubMed's automatic term mapping, no field tags) find the search gold the model-written queries miss? Free (E-utilities only), on Argon pack 18. |
 | [`sources_compare`](../archive/scripts/search/sources_compare.py) *(archive)* | Compare arms of the sources experiment (specs/search/sources-experiment-2026-11-07.yaml) on the 15 units, free: old abstracts (v9, saved calibration runs), arm A (v10 + exact-population query), arm B (full texts, when run), Argon's graph. |
-| [`sources_experiment`](../archive/scripts/search/sources_experiment.py) *(archive)* | Sources experiment (specs/search/sources-experiment-2026-11-07.yaml): the same 15 calibration trials read with abstracts (arm A, exact-population query, configs/v3-flash-n11.yaml) and with PMC full texts where allowed (arm B, ... |
+| [`sources_experiment`](../archive/scripts/search/sources_experiment.py) *(archive)* | Sources experiment (specs/search/sources-experiment-2026-11-07.yaml): the same 15 calibration trials read with abstracts (arm A, exact-population query, archive/configs/v3-flash-n11.yaml) and with PMC full texts where allowed (arm B, ... |
 
 ## [`reading/`](reading/) — Stage: reading papers and extracting records
 

@@ -81,7 +81,7 @@
 
 ## 4. Двухэшелонный детерминированный стенд калибровки и результаты (2026-12-06)
 
-Вместо платных LLM-прогонов формульная часть калибруется детерминированным двухэшелонным стендом ([calibration_bench.py](../../scripts/calibration/calibration_bench.py), регрессионный тест [test_calibration_bench_e1.py](../../tests/test_calibration_bench_e1.py)):
+Вместо платных LLM-прогонов формульная часть калибруется детерминированным двухэшелонным стендом ([calibration_bench.py](../../scripts/calibration/calibration_bench.py), регрессионный тест [test_calibration_bench_e1.py](../../tests/whole_system/test_calibration_bench_e1.py)):
 
 1. **Эшелон 1 (синтетический, в публичном `hyp-arena`):**
    - **Suite 1A (монотонность):** 24 одношаговых ухудшения параметров (включая пару рецензента `population_or_model: confirmed → insufficient` при `delivery = insufficient, arms = 0.25`), проверка и скалярных осей, и рангов ASPID `funding / evidence / frontier`.

@@ -1,13 +1,13 @@
 # Method v4.4 manual
 
-This is the consolidated reference for **Method v4.4**, adopted 3 Dec 2026. For a Method v5.0 run, use the [working configuration](../../configs/runs/v5-flash.yaml), [v5 changes](../plans/adequacy-axis-v5-2026-12-04.md), [scorer](../../hyparena/scoring/rules_v5.py), and [ranking profiles](../../configs/profiles/profiles_v5.yaml). The v4.4 scoring and report examples below reproduce that release. Each stage has its own detailed manual in
+This is the consolidated reference for **Method v4.4**, adopted 3 Dec 2026 (whose constants and worked examples remain regression-checked by [`tests/scoring/test_manual.py`](../../tests/scoring/test_manual.py)). For the current **Method v6.0** run (built on v5), use the [working configuration](../../configs/runs/v5-flash.yaml), [v6.0 frozen spec](../../specs/scoring/v60-method-revision-2026-12-17.yaml), [v5 changes](../plans/adequacy-axis-v5-2026-12-04.md), [strict normalization contract](../spec/normalization.md) ([`hyparena/normalization/`](../../hyparena/normalization/)), [scorer](../../hyparena/scoring/rules_v5.py), and [ranking profiles](../../configs/profiles/profiles_v5.yaml). The v4.4 scoring and report examples below reproduce that release. Each stage has its own detailed manual in
 [`docs/method/`](./) ([the card](card.md), [the search](search.md), [the reading](reading.md), [from a record to the evidence balance](evidence.md), [novelty](novelty.md), [indicators and ranking](ranking.md), [experiment and alternatives](alternatives.md), [improvements and versions](versions.md), [judge v4.1 instructions](judge-instructions-v4.1.md)); this manual is their compressed aggregate. How the rules
 came to be what they are is in the [change log](changelog.md). The changes in this release are in the
-[v4.4 change log](changelog-v4.4.md) (previous releases: [v4.3](changelog-v4.3.md), [v4.2](changelog-v4.2.md), [v4.1](changelog-v4.1.md), [v4.0](changelog-v4.0.md), [v3.13](changelog-v3.13.md)).
+[v4.4 change log](../../archive/docs/method/changelog-v4.4.md) (previous releases: [v4.3](../../archive/docs/method/changelog-v4.3.md), [v4.2](../../archive/docs/method/changelog-v4.2.md), [v4.1](../../archive/docs/method/changelog-v4.1.md), [v4.0](../../archive/docs/method/changelog-v4.0.md), [v3.13](../../archive/docs/method/changelog-v3.13.md)).
 
 Where the code is: Method v5 scorer [`hyparena/scoring/rules_v5.py`](../../hyparena/scoring/rules_v5.py) (`configs/runs/v5-flash.yaml`, `configs/profiles/profiles_v5.yaml`, with legacy v4 in [`hyparena/scoring/rules_v4.py`](../../hyparena/scoring/rules_v4.py)), novelty [`hyparena/novelty/novelty_v52.py`](../../hyparena/novelty/novelty_v52.py) + [`hyparena/novelty/bibliometric.py`](../../hyparena/novelty/bibliometric.py) (with legacy [`hyparena/novelty/novelty_v34.py`](../../hyparena/novelty/novelty_v34.py)), ranking [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py)
 with the profiles in [`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml). The constants (section 14), the worked example
-(section 13) and the names table (section 10a) are checked against the code by [`tests/test_manual.py`](../../tests/test_manual.py):
+(section 13) and the names table (section 10a) are checked against the code by [`tests/test_manual.py`](../../tests/scoring/test_manual.py):
 when the code changes, the test fails until this manual is updated.
 
 **Letters and terms used throughout.**
@@ -80,7 +80,7 @@ Deliver the report with one `dossier.json` for the run. In its `sources` array, 
 prior work or feasibility. Record the available PMID, DOI or stable URL and the material read in `source.accessed_material`.
 Include the observations needed for the evaluation. Reuse the same `source_id` wherever a study informs more than one
 claim or hypothesis. Studies from the same paper can have separate entries with the same publication identifier.
-See the [dossier instructions and JSON template](dossier-instructions-draft.md).
+See the [dossier instructions and JSON template](../../archive/docs/method/dossier-instructions-draft.md).
 
 After the run, the project team uses the dossier to update the cumulative publication list. Match papers by PMID, then DOI,
 then stable publication URL. Add each new paper once and retain the dossier references for papers already listed.
@@ -527,7 +527,7 @@ never the page; text blocks inside may stay narrower for reading. A report writt
 container.
 
 **Short ids.** Every hypothesis has a short id kept in the hypothesis database (`longevity-kg/hypotheses/short_ids.jsonl`,
-[`hyparena/short_ids.py`](../../hyparena/short_ids.py)): one numbering for every pool and source, with a leading zero (H01 … H99,
+[`hyparena/tools/short_ids.py`](../../hyparena/tools/short_ids.py)): one numbering for every pool and source, with a leading zero (H01 … H99,
 H100 …), given once in the order hypotheses enter the database and never renumbered (the prospective 60 are H01-H60, the
 calibration 74 H61-H134). A version adds the letter of its mode to its parent's id (д tuned, п tuned for a profile, с free evolution, н directed
 evolution written before tuning by profile took its target: H49д), and a number from the second version of the same mode on (H49д2). The report reads the ids from the
@@ -638,7 +638,7 @@ follows it, so that two reports of the same pool can be compared:
 
 The table is the code's own ([`hyparena/reports/report_html.py`](../../hyparena/reports/report_html.py) IND_NAMES, LINK_NAMES, NOVELTY_NAMES,
 DESIGN_NAMES, DISC; [`hyparena/reports/report_v2.py`](../../hyparena/reports/report_v2.py) FLAG_NAMES, PROFILE_LABEL);
-[`tests/test_manual.py`](../../tests/test_manual.py) checks that every entry is here.
+[`tests/test_manual.py`](../../tests/scoring/test_manual.py) checks that every entry is here.
 
 | Kind | Code | Russian | English |
 |---|---|---|---|
@@ -782,7 +782,7 @@ trial exists"), or the parent's new link is gone and the child has no new link. 
 their PubMed counts of new links, so a child that loses the parent's "new mechanism of a known effect" is flagged like any
 other fall of N. The child is never excluded: it stays in the ranking, and its lower novelty lowers its score where N is an
 indicator (funding, frontier). The flag is checked by hand-made drifted pairs, which must all be flagged, and controls, which
-must not ([`tests/test_v34.py`](../../tests/test_v34.py), [`tests/test_new_mechanism.py`](../../tests/test_new_mechanism.py)). The
+must not ([`tests/test_v34.py`](../../tests/scoring/test_v34.py), [`tests/test_new_mechanism.py`](../../tests/scoring/test_new_mechanism.py)). The
 improvement item "narrow the population" shows its expected change of novelty next to its gain.
 
 **The report section "Evolution"**: a table parent → improved version (evidence balance, I, scope, novelty with the flag, and
@@ -837,7 +837,7 @@ outcome, at least one step and an experiment with system, design and endpoint.
 
 **The hypothesis database** ([`specs/data/hypothesis-db-2026-11-09.yaml`](../../specs/data/hypothesis-db-2026-11-09.yaml)) holds every
 hypothesis version from every source (registry trials, Bio Arena, other arenas and public sets, our generated and evolved
-ones), privately in `longevity-kg/hypothesis_db/`: text, source and terms, author kind (no names), the date written (T of its
+ones), privately in `longevity-kg/hypotheses/`: text, source and terms, author kind (no names), the date written (T of its
 scoring), parent, outcome if known, the source's own scores apart from ours, our card, scores with method version and date,
 the history of re-scorings, and its cluster. Families are connected components over duplicate, variant and analog; topics
 are clusters of a text embedding with a threshold fixed on a hand-checked sample. Texts of other authors appear on a public

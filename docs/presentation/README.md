@@ -9,14 +9,14 @@
 
 ## Предыдущая версия (24 ноября 2026)
 
-- [`hyp-arena-v4-2026-11-24.pdf`](hyp-arena-v4-2026-11-24.pdf) — 20-слайдовый PDF (16:9).
-- [`hyp-arena-v4-2026-11-24.pptx`](hyp-arena-v4-2026-11-24.pptx) — исходный PowerPoint (20 слайдов).
-- [`hyp-arena-v4-2026-11-25.pdf`](hyp-arena-v4-2026-11-25.pdf) — более поздняя редакция PDF версии 4.
+- [`hyp-arena-v4-2026-11-24.pdf`](../../archive/presentation/hyp-arena-v4-2026-11-24.pdf) — 20-слайдовый PDF (16:9).
+- [`hyp-arena-v4-2026-11-24.pptx`](../../archive/presentation/hyp-arena-v4-2026-11-24.pptx) — исходный PowerPoint (20 слайдов).
+- [`hyp-arena-v4-2026-11-25.pdf`](../../archive/presentation/hyp-arena-v4-2026-11-25.pdf) — более поздняя редакция PDF версии 4.
 
 ## Предыдущая HTML-версия (23 ноября 2026)
 
-- [`hyp-arena-v4-2026-11-23.pdf`](hyp-arena-v4-2026-11-23.pdf) — 20-слайдовый векторный PDF (16:9).
-- [`hyp-arena-v4-2026-11-23.html`](hyp-arena-v4-2026-11-23.html) — автономный HTML-исходник слайдов.
+- [`hyp-arena-v4-2026-11-23.pdf`](../../archive/presentation/hyp-arena-v4-2026-11-23.pdf) — 20-слайдовый векторный PDF (16:9).
+- [`hyp-arena-v4-2026-11-23.html`](../../archive/presentation/hyp-arena-v4-2026-11-23.html) — автономный HTML-исходник слайдов.
 - [`build_pdf.py`](build_pdf.py) — скрипт пересборки HTML-версии в PDF через локальный headless Chrome / Edge:
 
 ```sh

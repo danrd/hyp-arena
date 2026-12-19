@@ -8,8 +8,8 @@
 даёт итог этой проверки в разделе 12. Как менялись опорные числа — в [журнале изменений](../method/changelog.md#этап-910-баланс-доказательств).
 
 Код: [`../../scripts/whole_system/calibration.py`](../../scripts/whole_system/calibration.py) (отбор и прогон),
-[`../../scripts/whole_system/calibration_current.py`](../../scripts/whole_system/calibration_current.py) (меры R3 и R2, покрытие),
-[`../../scripts/whole_system/calibration_r2_diag.py`](../../scripts/whole_system/calibration_r2_diag.py) (разбор R2 и шум),
+[`../../scripts/whole_system/calibration_current.py`](../../archive/scripts/whole_system/calibration_current.py) (меры R3 и R2, покрытие),
+[`../../scripts/whole_system/calibration_r2_diag.py`](../../archive/scripts/whole_system/calibration_r2_diag.py) (разбор R2 и шум),
 [`../../scripts/whole_system/prospective.py`](../../scripts/whole_system/prospective.py) (проспективный пул). Метки исходов и
 тексты реестра лежат только в приватном `longevity-kg`.
 
