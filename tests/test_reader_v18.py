@@ -131,3 +131,47 @@ def test_v20_names_the_outcome_of_an_organism_claim_by_its_measure():
     assert "ONE PART OF A COMBINED INTERVENTION" in v22 and '"weight_quotes": {}' in v22
     plain = render("verify_claim", "v20", claim=named, outcome_label="", **kw)
     assert "THE OUTCOME OF THIS CLAIM IS" not in plain and "the outcome the claim names (muscle strength)" in plain
+
+
+@pytest.mark.parametrize("source,value", [
+    ("SMD 5.2", "5"), ("SMD 15", "5"), ("SMD 0.53", "0.5"), ("SMD .5", "5"),
+    ("SMD 1e-5", "5"), ("SMD 1e-5", "1"), ("SMD 1·25", "1"), ("SMD 1,25", "1"),
+    ("SMD 1e999", "1e999"),
+])
+def test_partial_number_cannot_supply_weight(source, value):
+    rec = EvidenceRecord(source="PubMed", record_id="PMID:1")
+    vf.v18_fields(rec, {"effect_numbers": {"smd": value, "unit": "points"}}, {}, source)
+    assert rec.effect_numbers == {} and rec.effect_d is None and not rec.effect_d_kind
+
+
+@pytest.mark.parametrize("source,quote,n,expected", [
+    ("15 participants", "15 participants", 5, None),
+    ("15 participants", "5 participants", 5, None),
+    ("five participants", "five participants", 5, 5),
+    ("1,215 participants", "1,215 participants", 1215, 1215),
+    ("15 20", "15 20", 1520, None),
+    ("1e-5", "1e-5", 5, None),
+    ("n=50. n=50.", "n=50", 50, 50),
+])
+def test_sample_size_requires_whole_count_and_phrase(source, quote, n, expected):
+    rec = EvidenceRecord(source="PubMed", record_id="PMID:1")
+    vf.v3_fields(rec, {"n_total": n, "n_quote": quote}, source)
+    assert rec.n_total == expected
+
+
+def test_effect_phrase_cannot_crop_ratio_or_exponent():
+    for source in ("HR 2.45", "HR 2e-3"):
+        rec = EvidenceRecord(source="PubMed", record_id="PMID:1")
+        vf.v3_fields(rec, {"effect_reported": "HR 2"}, source)
+        assert not rec.effect_reported and rec.effect_class == "unclear"
+
+
+@pytest.mark.parametrize("quote", ["", "   ", None, "male", "5%", "0.5", "HR 2"])
+def test_claim_quotes_must_have_intact_words_and_numbers(quote):
+    abstracts = {"1": {"title": "Title", "abstract": "Female participants. 15% above 0.53. HR 2.45."}}
+    assert vf._validate({"records": [{"pmid": "1", "quote": quote}]}, abstracts)
+
+
+def test_claim_quote_membership_preserves_existing_normalization_and_repetition():
+    assert vf._has_quote("Female mice. Male   mice. Male mice.", "male mice")
+    assert vf._has_quote("Mean 2–3 weeks.", "mean 2-3 weeks")

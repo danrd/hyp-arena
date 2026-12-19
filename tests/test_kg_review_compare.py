@@ -238,3 +238,68 @@ def test_empty_vector_rnai_is_a_control_label():
     for label in ("wild-type N2; empty-vector RNAi", "empty vector L4440 RNAi control", "L4440"):
         assert k.CONTROL.search(k.norm(label))
     assert not k.CONTROL.search(k.norm("daf-16 mutant; dve-1 RNAi"))
+
+
+def _task_reply(text, rows):
+    from hyparena.normalization.reading_evidence import fingerprint, digest
+    task = dict(format="paper-task/1", paper=dict(title="Title", text_used="full_text"),
+                text=text, text_hash=digest(text))
+    task["task_id"] = fingerprint(task)
+    return task, dict(reading(rows), task_id=task["task_id"], coverage="complete")
+
+
+def test_evidence_mode_scores_whole_tokens_and_records_otherwise_unscored_rows(tmp_path):
+    import json
+    text = "Title\nSummary.\n\nFull text:\n" + Q1 + " Values 1 2."
+    ref = REF["skeleton"]["results"][0]
+    task, answer = _task_reply(text, [dict(ref, effect_reported="5% and 12"),
+                                      dict(ref, id="other", quote_role="background", effect_reported="0.010")])
+    _, baseline = _task_reply(text, [ref])
+    for key, data in [("t", task), ("a", answer), ("b", baseline)]:
+        (tmp_path / key).write_text(json.dumps(data))
+    args = ["score", "--task", str(tmp_path / "t"), "--reference", str(tmp_path / "b"),
+            "--candidate", str(tmp_path / "a"), "--out", str(tmp_path / "out")]
+    k.main(args)
+    legacy = k.load(tmp_path / "out")
+    assert "evidence" not in legacy and not legacy["errors"]
+    k.main(args + ["--evidence", "--md", str(tmp_path / "md")])
+    rep = k.load(tmp_path / "out")
+    assert rep["errors"] == {"critical:number_not_in_source": 1}
+    audit = rep["evidence"]["candidate"]
+    assert audit["summary"]["quotes"] == {"local": 2} and rep["candidate_rows"] == 1
+    assert audit["version"] in (tmp_path / "md").read_text()
+    assert Q1 not in json.dumps(audit)
+    assert next(e for e in audit["entries"] if e["id"] == "other" and e["field"] == "effect_reported")[
+        "status"] == "in_quote"
+
+
+def test_duplicate_fragment_and_wrong_section_do_not_supply_overlap():
+    text = "Title\nOnly here.\n\nFull text:\n" + Q1 + " " + Q1
+    ref = REF["skeleton"]["results"][0]
+    task, answer = _task_reply(text, [ref, dict(ref, id="other", quote="Only here.")])
+    r = k.Reading(answer, text, "r", task=task)
+    assert [row["span"] for row in r.rows] == [None, None]
+    assert r.evidence["summary"]["quotes"] == {"ambiguous": 1, "outside_section": 1}
+    text = "Title\nSummary.\n\nFull text:\nDrug X at 15 mM."
+    task, answer = _task_reply(text, [dict(ref, quote="5 mM.", effect_reported="5")])
+    cropped = k.Reading(answer, text, "r", task=task)
+    assert cropped.rows[0]["span"] is None and cropped.rows[0]["absent_token"]
+    assert cropped.evidence["summary"]["quotes"] == {"fragment": 1}
+
+
+def test_pinned_inputs_and_no_unearned_locations():
+    import pytest
+    text = "Title\nSummary.\n\nFull text:\n" + Q1
+    ref = REF["skeleton"]["results"][0]
+    task, answer = _task_reply(text, [dict(ref, effect_reported="50 and 50")])
+    r = k.Reading(answer, text, "r", task=task)
+    assert "critical:number_not_in_source" not in k.score(text, r, r)["errors"]
+    assert k.agree(text, r, r)["evidence"]["a"] == r.evidence
+    assert next(e for e in r.evidence["entries"] if e["field"] == "dose")["status"] == "unbound"
+    for bad in (dict(answer, coverage="partial"), dict(answer, task_id="other"), dict(answer, **reading([ref, ref]))):
+        with pytest.raises(ValueError):
+            k.Reading(bad, text, "bad", task=task)
+    with pytest.raises(ValueError):
+        k.Reading(answer, text, "bad", task=dict(task, text_hash="wrong"))
+    with pytest.raises(ValueError):
+        k.score(text, r, k.Reading(answer, text, "legacy"))

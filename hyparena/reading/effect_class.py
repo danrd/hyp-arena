@@ -268,16 +268,19 @@ def _f(x) -> float | None:
 
 
 def clean_numbers(numbers, source: str) -> dict[str, str]:
-    """The effect numbers of a reader's record (verify_claim/v18) that are written in the abstract: a value whose digits do
-    not occur in the source is dropped; "unit" and "ratio_kind" are kept as words."""
-    if not isinstance(numbers, dict):
+    """Keep only whole numeric tokens from the snapshot before computing effect size."""
+    if not isinstance(numbers, dict) or not numbers:
         return {}
-    src = source.replace("−", "-").replace("–", "-").replace("·", ".")
+    from math import isfinite
+    from hyparena.normalization.numeric_evidence import numbers as tokens
+
+    written = set(tokens(source.replace("·", ".")))
     out = {}
     for k in NUMBER_KEYS:
         v = str(numbers.get(k) if numbers.get(k) is not None else "").strip()
         digits = v.lstrip("+-<>=≤≥ ").rstrip("% ")
-        if digits and _f(v) is not None and re.search(r"(?<![\d.])" + re.escape(digits) + r"(?![\d])", src):
+        value = _f(v)
+        if digits in written and value is not None and isfinite(value):
             out[k] = v
     for k in ("unit", "ratio_kind"):
         if isinstance(numbers.get(k), str) and numbers[k].strip() and out:

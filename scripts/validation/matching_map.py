@@ -15,10 +15,11 @@ from pathlib import Path
 import jinja2
 import yaml
 
+from scripts.validation import text_joins
 from scripts.validation.lexical_inventory import ROOT, categories, eligible, literal
 
 SPEC = ROOT / "specs/whole-system/normalization-2026-12-17.yaml"
-DIRECT = {"regex_or_match", "literal_membership", "substring", "literal_case",
+DIRECT = {"derived_text_membership", "regex_or_match", "literal_membership", "substring", "literal_case",
           "sql_pattern", "ascii_range_candidate", "template_compare", "shell_js_pattern", "text_membership"}
 INDIRECT = {"membership", "lexical_helper", "literal_equality", "other_equality",
             "template_condition", "template_filter", "lookup", "index", "similarity"}
@@ -102,8 +103,83 @@ def vocabulary_links(sources):
             yield [symbol, *location, *ref]
 
 
-def python_sites(source, scopes):
-    def walk(n, scope):
+def _str_annotation(node):
+    return ((isinstance(node, ast.Name) and node.id == "str")
+            or (literal(node) and node.value == "str"))
+
+
+def _text_bindings(scope, returns_text):
+    """Single local definitions only. This is a review hint, not type inference."""
+    definitions = {}
+    writes = Counter()
+
+    def assign(target, value):
+        if isinstance(target, ast.Name):
+            definitions[target.id] = value
+        elif (isinstance(target, (ast.Tuple, ast.List)) and isinstance(value, (ast.Tuple, ast.List))
+              and len(target.elts) == len(value.elts)):
+            for left, right in zip(target.elts, value.elts):
+                assign(left, right)
+
+    def visit(node):
+        if isinstance(node, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
+            writes[node.name] += 1
+            return
+        if isinstance(node, ast.Lambda):
+            return
+        if isinstance(node, ast.Name) and isinstance(node.ctx, (ast.Store, ast.Del)):
+            writes[node.id] += 1
+        elif isinstance(node, ast.arg):
+            writes[node.arg] += 1
+            if _str_annotation(node.annotation):
+                definitions[node.arg] = node
+        elif isinstance(node, ast.Assign):
+            for target in node.targets:
+                assign(target, node.value)
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            assign(node.target, node.value)
+        for child in ast.iter_child_nodes(node):
+            visit(child)
+
+    for child in ast.iter_child_nodes(scope):
+        visit(child)
+
+    def is_text(node, depth=0):
+        if depth > 8:
+            return False
+        if isinstance(node, ast.Name):
+            value = definitions.get(node.id)
+            return (writes[node.id] == 1 and value is not None and value.lineno < node.lineno
+                    and is_text(value, depth + 1))
+        if isinstance(node, (ast.JoinedStr, ast.arg)) or literal(node):
+            return True
+        if not isinstance(node, ast.Call):
+            return False
+        f = node.func
+        if isinstance(f, ast.Name):
+            return f.id in (returns_text | {"str"}) and not writes[f.id]
+        if isinstance(f, ast.Attribute):
+            if f.attr in ("lower", "casefold", "upper", "strip", "lstrip", "rstrip", "join"):
+                return True
+            return f.attr == "sub" and isinstance(f.value, ast.Name) and f.value.id == "re"
+        return False
+
+    return is_text
+
+
+def python_sites(source, scopes, *, with_flow=False):
+    tree = ast.parse(source)
+    if with_flow:
+        from scripts.validation.vocabulary_flow import trace
+        flows = trace(tree)
+    returns_text = {node.name for node in tree.body
+                    if isinstance(node, ast.FunctionDef) and _str_annotation(node.returns)}
+
+    def walk(n, scope, is_text):
+        if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)):
+            is_text = _text_bindings(n, returns_text)
+        elif isinstance(n, (ast.ClassDef, ast.Lambda)):
+            is_text = None
         if isinstance(n, (ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)):
             scope = (*scope, n.name)
             scopes[".".join(scope)] = n.lineno
@@ -129,6 +205,9 @@ def python_sites(source, scopes):
                 ):
                     kinds.discard("membership")
                     kinds.add("text_membership")
+                elif is_text and is_text(rhs):
+                    kinds.discard("membership")
+                    kinds.add("derived_text_membership")
         if isinstance(n, ast.Subscript) and not isinstance(n.slice, ast.Slice):
             kinds.add("index")
         if literal(n) and re.search(r"\b(?:LIKE|GLOB|REGEXP|ILIKE)\s+['?:%$]", n.value, re.I):
@@ -136,10 +215,11 @@ def python_sites(source, scopes):
         if kinds:
             expr = ast.unparse(n)
             for op in sorted(kinds):
-                yield n.lineno, ".".join(scope) or "<module>", op, expr
+                hit = n.lineno, ".".join(scope) or "<module>", op, expr
+                yield (*hit, sorted(flows.get(n, ()))) if with_flow else hit
         for child in ast.iter_child_nodes(n):
-            yield from walk(child, scope)
-    yield from walk(ast.parse(source), ())
+            yield from walk(child, scope, is_text)
+    yield from walk(tree, (), None)
 
 
 def other_sites(path, source):
@@ -176,12 +256,14 @@ def routes_for(topics, prefix):
     routes = defaultdict(lambda: defaultdict(list))
     for topic, policy in topics.items():
         for module, names in policy["selectors"].items():
+            # Public data and validation scripts live outside the package.
+            path = module if module.startswith("scripts/") else prefix + module
             for name in names:
-                routes[prefix + module + ".py"][name].append(topic)
+                routes[path + ".py"][name].append(topic)
     return routes
 
 
-def scan_tree(root, sources, routes):
+def scan_tree(root, sources, routes, *, flows=None, joins=None):
     tracked = subprocess.check_output(["git", "ls-files", "-z", "--", *sources], cwd=root).decode()
     files, rows, links, sources_py = {}, [], [], {}
     for path in sorted(Path(s) for s in tracked.split("\0") if s):
@@ -197,9 +279,12 @@ def scan_tree(root, sources, routes):
         rules = routes.get(name, {})
         if path.suffix == ".py":
             sources_py[name] = source
-        hits = python_sites(source, scopes) if path.suffix == ".py" else other_sites(path, source)
+            if joins is not None:
+                joins.extend(text_joins.inventory(source, name))
+        hits = (python_sites(source, scopes, with_flow=flows is not None) if path.suffix == ".py"
+                else other_sites(path, source))
         counts, instances = Counter(), Counter()
-        for line, scope, op, expr in hits:
+        for line, scope, op, expr, *refs in hits:
             topics = sorted({t for fn in rules if scope == fn or scope.startswith(fn + ".")
                              for t in rules[fn]})
             key = hashlib.sha256(json.dumps([name, scope, op, expr]).encode()).hexdigest()[:24]
@@ -209,6 +294,9 @@ def scan_tree(root, sources, routes):
                 snippet = "[omitted]"
             rows.append([f"{key}-{instances[key]}", name, line, scope, layer(op), op,
                          ",".join(topics) or "-", snippet])
+            if refs:
+                for symbol, definition, route in refs[0]:
+                    flows.append([*rows[-1][:7], symbol, definition, route])
             counts[layer(op)] += 1
         for fn, topics in rules.items():
             if fn not in scopes:
@@ -240,8 +328,8 @@ def write_index(out, files, rows, links):
               ([name, scope, topics, ",".join(map(str, sorted(set(lines))))]
                for (name, scope, topics), lines in scopes.items()))
     doc = ["# Указатель по модулям", "",
-           "[Объявления и ссылки](vocabulary.tsv) · [Функции и строки](functions.tsv) · [Прямые кандидаты](patterns.tsv) · "
-           "[Все операции](sites.tsv) · [Привязка функций к спецификации](routes.tsv)", "",
+           "[Связи словарей с операциями](vocabulary-flow.tsv) · [Объявления и ссылки](vocabulary.tsv) · [Функции и строки](functions.tsv) · [Прямые кандидаты](patterns.tsv) · "
+           "[Все операции](sites.tsv) · [Сборка текста](text-joins.tsv) · [Привязка функций к спецификации](routes.tsv)", "",
            "Числа обозначают операции. Одна строка может содержать несколько операций. "
            "Привязка к теме указывает, что проверять в функции. "
            "Отсутствие темы означает, что требуется разбор.", "",
@@ -277,7 +365,8 @@ def main():
     else:
         root, sources = ROOT, ["hyparena", "configs", "scripts"]
         routes = routes_for(spec["topics"], "hyparena/")
-    files, rows, links, vocabulary = scan_tree(root, sources, routes)
+    flows, joins = [], []
+    files, rows, links, vocabulary = scan_tree(root, sources, routes, flows=flows, joins=joins)
     args.out.mkdir(parents=True, exist_ok=True)
     if args.previous:
         if args.previous.resolve() == args.out.resolve():
@@ -302,12 +391,16 @@ def main():
                   ([p, old_files.get(p, {}).get("sha256", "-"), files.get(p, {}).get("sha256", "-")]
                    for p in sorted(old_files.keys() | files.keys())
                    if old_files.get(p, {}).get("sha256") != files.get(p, {}).get("sha256")))
+    write_tsv(args.out / "text-joins.tsv", text_joins.HEADER, sorted(joins, key=lambda row: row[1:4]))
     write_tsv(args.out / "sites.tsv", HEAD, rows)
+    write_tsv(args.out / "vocabulary-flow.tsv", [*HEAD[:7], "symbol", "definition_line", "route"], sorted(flows))
     write_tsv(args.out / "routes.tsv", ["path", "line", "function", "topics"], links)
     write_tsv(args.out / "vocabulary.tsv",
               ["symbol", "definition", "start", "end", "used_in", "line", "scope"], vocabulary)
     write_index(args.out, files, rows, links)
-    summary = dict(project="longevity-kg" if args.kg_dir else "hyp-arena", files=len(files),
+    summary = dict(join_candidates=len(joins), joins_with_consumers=sum(row[-1] != "-" for row in joins),
+                   vocabulary_paths=len(flows), vocabulary_sites=len({r[0] for r in flows}),
+                   project="longevity-kg" if args.kg_dir else "hyp-arena", files=len(files),
                    selectors=len(links), layers=Counter(r[4] for r in rows),
                    operations=Counter(r[5] for r in rows), routed=Counter(r[4] for r in rows if r[6] != "-"))
     (args.out / "manifest.json").write_text(json.dumps(dict(summary=summary, files=files),

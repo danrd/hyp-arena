@@ -7,7 +7,7 @@ inputs:
   scripts: specs/whole-system/wording-token-loss-2026-12-17.yaml
   pilot: private wording-invariance-2026-12-17, cases 01-39
 # References into the two frozen YAML files. extra and queries use zero-based indices.
-# selector = relative Python module (without hyparena/ and .py) -> exact scopes.
+# selector = package-relative module or scripts/... (without .py) -> exact scopes.
 # A route assigns a review topic, not a bug, approval or active configuration.
 topics:
   scope:
@@ -27,6 +27,7 @@ topics:
     pilot: [2, 36]
     cases: [monitor, no_monitor]
     selectors:
+      normalization/statements: [read]
       scoring/v3_extra: [safety_readiness_cap, collect_safety_flags, operational_feasibility]
       card/entities: [human_safety]
   precision:
@@ -35,15 +36,18 @@ topics:
     cases: [paired, parallel, background, power, no_power, replication, count]
     extra: [0, 6]
     selectors:
-      reading/verifier: [words_to_numbers]
+      reading/verifier: [words_to_numbers, v3_fields]
+      normalization/numeric_evidence: [numbers, _number_spans]
       scoring/v3_extra: [precision_diagnostic, _parse_experiment_arms, _parse_independent_n, sample_size_score, arms_cost_v5]
+      normalization/allocation: [read]
       card/normalizer: [registry_design, design_from_registry, primary_from_registry, extract_decisive_contrast_v19]
   controls:
     output: masking_by_role, specificity, replication, domain_verdict
     pilot: [8, 9, 19, 29]
     cases: [mask, no_mask, fixed_mask]
     selectors:
-      alternatives/threats: [checklist_v5, preclinical_verdict, human_verdict, design_fields]
+      normalization/masking: [statement, registry, roles]
+      alternatives/threats: [checklist_v5, preclinical_verdict, human_verdict, design_fields, audit_masking_spans]
       reading/verifier: [verify_risk_domains]
   readiness:
     output: intervention_modality, component_status, readiness, feasibility
@@ -58,6 +62,10 @@ topics:
     pilot: [11, 12, 20, 24]
     extra: [3]
     selectors:
+      scripts/data/ctgov_outcome_rules: [_days, title_times, time_points, _close, _norm_tf, anchor_events, anchor_conflict, timeframe_relation, audit_visit, _simple]
+      normalization/headers: [_index, _key, key, compare]
+      normalization/facts: [parse, comparison_precision]
+      normalization/contrasts: [registry_means]
       card/lifespan: [age_days, verbal_age_days, stated_conditions]
       reading/implementation: [_cited_scarce_organ_n]
       card/normalizer: [age_class, _animal_age_class, duration_class]
@@ -68,6 +76,7 @@ topics:
     pilot: [13, 28, 30, 34]
     extra: [4, 5, 7, 8]
     selectors:
+      scripts/data/ctgov_outcome_rules: [_clean, strip_prefix, _initials_match, abbreviations, expand, _tokens, _head, _brackets_off, compare]
       tools/external_sources: [ExternalSources.article_context, ExternalSources._add_trial]
       tools/pubmed: [is_retracted, is_review]
       scoring/rules_v32: [group_key, side_weight]
@@ -81,6 +90,12 @@ topics:
     cases: [walk, cycle, effect]
     extra: [1, 2]
     selectors:
+      scripts/data/ctgov_outcome_rules: [kind_of_measure, _comparators, _numbers, _ident_numbers, results_says_value, results_says_change, _meaning, compare]
+      normalization/endpoints: [activity_candidates, match]
+      normalization/numeric_evidence: [numbers, _number_spans, magnitude, numeric_status, dose_check]
+      scripts/validation/kg_review_compare: [field_errors, numbers, time_key]
+      normalization/contrasts: [ordered_pair, printed_order, _cells, registry_means]
+      normalization/headers: [_key, compare]
       reading/effect_class: [effect_class, from_phrase, is_risk_ratio, class_from_percent, d_extra, class_two_values, d_from_numbers, d_from_ci, d_from_p, clean_numbers, mcid_reached, mcid_from_numbers]
       scoring/v3_extra: [precision_diagnostic]
       scoring/rules_v32: [effect_weight, record_weight_v36, _factors_v36, null_power]
@@ -120,6 +135,13 @@ topics:
   entities:
     output: entity_id, ontology_relation, unresolved_mentions
     selectors:
+      normalization/keys: [key, relate]
+      normalization/strain: [_key, audit]
+      normalization/disease: [_index, descriptor, audit]
+      scoring/rules: [strain_key, strain_match, add_strain_analogs, valid_model_label, claim_disease, disease_match, add_disease_analogs]
+      normalization/taxon_terms: [candidate]
+      normalization/suggestions: [_words, _script, _edit, suggest]
+      normalization/facts: [diabetes_query]
       reading/verifier: [_clean, _norm, names_intervention, unresolved_compound_unmentioned]
       tools/clinicaltrials: [_norm_key, _candidate_names]
       card/normalizer: [nearest_relations, _overlap, _toks]
@@ -132,10 +154,18 @@ topics:
   source:
     output: original_span, attribution, evidence_eligibility, license
     selectors:
+      tools/jats_tables: [_article, _find_table, _span, _expand, _project, project]
+      normalization/evidence: [_word, _cut, Window.verify, Window.locate]
+      normalization/numeric_evidence: [intact_phrase]
+      normalization/reading_evidence: [_sections, audit]
+      scripts/validation/kg_review_compare: [Reading.__init__, span]
+      normalization/structured: [study_scope, _protocol, compare]
+      normalization/support: [_inspect, resolve, check_plan]
+      normalization/protection: [locate_quote]
       tools/pmc: [_text, _sections, results_excerpt]
       card/normalizer: [strip_inline_citations, author_refs, _candidate_contrast_blocks, _score_contrast_block]
       tools/jats: [license_code, similar, norm, parse]
-      reading/verifier: [names_in_source, _context_match, _validate, recheck, verify_risk_domains]
+      reading/verifier: [_has_quote, names_in_source, _context_match, _validate, recheck, verify_risk_domains]
       reading/implementation: [has_checked_quote, validate_components_v4]
       alternatives/alternatives_v3: [_span_grounded, ground_discrimination_v4]
       reading/review_kind: [certainty_from_abstract, design_from_pubtypes]
@@ -147,6 +177,7 @@ topics:
   boundary:
     output: typed_input, missing_reason, provenance, profile_scores, ranks
     selectors:
+      normalization/protection: [protect, Scan.verify, Scan.permits]
       reading/verifier: [parse_records, date_guard, verify_claim]
       reading/implementation: [_parse_json, validate, _pre_cutoff_source, revalidate_saved]
       card/llm: [parse_objects, parse_fullest]

@@ -424,3 +424,31 @@ def checklist_v5(
             if v != "addressed"
         ],
     }
+
+
+def audit_masking_spans(card: HypothesisCard, *, experiment_text: str = "") -> dict:
+    """Locate the human checklist's textual matches without granting any role.
+
+    A joined match is diagnostic only. A local match must exist within one
+    original field, with offsets relative to that field. Scan independently
+    so a crossing match cannot hide another valid start.
+    """
+    de = card.decisive_experiment
+    fields = (("experiment_text", experiment_text or ""), ("span", de.span or ""),
+              ("decisive_contrast_span", de.decisive_contrast_span or ""))
+    joined = " ".join(value for _, value in fields)
+    local, crossing = [], []
+    for rule, pattern in (("double", _V5_BLIND_DOUBLE_RE), ("assessor", _V5_BLIND_ASSESSOR_RE),
+                          ("open", _V5_OPEN_LABEL_RE)):
+        intervals = []
+        start = 0
+        for field, value in fields:
+            intervals.append((field, start, start + len(value)))
+            start += len(value) + 1
+            for hit in pattern.finditer(value):
+                local.append(dict(rule=rule, field=field, start=hit.start(), end=hit.end()))
+        for hit in pattern.finditer(joined):
+            touched = [name for name, a, b in intervals if a < b and a < hit.end() and hit.start() < b]
+            if len(touched) > 1:
+                crossing.append(dict(rule=rule, fields=touched, start=hit.start(), end=hit.end()))
+    return dict(local=local, crossing=crossing, scoring_eligible=False)
