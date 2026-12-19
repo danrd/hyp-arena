@@ -175,3 +175,12 @@ def test_claim_quotes_must_have_intact_words_and_numbers(quote):
 def test_claim_quote_membership_preserves_existing_normalization_and_repetition():
     assert vf._has_quote("Female mice. Male   mice. Male mice.", "male mice")
     assert vf._has_quote("Mean 2–3 weeks.", "mean 2-3 weeks")
+
+
+def test_compact_confidence_interval_with_two_decimal_points():
+    source = "Mean change: 0.31 (95% CI:0.21,0.41)."
+    assert ec.clean_numbers({"difference": "0.31", "ci_low": "0.21", "ci_high": "0.41", "smd": "0.21"}, source) == {
+        "difference": "0.31", "ci_low": "0.21", "ci_high": "0.41",
+    }
+    assert ec.clean_numbers({"ci_low": "21", "ci_high": "0.4"}, source) == {}
+    assert ec.clean_numbers({"ci_low": "211", "ci_high": "1000"}, "95% CI: 211,1000).") == {}

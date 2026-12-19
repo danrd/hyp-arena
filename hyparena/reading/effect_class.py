@@ -267,6 +267,14 @@ def _f(x) -> float | None:
         return None
 
 
+# In a marked interval, two dot-decimals separated by a comma are two bounds.
+# Requiring both decimal points leaves comma decimals and grouped counts alone.
+_CI_DECIMAL_PAIR = re.compile(
+    r"(?<![\d.])95\s*%\s*(?:CI|confidence interval)\s*:?\s*\[?\s*"
+    r"[+\-−]?([0-9]+\.[0-9]+)\s*,\s*[+\-−]?([0-9]+\.[0-9]+)\s*[)\]]",
+    re.I,
+)
+
 def clean_numbers(numbers, source: str) -> dict[str, str]:
     """Keep only whole numeric tokens from the snapshot before computing effect size."""
     if not isinstance(numbers, dict) or not numbers:
@@ -275,12 +283,16 @@ def clean_numbers(numbers, source: str) -> dict[str, str]:
     from hyparena.normalization.numeric_evidence import numbers as tokens
 
     written = set(tokens(source.replace("·", ".")))
+    interval_numbers = {k: set() for k in ("ci_low", "ci_high")}
+    for bounds in _CI_DECIMAL_PAIR.finditer(source):
+        for key, bound in zip(interval_numbers, bounds.groups(), strict=True):
+            interval_numbers[key].add(bound)
     out = {}
     for k in NUMBER_KEYS:
         v = str(numbers.get(k) if numbers.get(k) is not None else "").strip()
         digits = v.lstrip("+-<>=≤≥ ").rstrip("% ")
         value = _f(v)
-        if digits in written and value is not None and isfinite(value):
+        if (digits in written or digits in interval_numbers.get(k, ())) and value is not None and isfinite(value):
             out[k] = v
     for k in ("unit", "ratio_kind"):
         if isinstance(numbers.get(k), str) and numbers[k].strip() and out:
