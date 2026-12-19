@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Optional
 
 from hyparena.reports import report_html as rh
-from hyparena import short_ids
+from hyparena.tools import short_ids
 from hyparena.scoring import aspid_v3
 from hyparena.scoring import rules_v32 as r32
 

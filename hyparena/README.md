@@ -11,7 +11,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 | [`pipeline`](pipeline.py) | The method end to end: texts → card → search and reading → records → the rules of the config's method (`method: v4` in [`configs/v4-flash.yaml`](../configs/v4-flash.yaml); `method: v3` and `v2` kept for earlier runs) → indicators → aggregation under each preference profile ([`docs/method/manual.md`](../docs/method/manual.md)). |
 | [`prespec`](prespec.py) | Specifications fixed before the data are read (test plan A4). |
 | [`rank`](rank.py) | Ranking of verified cards (our method): admission → gate → known-result check → rule-based indicators → aggregation under each preference profile → candidates robust across profiles. No LLM here: ... |
-| [`short_ids`](short_ids.py) | Short ids of hypotheses (H01, H02, ...; versions H49д, H49д2), kept in the hypothesis database. |
+| [`short_ids`](tools/short_ids.py) | Short ids of hypotheses (H01, H02, ...; versions H49д, H49д2), kept in the hypothesis database. |
 
 ## `card/` — Stage: the hypothesis card (model, normaliser, entities, contexts, canonical wording)
 
