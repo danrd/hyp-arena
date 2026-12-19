@@ -299,15 +299,18 @@ def _call_readiness(card: HypothesisCard, as_of: str = "", implementation: Optio
             return readiness(card)
 
 
-def claim_is_human(card: HypothesisCard, source_text: str = "") -> bool:
+_HUMAN_POPULATION_TOKENS = ("older adult", "older people", "older women", "older men", "adults aged", "patients", "human")
+
+
+def claim_is_human(card: HypothesisCard, source_text: str = "", *, field_local: bool = False) -> bool:
     """True when the card's claimed target population, outcome claim, or opening thesis in `source_text` is human."""
     pop = card.pico.population
     tax = (pop.taxon or "").lower()
-    lab = f"{pop.label or ''} {pop.condition or ''} {card.claim_plain or ''}".lower()
+    fields = (pop.label or "", pop.condition or "", card.claim_plain or "")
+    labels = tuple(value.lower() for value in fields) if field_local else (" ".join(fields).lower(),)
     if "9606" in tax or "homo sapiens" in tax:
         return True
-    human_phrases = ("older adult", "older people", "older women", "older men", "adults aged", "patients", "human")
-    if any(w in lab for w in human_phrases):
+    if any(w in label for label in labels for w in _HUMAN_POPULATION_TOKENS):
         return True
     head = (source_text or "")[:400].lower()
     if any(w in head for w in ("older adult", "older people", "older women", "older men", "adults aged", "in patients with")):
@@ -375,7 +378,7 @@ _ORGANISMAL_CLINICAL_CLAIM_TOKENS = (
 )
 
 
-def is_human_cellular_claim(card: HypothesisCard, source_text: str = "") -> bool:
+def is_human_cellular_claim(card: HypothesisCard, source_text: str = "", *, field_local: bool = False) -> bool:
     """True when a hypothesis's claim itself targets isolated/cultured human cells directly
     (`system == 'cells'` and `tested_scope == 'direct'`) rather than making a living-human
     clinical/organismal claim tested via a cellular proxy (`Method v4.4`).
@@ -385,7 +388,7 @@ def is_human_cellular_claim(card: HypothesisCard, source_text: str = "") -> bool
         return False
     if getattr(e, "tested_scope", None) != "direct":
         return False
-    if not claim_is_human(card, source_text):
+    if not claim_is_human(card, source_text, field_local=field_local):
         return False
     plain = (card.claim_plain or "").lower()
     head = (source_text or "")[:400].lower()
@@ -394,8 +397,9 @@ def is_human_cellular_claim(card: HypothesisCard, source_text: str = "") -> bool
     if any(tok in head for tok in ("in older adults", "in patients with", "older women", "older men")):
         return False
     pop = card.pico.population
-    hay = f"{plain} {pop.label or ''} {pop.condition or ''}".lower()
-    return any(tok in hay for tok in _HUMAN_CELLULAR_CLAIM_TOKENS)
+    fields = (plain, pop.label or "", pop.condition or "")
+    labels = tuple(value.lower() for value in fields) if field_local else (" ".join(fields).lower(),)
+    return any(tok in label for label in labels for tok in _HUMAN_CELLULAR_CLAIM_TOKENS)
 
 
 def claim_is_human_organismal(card: HypothesisCard, source_text: str = "") -> bool:

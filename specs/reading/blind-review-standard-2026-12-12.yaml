@@ -135,3 +135,20 @@ tiers:
 results: >
   comparison reports and their numbers are private (they quote readings): longevity-kg
   reviews/blind-reference-2026-12-12/README.md
+
+paper_evidence_1:
+  switch: "--evidence on score and agree. Keep the original command for v1 reproduction."
+  inputs: Complete paper-task/1 replies with matching task and snapshot digests and distinct ids per table.
+  pairing: Only a unique verbatim quote with intact tokens in the declared section supplies span overlap.
+  critical: >
+    For number_not_in_source require a missing numeric token in effect_reported on a paired row.
+    Compare absolute decimal magnitudes, preserve comma strings, never join adjacent digits through spaces.
+    Repetition alone is not critical. Other evidence checks are advisory.
+  reporting: Keep separate versions. Count all supplied values and quote statuses before pairing, including unpaired rows.
+  smoke:
+    inputs: Nine tasks in full-paper-pilot-2026-11-21/01-calibration and their first saved gemini-4-argon replies.
+    check: Require identical evidence at receive and self-comparison. No reference, quality estimate or database import.
+    reader_probe: >
+      In each title and abstract take each distinct positive or zero dot-decimal with digits on both sides.
+      Compare clean_numbers on the literal and on its integer prefix if the prefix is not independently present.
+      All literal controls should survive and no such prefix should survive. This tests a boundary, not extraction accuracy.

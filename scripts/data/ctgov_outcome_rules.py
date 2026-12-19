@@ -585,3 +585,24 @@ def _simple(s: str) -> bool:
         return False
     rest = [w for w in _norm_tf(s).split() if not re.fullmatch(r"\d+(\.\d+)?", w) and w not in SIMPLE_REST]
     return len(rest) <= 1
+
+
+def audit_visit(target: dict, planned: dict) -> dict:
+    """Compare two standalone visit labels alongside the existing window verdict.
+
+    Different scales can refer to the same visit under a particular protocol.
+    The keys alone cannot establish that mapping or identify the outcome.
+    """
+    from hyparena.normalization import headers
+
+    baseline = compare(target, planned)
+    match = headers.compare("visit", target.get("timeframe"), planned.get("timeFrame"))
+    status = "review"
+    if not planned.get("time_frame_missing"):
+        if match["status"] in ("exact", "alias"):
+            status = "same_visit"
+        elif match["status"] == "distinct":
+            period = match["requested_key"].partition(":")[0]
+            if period == match["observed_key"].partition(":")[0]:
+                status = "different_number"
+    return dict(visit=status, labels=match, window=baseline, scoring_eligible=False)

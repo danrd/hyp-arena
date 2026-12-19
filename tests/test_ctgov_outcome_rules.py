@@ -185,3 +185,22 @@ def test_results_description_by_subtraction_and_explicit_value():
         assert compare({**t, "results_description": d}, p)["verdict"] == "accept", d
     r = compare({**t, "results_description": "Absolute values, not change scores."}, p)
     assert r["verdict"] == "mismatch" and r["reason"] == "results_description_value_not_change"
+
+
+def test_visit_audit_preserves_window_verdict_and_missingness():
+    from scripts.data.ctgov_outcome_rules import audit_visit
+
+    target = {"outcome": "Score Q", "timeframe": "Week 12"}
+    planned = {"measure": "Score Q", "timeFrame": "Week 11"}
+    report = audit_visit(target, planned)
+    assert report["window"] == compare(target, planned)
+    assert not report["scoring_eligible"] and report["visit"] == "different_number"
+    planned["timeFrame"] = "Неделя 12"
+    assert audit_visit(target, planned)["visit"] == "same_visit"
+    planned["time_frame_missing"] = True
+    assert audit_visit(target, planned)["visit"] == "review"
+    planned.update(timeFrame="Day 84", time_frame_missing=False)
+    assert audit_visit(target, planned)["visit"] == "review"
+    planned.update(timeFrame="Week 12", measure="Different endpoint")
+    report = audit_visit(target, planned)
+    assert report["visit"] == "same_visit" and report["window"]["verdict"] != "accept"

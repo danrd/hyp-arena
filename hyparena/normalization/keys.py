@@ -86,6 +86,20 @@ def key(profile: str, raw: str | None) -> Key:
     return result(_TAXA[name], "candidate", "taxon_alias")
 
 
+def declared_species_id(raw: str | None) -> str | None:
+    """Only listed IDs or full scientific names in a dedicated species field."""
+    if not isinstance(raw, str):
+        return None
+    candidate = key("taxon", raw)
+    if candidate.value is None:
+        return None
+    names = _NAMES.get(candidate.value.removeprefix("NCBITaxon:"))
+    if names and (candidate.status == "valid_syntax" or
+                  " ".join(raw.split()).casefold() == names[0].casefold()):
+        return candidate.value
+    return None
+
+
 def relate(a: Key, b: Key) -> str:
     """Compare proposed keys, never use this relation alone to merge records."""
     if (a.profile, a.version, a.dictionary) != (b.profile, b.version, b.dictionary):
