@@ -14,7 +14,7 @@ Two criteria, each fixed before its first call:
     ALLOW_PAID=1 python -m scripts.reading.extraction_gold_v3 run            # the pairs x the versions of the criterion, DeepSeek V4.1 Flash
     python -m scripts.reading.extraction_gold_v3 score                       # measures from the saved replies, free
 
-Input. The pairs of $KG_DIR/hypothesis_sources/calibration/extraction_gold (labels_manual.jsonl or labels_v3.jsonl); each pair is a claim of a frozen
+Input. The pairs of $KG_DIR/hypotheses/sources/calibration/extraction_gold (labels_manual.jsonl or labels_v3.jsonl); each pair is a claim of a frozen
 calibration card (calibration/cards.json) and one paper. The verifier sees that one abstract (fetched from PubMed as in a run, no
 search, no date cut, no subgroup check), once with v5 and once with v6. The raw replies are saved next to the gold in the private
 repository (they quote the abstracts); this repository gets only the code and the numbers.
@@ -35,8 +35,8 @@ from pathlib import Path
 
 from scripts.data.ctgov_outcomes import KG
 
-GOLD_DIR = KG / "hypothesis_sources" / "calibration" / "extraction_gold"
-CARDS = KG / "hypothesis_sources" / "calibration" / "cards.json"
+GOLD_DIR = KG / "hypotheses" / "sources" / "calibration" / "extraction_gold"
+CARDS = KG / "hypotheses" / "sources" / "calibration" / "cards.json"
 CONFIG = "configs/runs/v3-flash.yaml"
 FAMILY = "deepseek"
 GOLDS = {"manual": {"file": "labels_manual.jsonl", "versions": ("v5", "v6"), "suffix": ""},

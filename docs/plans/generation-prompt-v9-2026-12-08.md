@@ -5,7 +5,7 @@ Status: implemented in `scripts/evolution/generation_tasks.py` (`build_v9`, `V9_
 
 ## Rationale (from the 2026-12-08 Sol `v5 vs v8` and 2026-12-06 `v5 vs v7` pilots)
 
-In the blinded 20-hypothesis Sol pilot (`longevity-kg/reviews/generation-2026-12-08-v5-vs-v8-sol/ANALYSIS.md`), `v8` lost to `v5` on both Method v5.2 (`direct_rigorous` 2/10 vs 10/10; `Evidence` 0.308 vs 0.488; `Frontier` 0.335 vs 0.451) and blind judges (`testability` 7 vs 67; `grounding` 12 vs 57; `benefit` 13 vs 30), while winning on `novelty` (40 vs 7, concentrated in `BS8 vs BS5` 14–0). Moreover, `BS8` trailed `A8` on grounding, benefit, testability, and all three ASPID profiles because its instructions largely restated `A8` while its `prerequisite_tool_or_step_check` field invited unbuilt dependencies.
+In the blinded 20-hypothesis Sol pilot (`longevity-kg/reviews/generation/generation-2026-12-08-v5-vs-v8-sol/ANALYSIS.md`), `v8` lost to `v5` on both Method v5.2 (`direct_rigorous` 2/10 vs 10/10; `Evidence` 0.308 vs 0.488; `Frontier` 0.335 vs 0.451) and blind judges (`testability` 7 vs 67; `grounding` 12 vs 57; `benefit` 13 vs 30), while winning on `novelty` (40 vs 7, concentrated in `BS8 vs BS5` 14–0). Moreover, `BS8` trailed `A8` on grounding, benefit, testability, and all three ASPID profiles because its instructions largely restated `A8` while its `prerequisite_tool_or_step_check` field invited unbuilt dependencies.
 
 The goal of `v9` is **not** to overfit to `v5` (which is partially tailored to biomedical / Method-v5 conventions), but to stay strictly domain-agnostic while closing the real scientific weaknesses seen across both Method v5.2 and blind judges:
 

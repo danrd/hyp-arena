@@ -526,7 +526,7 @@ order. **Width:** the page uses the width of the screen: the header band and the
 never the page; text blocks inside may stay narrower for reading. A report written from this manual keeps the same
 container.
 
-**Short ids.** Every hypothesis has a short id kept in the hypothesis database (`longevity-kg/hypothesis_db/short_ids.jsonl`,
+**Short ids.** Every hypothesis has a short id kept in the hypothesis database (`longevity-kg/hypotheses/short_ids.jsonl`,
 [`hyparena/short_ids.py`](../../hyparena/short_ids.py)): one numbering for every pool and source, with a leading zero (H01 … H99,
 H100 …), given once in the order hypotheses enter the database and never renumbered (the prospective 60 are H01-H60, the
 calibration 74 H61-H134). A version adds the letter of its mode to its parent's id (д tuned, п tuned for a profile, с free evolution, н directed

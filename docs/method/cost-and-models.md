@@ -56,7 +56,7 @@
 
 ## 4. Замер режимов рассуждения `meta/muse-ember-1.1` (2026-12-16)
 
-У `meta/muse-ember-1.1` рассуждения обязательны (`none` / `enabled: false` возвращают `HTTP 400`); поддерживаются уровни `minimal`, `low`, `medium`, `high`, `max`. Полные сырые сводки лежат в приватном `longevity-kg`: `reviews/kg-reading-benchmark-2026-12-06/ember11_modes_summary.json` и `reviews/rob-threats-benchmark-2026-12-15/ember11_modes_summary.json`.
+У `meta/muse-ember-1.1` рассуждения обязательны (`none` / `enabled: false` возвращают `HTTP 400`); поддерживаются уровни `minimal`, `low`, `medium`, `high`, `max`. Полные сырые сводки лежат в приватном `longevity-kg`: `reviews/kg-reading/kg-reading-benchmark-2026-12-06/ember11_modes_summary.json` и `reviews/benchmarks/rob-threats-benchmark-2026-12-15/ember11_modes_summary.json`.
 
 ### Ридер утверждений (`verify_claim/v24`, `holdout_200`, строгий `blind-recheck-2026-12-13`)
 
@@ -104,7 +104,7 @@
 
 ### Прямой замер альтернатив на CometAPI (`holdout_200`, `verify_claim/v24`, строгий `blind-recheck-2026-12-13`)
 
-Сводка лежит в `longevity-kg/reviews/kg-reading-benchmark-2026-12-06/comet_cheap_holdout200_summary.json`.
+Сводка лежит в `longevity-kg/reviews/kg-reading/kg-reading-benchmark-2026-12-06/comet_cheap_holdout200_summary.json`.
 
 | Модель (провайдер) | Positive | Null | Strict mut | Legacy mut | Forbidden | Цитаты | Вызовы | Цена (200 кейсов) | Время |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

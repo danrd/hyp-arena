@@ -1,6 +1,6 @@
 """Where are the gold papers of the search benchmark lost? (Argon pack 18, saved searches v10.) Free: PubMed E-utilities only.
 
-    python -m scripts.search.search_misses        # longevity-kg/reviews/argon-2026-11-12/search_misses.json
+    python -m scripts.search.search_misses        # longevity-kg/reviews/argon/argon-2026-11-12/search_misses.json
 
 The search of one claim (hyparena/search/search.py `retrieve`, mode "model"): up to 4 LLM-written queries, each cut to the top
 20 by relevance with the date guard (pdat <= T); the lists are interleaved, citation neighbours of the first seeds are added,
@@ -29,8 +29,8 @@ from pathlib import Path
 from scripts.search.bench_search import gold_answer, valid
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 ES = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esearch.fcgi"
 CACHE = DIR / "search_misses_cache.json"
 STEP = {"delivery", "engagement", "pathway", "effect"}

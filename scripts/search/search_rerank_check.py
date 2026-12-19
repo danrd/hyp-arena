@@ -1,7 +1,7 @@
 """Free experiments on choosing the 20 papers per claim (plan archive/docs/search-2026-11-14.md, step 2; the admission rule is in
 specs/search/benchmark-search-2026-11-12.yaml, free_experiments_2026_11_14). PubMed only, no model call.
 
-    python -m scripts.search.search_rerank_check     # longevity-kg/reviews/argon-2026-11-12/search_rerank_check.json
+    python -m scripts.search.search_rerank_check     # longevity-kg/reviews/argon/argon-2026-11-12/search_rerank_check.json
 
 Per claim of a saved run: its model-written queries, each with its PubMed ids before T (cache of scripts/search/mesh_search_check.py).
 Candidates: the top N of each query. Orders compared at 20 papers per claim:
@@ -25,8 +25,8 @@ from scripts.search.bench_search import gold_answer, valid
 from scripts.search.search_misses import _blocks, _esearch
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 KEEP = 20
 from hyparena.search.search_rank import STOP, bm25, query_terms as _terms, tokens as _tok   # noqa: E402,F401
 

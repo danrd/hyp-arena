@@ -1,7 +1,7 @@
 """Flag candidates for ClinicalTrials.gov trials whose registry text may have been edited after the result
 (specs/data/ctgov-outcomes-2026-10-30.yaml: flags, flag_rules).
 
-    python -m scripts.data.ctgov_flags            # writes $KG_DIR/hypothesis_sources/ctgov_flags_candidates.yaml
+    python -m scripts.data.ctgov_flags            # writes $KG_DIR/hypotheses/sources/ctgov_flags_candidates.yaml
 
 Code only finds candidates; each one is confirmed or rejected by reading (the confirmed flags go into ctgov_flags.yaml).
 The registry text belongs to the record but is quoted with result sentences, so output goes to the private repository only.
@@ -15,7 +15,7 @@ import yaml
 
 from scripts.data.ctgov_outcomes import CAND, INPUTS, KG, LABELS, SUFFIX
 
-OUT = KG / "hypothesis_sources" / f"ctgov_flags_candidates{SUFFIX}.yaml"
+OUT = KG / "hypotheses" / "sources" / f"ctgov_flags_candidates{SUFFIX}.yaml"
 PHRASES = [
     r"this (study|trial) (showed|shows|demonstrated|found|revealed)",
     r"\bwe (found|observed|showed|demonstrated)\b",

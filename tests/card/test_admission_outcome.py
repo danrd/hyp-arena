@@ -7,7 +7,7 @@ import pytest
 from hyparena.card.models import HypothesisCard
 from hyparena.scoring.rules import admit
 
-CARDS = Path(__file__).resolve().parents[3] / "longevity-kg" / "reviews" / "argon-2026-11-13" / "bench_card_v2_ours_v17.json"
+CARDS = Path(__file__).resolve().parents[3] / "longevity-kg" / "reviews" / "argon" / "argon-2026-11-13" / "bench_card_v2_ours_v17.json"
 
 
 def _card(**outcome):

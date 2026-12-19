@@ -6,7 +6,7 @@ PubMed E-utilities for years and abstracts, cached in data/cache/pubmed).
     python -m scripts.scoring.record_weight_check step2-score    # agreement of the hand labels with the verifier
     python -m scripts.scoring.record_weight_check step4          # each factor: drop / flatten / coarsen (menu step4_factors)
     python -m scripts.scoring.record_weight_check step67         # risk of bias and subgroup on top of the candidate; the fold
-    python -m scripts.scoring.record_weight_check pack5          # pack 5 for Argon (R4), to longevity-kg reviews/argon-2026-11-08
+    python -m scripts.scoring.record_weight_check pack5          # pack 5 for Argon (R4), to longevity-kg reviews/argon/argon-2026-11-08
     python -m scripts.scoring.record_weight_check step3          # references R1, R2 (years from PubMed), R3; current rules, both context variants
 """
 from __future__ import annotations
@@ -559,7 +559,7 @@ def step4(variants=STEP4) -> dict:
     return out
 
 
-PACK5_DIR = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+PACK5_DIR = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 PACK5_INSTRUCTIONS = """You are reviewing evidence the way an evidence-based-medicine reviewer would (GRADE-style judgement).
 
 Each item is a CLAIM from a hypothesis about an intervention in older adults, and TWO PUBLISHED RECORDS (A and B) that a

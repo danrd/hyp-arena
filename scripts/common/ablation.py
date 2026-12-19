@@ -1,7 +1,7 @@
 """Ablation on the calibration (free, no model calls): which parts of the method carry the signal against trial outcomes and
 which are dead weight (user request 2026-11-07).
 
-    python -m scripts.common.ablation        # writes $KG_DIR/hypothesis_sources/calibration/ablation.json
+    python -m scripts.common.ablation        # writes $KG_DIR/hypotheses/sources/calibration/ablation.json
 
 A. P (v3.4) with one factor of the record weight set to 1 (design, precision, effect, comparison, context), without the fold,
    without the v3.4 changes, and simpler variants (the outcome link alone; support only).

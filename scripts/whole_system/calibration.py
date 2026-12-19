@@ -28,7 +28,7 @@ import yaml
 from scripts.whole_system.benchmark_run import build_texts
 from scripts.data.ctgov_outcomes import KG
 
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 CAL = HS / "calibration"
 UNITS = Path(__file__).resolve().parents[2] / "data" / "benchmark" / "v2_units.json"
 TYPES = ("drug/supplement", "other (exercise etc.)", "behavioral", "device")

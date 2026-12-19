@@ -11,8 +11,8 @@ from `search-benchmark-2026-12-15/benchmark.json` + all 20 `post_T_leakage` trap
 
 Usage:
     python -m scripts.validation.search_pool_ablation \
-        ../longevity-kg/reviews/search-benchmark-2026-12-15/benchmark.json \
-        --out-dir ../longevity-kg/reviews/search-benchmark-2026-12-15 \
+        ../longevity-kg/reviews/benchmarks/search-benchmark-2026-12-15/benchmark.json \
+        --out-dir ../longevity-kg/reviews/benchmarks/search-benchmark-2026-12-15 \
         --per-domain 5
 """
 from __future__ import annotations

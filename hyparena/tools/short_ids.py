@@ -2,7 +2,7 @@
 
 User decision 2026-11-11: one numbering for every pool and source, with a leading zero (at least two digits), assigned
 once and never renumbered. The registry is an append-only JSON-lines file in the private repository
-(`longevity-kg/hypothesis_db/short_ids.jsonl`); the report reads it instead of computing ids in the page, so an id does
+(`longevity-kg/hypotheses/short_ids.jsonl`); the report reads it instead of computing ids in the page, so an id does
 not move when a pool changes.
 
 Row of the registry:
@@ -20,7 +20,7 @@ import re
 from pathlib import Path
 
 KG = Path(os.environ.get("KG_DIR", "/home/user/longevity-kg"))
-REGISTRY = KG / "hypothesis_db" / "short_ids.jsonl"
+REGISTRY = KG / "hypotheses" / "short_ids.jsonl"
 
 MODE_LETTER = {"tune": "д", "profile": "п", "free": "с", "directed": "н"}   # н: directed versions written before tuning by profile took its target
 _REGISTRY_PREFIX = [("NCT", "ctgov"), ("ISRCTN", "isrctn"), ("UMIN", "umin"), ("NTR", "ntr"), ("DRKS", "drks"),

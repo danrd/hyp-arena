@@ -22,10 +22,10 @@ from scripts.data.drks_outcomes import TOPIC
 from scripts.data.hypothesis_sources_ctgov import CONDITIONS
 
 KG = co.KG
-PAGES = KG / "hypothesis_sources" / "anzctr_pages"
-CAND = KG / "hypothesis_sources" / "anzctr_candidates.yaml"
-INPUTS = KG / "hypothesis_sources" / "anzctr_outcome_inputs.jsonl"
-LABELS = KG / "hypothesis_sources" / "anzctr_outcomes.yaml"
+PAGES = KG / "hypotheses" / "sources" / "anzctr_pages"
+CAND = KG / "hypotheses" / "sources" / "anzctr_candidates.yaml"
+INPUTS = KG / "hypotheses" / "sources" / "anzctr_outcome_inputs.jsonl"
+LABELS = KG / "hypotheses" / "sources" / "anzctr_outcomes.yaml"
 
 
 def _text(path) -> str:

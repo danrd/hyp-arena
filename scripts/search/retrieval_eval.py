@@ -32,7 +32,7 @@ import yaml
 from scripts.whole_system.benchmark_run import build_texts
 from scripts.data.ctgov_outcomes import KG
 
-OUT = KG / "hypothesis_sources" / "calibration" / "retrieval"
+OUT = KG / "hypotheses" / "sources" / "calibration" / "retrieval"
 SCRATCH_REFS = Path(os.environ.get("REFS_JSON", ""))     # optional cache of CT.gov references (scratch)
 N = 20
 SPECIES = {"mouse": "Mus musculus", "worm": "Caenorhabditis elegans", "fly": "Drosophila melanogaster"}
@@ -69,7 +69,7 @@ def _refs(nct: str) -> list[dict]:
 def build() -> dict:
     from hyparena.whole_system.backtest import _pubdates, drugage_rows
     bench = {u["id"] for u in json.loads((Path(__file__).resolve().parents[2] / "data/benchmark/v2_units.json").read_text())["units"]}
-    cands = {c["source_id"]: c for c in yaml.safe_load((KG / "hypothesis_sources/ctgov_candidates.yaml").read_text())["items"]}
+    cands = {c["source_id"]: c for c in yaml.safe_load((KG / "hypotheses/sources/ctgov_candidates.yaml").read_text())["items"]}
     cache = json.loads(SCRATCH_REFS.read_text()) if SCRATCH_REFS.is_file() else {}
     by_type = defaultdict(list)
     for nct in sorted((n for n in cands if n not in bench), key=_h):

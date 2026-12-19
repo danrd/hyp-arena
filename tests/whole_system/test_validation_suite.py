@@ -95,11 +95,11 @@ def test_argon_card_audit_synthetic(tmp_path: Path) -> None:
         (d / ans_fn).write_text(json.dumps({"items": [item]}), encoding="utf-8")
         (d / key_fn).write_text(json.dumps({"I1": {"source": "ctgov", "row": 1, "short": "X1", "group": "g1", "holdout": False}}), encoding="utf-8")
 
-    _mk_pack("argon-2026-11-12", "pack_17a_task.json", "pack_17_answer.json", "pack_17_key.json", "card_gold_v1", False)
-    ((tmp_path / "reviews" / "argon-2026-11-12" / "pack_17b_task.json")).write_text(json.dumps({"task": "card_gold_v1", "items": []}), encoding="utf-8")
-    _mk_pack("argon-2026-11-13", "pack_19_task.json", "pack_19_answer.json", "pack_19_key.json", "card_gold_v2", True)
-    _mk_pack("argon-2026-11-13", "pack_20a_task.json", "pack_20_answer.json", "pack_20_key.json", "card_gold_v2", True)
-    ((tmp_path / "reviews" / "argon-2026-11-13" / "pack_20b_task.json")).write_text(json.dumps({"task": "card_gold_v2", "items": []}), encoding="utf-8")
+    _mk_pack("argon/argon-2026-11-12", "pack_17a_task.json", "pack_17_answer.json", "pack_17_key.json", "card_gold_v1", False)
+    ((tmp_path / "reviews" / "argon" / "argon-2026-11-12" / "pack_17b_task.json")).write_text(json.dumps({"task": "card_gold_v1", "items": []}), encoding="utf-8")
+    _mk_pack("argon/argon-2026-11-13", "pack_19_task.json", "pack_19_answer.json", "pack_19_key.json", "card_gold_v2", True)
+    _mk_pack("argon/argon-2026-11-13", "pack_20a_task.json", "pack_20_answer.json", "pack_20_key.json", "card_gold_v2", True)
+    ((tmp_path / "reviews" / "argon" / "argon-2026-11-13" / "pack_20b_task.json")).write_text(json.dumps({"task": "card_gold_v2", "items": []}), encoding="utf-8")
 
     out_dir = tmp_path / "out_audit"
     res = argon_card_audit.run_audit(tmp_path, out_dir)

@@ -21,9 +21,9 @@ from scripts.data.drks_outcomes import TOPIC
 from scripts.data.hypothesis_sources_ctgov import CONDITIONS
 
 KG = co.KG
-CAND = KG / "hypothesis_sources" / "umin_candidates.yaml"
-INPUTS = KG / "hypothesis_sources" / "umin_outcome_inputs.jsonl"
-LABELS = KG / "hypothesis_sources" / "umin_outcomes.yaml"
+CAND = KG / "hypotheses" / "sources" / "umin_candidates.yaml"
+INPUTS = KG / "hypotheses" / "sources" / "umin_outcome_inputs.jsonl"
+LABELS = KG / "hypotheses" / "sources" / "umin_outcomes.yaml"
 BASE = "https://center6.umin.ac.jp/cgi-open-bin/ctr_e/"
 NOT_DONE = ("preinitiation", "recruiting", "enrolling by invitation")
 

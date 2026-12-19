@@ -9,7 +9,7 @@ Includes:
 
 Usage:
     python -m scripts.validation.novelty_v51_benchmark build --kg-dir ../longevity-kg
-    python -m scripts.validation.novelty_v51_benchmark dry-run --bench-dir ../longevity-kg/reviews/novelty-v51-benchmark-2026-12-07
+    python -m scripts.validation.novelty_v51_benchmark dry-run --bench-dir ../longevity-kg/reviews/benchmarks/novelty-v51-benchmark-2026-12-07
     python -m scripts.validation.novelty_v51_benchmark grid-table
     python -m scripts.validation.novelty_v51_benchmark score --split dev_40 --bench-dir ... --preds preds.json
 """
@@ -1023,7 +1023,7 @@ def main() -> None:
 
     args = ap.parse_args()
     if args.cmd == "build":
-        out_dir = args.out_dir or (args.kg_dir / "reviews" / "novelty-v51-benchmark-2026-12-07")
+        out_dir = args.out_dir or (args.kg_dir / "reviews" / "benchmarks" / "novelty-v51-benchmark-2026-12-07")
         print(json.dumps(build_benchmark(args.kg_dir, out_dir), indent=2))
     elif args.cmd == "dry-run":
         print(json.dumps(dry_run_benchmark(args.bench_dir), indent=2))

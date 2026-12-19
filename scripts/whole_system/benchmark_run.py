@@ -28,7 +28,7 @@ import yaml
 from scripts.data.ctgov_outcomes import KG
 from scripts.whole_system.benchmark_v1 import VERSION
 
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "data" / "benchmark" / f"{VERSION}_units.json"
 TEXTS = HS / f"benchmark_{VERSION}_texts.jsonl"

@@ -5,7 +5,7 @@
 RUN.json is a saved v3 result (a pipeline run, or a calibration run file {unit: run}). The report is built by code from the
 card, the verification records and the v3 rules, with no model call, so it is free and reproducible; its sections follow the
 template of docs/method/manual.md (section 9), so that a report a model writes from the manual can be compared with it.
-Reports on private hypotheses belong in a private repository (default: $KG_DIR/hypothesis_sources/analysis), never in this one.
+Reports on private hypotheses belong in a private repository (default: $KG_DIR/hypotheses/sources/analysis), never in this one.
 """
 from __future__ import annotations
 
@@ -178,7 +178,7 @@ def main() -> None:
     ap.add_argument("run")
     ap.add_argument("--unit", default="")
     ap.add_argument("--variant", default="v3", choices=list(r3.VARIANTS))
-    ap.add_argument("--out", default=os.path.join(os.environ.get("KG_DIR", "/home/user/longevity-kg"), "hypothesis_sources", "analysis"))
+    ap.add_argument("--out", default=os.path.join(os.environ.get("KG_DIR", "/home/user/longevity-kg"), "hypotheses" / "sources", "analysis"))
     a = ap.parse_args()
     reps = [r for r in from_run(json.loads(Path(a.run).read_text()), a.variant) if not a.unit or r["unit"] == a.unit]
     out = Path(a.out)

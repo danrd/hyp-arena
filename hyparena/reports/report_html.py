@@ -1246,7 +1246,7 @@ def evo_chip(x: dict) -> str:
 
 def prospective(n: int = 60) -> tuple[dict, str]:
     from scripts.data.ctgov_outcomes import KG
-    d = KG / "hypothesis_sources" / "prospective"
+    d = KG / "hypotheses" / "sources" / "prospective"
     run = json.loads((d / f"run_{n}.json").read_text())
     sf = next((f for f in (d / f"scores_{n}_current.json", d / f"scores_{n}_v34.json") if f.exists()), d / f"scores_{n}.json")
     sb = sf.read_bytes()

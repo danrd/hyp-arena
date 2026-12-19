@@ -1,7 +1,7 @@
 """Argon pack 21: the right PMIDs for the papers of the search gold (pack 18) whose number points to another paper. Free,
 deterministic, no model call.
 
-    python -m scripts.argon.pack21_pmid_fix build   # longevity-kg/reviews/argon-2026-11-14/pack_21_task.json, pack_21_key.json
+    python -m scripts.argon.pack21_pmid_fix build   # longevity-kg/reviews/argon/argon-2026-11-14/pack_21_task.json, pack_21_key.json
     python -m scripts.argon.pack21_pmid_fix apply   # after the answer: checks each new PMID against PubMed and writes the fixed gold
 
 The code check of pack 18 (scripts/search/bench_search.py described) found 49 of 152 PMIDs under which PubMed holds another paper
@@ -20,7 +20,7 @@ from pathlib import Path
 from scripts.search import bench_search as bs
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-OUT = KG / "reviews" / "argon-2026-11-14"
+OUT = KG / "reviews" / "argon" / "argon-2026-11-14"
 
 INSTRUCTIONS = """You earlier built a gold standard for a literature search (task search_gold_v1): for each registered trial,
 the papers published on or before a date T that a careful search must find. A code check against PubMed found that for the

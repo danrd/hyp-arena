@@ -21,7 +21,7 @@ from scripts.reading.pilot_crosslink import sample as pilot_trials
 from scripts.common.reread_v11 import CONFIG, items
 from scripts.common.v34_check import CAL, PROS
 
-ARGON = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+ARGON = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 BATCH = 10
 QUANT = re.compile(r"95\s*%\s*CI|confidence interval|p\s*[<=>≤]\s*0?\.\d|\b(WMD|SMD|MD|OR|RR|HR)\b\s*[=:,]?\s*-?\d"
                    r"|\b(improv|reduc|increas|decreas|lower|higher|no (significant )?(effect|difference|benefit)|did not|"

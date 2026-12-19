@@ -68,7 +68,7 @@ $$N_{\text{score}} = \text{lo}_g + (\text{hi}_g - \text{lo}_g) \cdot N_{\text{bi
 
 ## 4. Как проверено (3-слойный бенчмарк из 330 кейсов)
 
-Полная спецификация и отклонённые альтернативы: [`specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml`](../../specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml), приватный архив в `longevity-kg/reviews/novelty-v52-expanded-benchmark-2026-12-07/`.
+Полная спецификация и отклонённые альтернативы: [`specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml`](../../specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml), приватный архив в `longevity-kg/reviews/benchmarks/novelty-v52-expanded-benchmark-2026-12-07/`.
 
 | Слой бенчмарка | Что проверялось | Результат |
 |---|---|---|

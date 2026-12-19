@@ -12,8 +12,8 @@ from pathlib import Path
 from hyparena.card.models import HypothesisCard
 
 KG = Path(os.environ.get("KG_DIR", Path(__file__).resolve().parents[3] / "longevity-kg"))
-FILES = (KG / "hypothesis_sources" / "calibration" / "judge_alternatives_v2.json",
-         KG / "hypothesis_sources" / "prospective" / "judge_alternatives_v2.json")
+FILES = (KG / "hypotheses" / "sources" / "calibration" / "judge_alternatives_v2.json",
+         KG / "hypotheses" / "sources" / "prospective" / "judge_alternatives_v2.json")
 ENABLED = os.environ.get("JUDGED_D", "1") != "0"     # JUDGED_D=0 reproduces the runs before 2026-11-08
 
 
@@ -28,8 +28,8 @@ def judged() -> dict:
 
 
 # the runs whose proposed alternatives the judge saw (judge_alternatives/v2 keeps only the alternative ids)
-JUDGED_RUNS = [KG / "hypothesis_sources" / "calibration" / f"run_{s}_v10.json" for s in range(1, 6)] + \
-              [KG / "hypothesis_sources" / "prospective" / "run_60.json"]
+JUDGED_RUNS = [KG / "hypotheses" / "sources" / "calibration" / f"run_{s}_v10.json" for s in range(1, 6)] + \
+              [KG / "hypotheses" / "sources" / "prospective" / "run_60.json"]
 
 
 def _key(a) -> tuple:

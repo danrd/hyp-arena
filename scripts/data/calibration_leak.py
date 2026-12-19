@@ -1,6 +1,6 @@
 """Leak check of the calibration texts (74 trials with known outcomes). Free, no model call.
 
-    python -m scripts.data.calibration_leak     # longevity-kg/hypothesis_sources/calibration/leak_check.json
+    python -m scripts.data.calibration_leak     # longevity-kg/hypotheses/sources/calibration/leak_check.json
 
 T of a calibration trial is min(registry first posted, primary completion) (scripts/whole_system/calibration.py `as_of`), while the text
 the pipeline reads is the CURRENT version of the record (the registry's history API refuses automated access). So a text
@@ -36,7 +36,7 @@ from pathlib import Path
 import yaml
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 OUT = HS / "calibration" / "leak_check.json"
 GRADES = ("outcome_in_text", "written_after_data", "retrospective", "updated", "none")
 API = "https://clinicaltrials.gov/api/v2/studies"
@@ -102,10 +102,10 @@ def _others() -> dict:
 
 
 def check() -> dict:
-    rows = [json.loads(l) for l in (KG / "hypothesis_db" / "rows.jsonl").read_text().splitlines()]
+    rows = [json.loads(l) for l in (KG / "hypotheses" / "rows.jsonl").read_text().splitlines()]
     cal = [r for r in rows if "calibration-74" in r["sets"]]
     dates = _ctgov([r["source_id"] for r in cal if r["source"] == "ctgov"]) | _others()
-    pack18 = {v["unit"]: k for k, v in json.loads((KG / "reviews" / "argon-2026-11-12" / "pack_18_key.json").read_text()).items()}
+    pack18 = {v["unit"]: k for k, v in json.loads((KG / "reviews" / "argon" / "argon-2026-11-12" / "pack_18_key.json").read_text()).items()}
     units = []
     for r in cal:
         d, T = dates.get(r["source_id"], {}), r["T"]

@@ -19,7 +19,7 @@ from scripts.common.ablation import units
 from scripts.argon.pack6_analysis import wkappa
 from scripts.common.v34_check import CAL, PROS, parts
 
-ARGON = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+ARGON = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 
 
 def reread(pool: str, version: str = "v11") -> dict[str, dict[str, ClaimVerification]]:

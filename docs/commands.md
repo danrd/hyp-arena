@@ -42,7 +42,7 @@ Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The
 - Error analysis (free): `python -m scripts.scoring.error_analysis [--v33]`; ablation: `python -m scripts.common.ablation`; ceiling of the label: `python -m scripts.common.ceiling`
 - Evolution: `python -m hyparena.evolution.evolve_v3 --top 10 --profile evidence --dry` (choice, free); `--mode tune` (доработка) or `--mode free --writer FAMILY` (свободная эволюция), paid behind `ALLOW_PAID=1`
 - Analysis report of a hypothesis (by code, no calls): `python -m hyparena.reports.analyze RUN.json [--unit ID]`; reports on private
-  hypotheses go to `$KG_DIR/hypothesis_sources/analysis/`
+  hypotheses go to `$KG_DIR/hypotheses/sources/analysis/`
 - Indicator checks (four conditions, criteria in `specs/`): extraction gold `scripts/reading/extraction_gold_v3.py`, normaliser
   `scripts/card/normalizer_v8_check.py`, OHF ideas `scripts/scoring/ohf_probe.py`, estimands `python -m scripts.scoring.estimand_check run | score`,
   trend and genetic support `python -m scripts.scoring.trend_genetics_check`

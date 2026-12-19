@@ -1,6 +1,6 @@
 """Argon pack 8: a second reader of the evidence balance, link by link (specs/scoring/balance-check-2026-11-08.yaml). Free.
 
-    python -m scripts.argon.pack8_balance build     # -> longevity-kg reviews/argon-2026-11-08/pack_8_task.json + pack_8_key.json
+    python -m scripts.argon.pack8_balance build     # -> longevity-kg reviews/argon/argon-2026-11-08/pack_8_task.json + pack_8_key.json
 """
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from hyparena.scoring import rules_v3 as r3
 from hyparena.scoring import rules_v32 as r32
 from scripts.common.v34_check import CAL, PROS, parts
 
-DIR = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+DIR = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 INSTRUCTIONS = """You are checking, link by link, how well the published literature supported a research hypothesis at a given date,
 the way a systematic reviewer would.
 

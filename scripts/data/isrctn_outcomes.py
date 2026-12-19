@@ -20,9 +20,9 @@ import yaml
 import scripts.data.ctgov_outcomes as co
 
 KG = co.KG
-CAND = KG / "hypothesis_sources" / "isrctn_candidates.yaml"
-INPUTS = KG / "hypothesis_sources" / "isrctn_outcome_inputs.jsonl"
-LABELS = KG / "hypothesis_sources" / "isrctn_outcomes.yaml"
+CAND = KG / "hypotheses" / "sources" / "isrctn_candidates.yaml"
+INPUTS = KG / "hypotheses" / "sources" / "isrctn_outcome_inputs.jsonl"
+LABELS = KG / "hypotheses" / "sources" / "isrctn_outcomes.yaml"
 TERMS = ["ageing", "aging", "frailty", "sarcopenia", '"healthy ageing"', '"healthy aging"']
 API = "https://www.isrctn.com/api/query/format/default"
 END_BEFORE = "2026-10-31"

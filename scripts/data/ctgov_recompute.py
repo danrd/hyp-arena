@@ -2,7 +2,7 @@
 (specs/data/ctgov-outcomes-2026-10-30.yaml: recompute_rules).
 
     python -m scripts.data.ctgov_recompute --multi   # second rule: several time points / subscales -> ctgov_recomputed_multi.yaml
-    python -m scripts.data.ctgov_recompute      # writes $KG_DIR/hypothesis_sources/ctgov_recomputed.yaml (no model calls)
+    python -m scripts.data.ctgov_recompute      # writes $KG_DIR/hypotheses/sources/ctgov_recomputed.yaml (no model calls)
 
 Code computes the comparisons; the direction of every significant one is decided by reading the measure description
 (field `favours`, filled by hand), and only then are labels changed in ctgov_outcomes.yaml.
@@ -20,7 +20,7 @@ from scipy import stats
 
 from scripts.data.ctgov_outcomes import INPUTS, KG, LABELS, SUFFIX
 
-OUT = KG / "hypothesis_sources" / f"ctgov_recomputed{SUFFIX}.yaml"
+OUT = KG / "hypotheses" / "sources" / f"ctgov_recomputed{SUFFIX}.yaml"
 CONTROL = re.compile(r"placebo|control|sham|usual care|\busual\b|waitlist|wait-list|wait list|standard|no intervention|"
                      r"attention|education", re.I)
 MEANS = {"MEAN", "LEAST_SQUARES_MEAN"}

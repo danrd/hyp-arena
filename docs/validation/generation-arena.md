@@ -146,7 +146,7 @@ Co-Scientist (турнир из кода v2) — возможный участн
 [`scripts/evolution/generation_compare.py`](../../scripts/evolution/generation_compare.py), судьи и модель приведения к
 виду — [`configs/runs/judges-generation.yaml`](../../configs/runs/judges-generation.yaml), промпты `format_hypothesis/v1`,
 `judge_pair/v1`, `judge_rubric/v1`, тесты на поддельной модели — `tests/test_generation_compare.py`. Файлы пилота — в
-приватном `longevity-kg/reviews/generation-2026-11-14/` (README там — порядок шагов и сопроводительные тексты).
+приватном `longevity-kg/reviews/generation/generation-2026-11-14/` (README там — порядок шагов и сопроводительные тексты).
 
 1. Задания участников — сразу (`build --participant a|b|s|bs`), каждое в новом чате.
 2. После ответа A — шаги метода для его гипотез (`build-reports`); после ответов B и отчётов A — эволюция C и D

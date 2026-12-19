@@ -15,7 +15,7 @@ from collections import Counter
 
 from scripts.data.ctgov_outcomes import KG
 
-CAL = KG / "hypothesis_sources" / "calibration"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 OUT = CAL / "estimand_v1.json"
 ATTRS = {"population": ("healthy_older", "older_with_condition", "other"),
          "intervention": ("specified", "named_only"),

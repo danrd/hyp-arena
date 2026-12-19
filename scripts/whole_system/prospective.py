@@ -11,7 +11,7 @@
 Selection as in the benchmark (scripts/data/hypothesis_sources_ctgov.py: a condition equal to one of CONDITIONS), with the statuses of
 ongoing trials. Each trial is scored as of the run date: no outcome exists yet, so no date cut or memory check is needed. Scores are
 recorded with a hash before any result; the comparison with outcomes comes when the trials report (tied AUC, the reading of the
-calibration). Data: $KG_DIR/hypothesis_sources/prospective/.
+calibration). Data: $KG_DIR/hypotheses/sources/prospective/.
 """
 from __future__ import annotations
 
@@ -28,7 +28,7 @@ import yaml
 
 from scripts.data.ctgov_outcomes import KG
 
-OUT = KG / "hypothesis_sources" / "prospective"
+OUT = KG / "hypotheses" / "sources" / "prospective"
 SPECS = Path(__file__).resolve().parents[2] / "specs" / "whole-system"
 CONFIG = "configs/runs/v3-flash-n10.yaml"
 STATUSES = ("RECRUITING", "ACTIVE_NOT_RECRUITING", "NOT_YET_RECRUITING", "ENROLLING_BY_INVITATION")
@@ -188,7 +188,7 @@ def freeze_current(n: int = 60) -> str:
         "method": (f"{METHOD}, computed by code from the records saved by the run of 2026-11-06 (normalize_card/v10, verify_claim/v9, the "
                    "search of that day); the current weights, gate, effect rules and novelty are applied, the reading is not redone: "
                    "a scoring of the current pipeline needs a new run (about 3 USD)"),
-        "scores_file": f"longevity-kg hypothesis_sources/prospective/scores_{n}_current.json",
+        "scores_file": f"longevity-kg hypotheses/sources/prospective/scores_{n}_current.json",
         "scores_sha256": hashlib.sha256(body).hexdigest(),
         "test_when_outcomes_exist": ("outcome labels by the benchmark's rules; the evidence balance (a gated hypothesis -1) tied AUC "
                                      "with 95% CI; signal: AUC >= 0.60 and lower bound > 0.45; no signal: AUC < 0.55; compared with the "
@@ -206,7 +206,7 @@ def freeze(n: int = 60) -> str:
         "id": f"prospective-{today}", "frozen_on": today,
         "what": f"scores of {n} ongoing trials (scripts/whole_system/prospective.py), before any outcome exists",
         "method": "v3 run (configs/runs/v3-flash-n10.yaml: normalize_card/v10, verify_claim/v9) scored with rules_v32, fold=True (P with a 90% interval, I, V = P x I, scope) and the ASPID trial profiles",
-        "scores_file": f"longevity-kg hypothesis_sources/prospective/scores_{n}.json", "scores_sha256": hashlib.sha256(body).hexdigest(),
+        "scores_file": f"longevity-kg hypotheses/sources/prospective/scores_{n}.json", "scores_sha256": hashlib.sha256(body).hexdigest(),
         "test_when_outcomes_exist": "outcome labels by the benchmark's rules; P tied AUC with 95% CI; signal: AUC >= 0.60 and lower bound > 0.45; no signal: AUC < 0.55",
     }, allow_unicode=True, sort_keys=False))
     return str(spec)

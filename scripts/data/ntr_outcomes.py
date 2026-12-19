@@ -21,9 +21,9 @@ from scripts.data.drks_outcomes import TOPIC
 from scripts.data.hypothesis_sources_ctgov import CONDITIONS
 
 KG = co.KG
-CAND = KG / "hypothesis_sources" / "ntr_candidates.yaml"
-INPUTS = KG / "hypothesis_sources" / "ntr_outcome_inputs.jsonl"
-LABELS = KG / "hypothesis_sources" / "ntr_outcomes.yaml"
+CAND = KG / "hypotheses" / "sources" / "ntr_candidates.yaml"
+INPUTS = KG / "hypotheses" / "sources" / "ntr_outcome_inputs.jsonl"
+LABELS = KG / "hypotheses" / "sources" / "ntr_outcomes.yaml"
 SITE = "https://onderzoekmetmensen.nl"
 
 

@@ -19,9 +19,9 @@ import scripts.data.ctgov_outcomes as co
 from scripts.data.hypothesis_sources_ctgov import CONDITIONS
 
 KG = co.KG
-CAND = KG / "hypothesis_sources" / "drks_candidates.yaml"
-INPUTS = KG / "hypothesis_sources" / "drks_outcome_inputs.jsonl"
-LABELS = KG / "hypothesis_sources" / "drks_outcomes.yaml"
+CAND = KG / "hypotheses" / "sources" / "drks_candidates.yaml"
+INPUTS = KG / "hypotheses" / "sources" / "drks_outcome_inputs.jsonl"
+LABELS = KG / "hypotheses" / "sources" / "drks_outcomes.yaml"
 TOPIC = ('(frailty[tiab] OR sarcopenia[tiab] OR "frail elderly"[MeSH] OR "healthy aging"[tiab] OR "healthy ageing"[tiab] '
          'OR "Aging"[MeSH Major Topic] OR "Sarcopenia"[MeSH])')
 

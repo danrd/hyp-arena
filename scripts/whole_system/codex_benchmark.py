@@ -239,7 +239,7 @@ def main() -> None:
     args.config = args.config.resolve()
     args.out = args.out or ROOT / f"runs/codex-benchmark-{args.benchmark}"
     texts = args.texts or (Path(os.environ.get("KG_DIR", ROOT.parent / "longevity-kg"))
-                           / f"hypothesis_sources/benchmark_{args.benchmark}_texts.jsonl")
+                           / f"hypotheses/sources/benchmark_{args.benchmark}_texts.jsonl")
     cases, texts_sha, units_sha = load_cases(texts, args.benchmark)
     if args.limit is not None:
         random.Random(0).shuffle(cases)

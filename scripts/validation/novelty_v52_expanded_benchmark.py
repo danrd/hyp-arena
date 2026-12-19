@@ -14,7 +14,7 @@ Layers (all strictly split into `dev` and locked `holdout`, zero private texts s
 
 Usage:
     python -m scripts.validation.novelty_v52_expanded_benchmark build --kg-dir ../longevity-kg
-    python -m scripts.validation.novelty_v52_expanded_benchmark summary --bench-dir ../longevity-kg/reviews/novelty-v52-expanded-benchmark-2026-12-07
+    python -m scripts.validation.novelty_v52_expanded_benchmark summary --bench-dir ../longevity-kg/reviews/benchmarks/novelty-v52-expanded-benchmark-2026-12-07
 """
 from __future__ import annotations
 
@@ -493,7 +493,7 @@ def build_expanded_benchmark(kg_dir: Path, out_dir: Path) -> dict[str, Any]:
     # Layer B + C: parse hypothesis_db/rows.jsonl
     hdb_rows = [
         json.loads(line)
-        for line in (kg_dir / "hypothesis_db" / "rows.jsonl").read_text(encoding="utf-8").splitlines()
+        for line in (kg_dir / "hypotheses" / "rows.jsonl").read_text(encoding="utf-8").splitlines()
         if line.strip()
     ]
     parsed_trials: list[dict[str, Any]] = []
@@ -981,7 +981,7 @@ def main() -> None:
 
     args = ap.parse_args()
     if args.cmd == "build":
-        out_dir = args.out_dir or (args.kg_dir / "reviews" / "novelty-v52-expanded-benchmark-2026-12-07")
+        out_dir = args.out_dir or (args.kg_dir / "reviews" / "benchmarks" / "novelty-v52-expanded-benchmark-2026-12-07")
         print(json.dumps(build_expanded_benchmark(args.kg_dir, out_dir), indent=2, ensure_ascii=False))
     elif args.cmd == "summary":
         print(json.dumps(summarize_benchmark(args.bench_dir), indent=2, ensure_ascii=False))

@@ -7,13 +7,13 @@ Gold: Argon's papers per trial (prior_trial, direct, step, against, review; up t
 with a novelty level (ours: N of method v3). A gold PMID that PubMed does not know, or whose earliest date is after T, is
 dropped and counted (earliest = electronic, print or PubMed entry date: when it became public); a year that differs from PubMed's is counted, the paper kept.
 
-Ours: the saved searches of the calibration runs (longevity-kg hypothesis_sources/calibration/run_{s}_v10.json, method v3,
+Ours: the saved searches of the calibration runs (longevity-kg hypotheses/sources/calibration/run_{s}_v10.json, method v3,
 config v3-flash-n10, search 'model', date guard T): every PMID the search returned for each claim and alternative, before
 reading. A paper is "found" when any search of the trial returned it; "found on its link" when a search of a claim with the
 matching link returned it (gold step -> delivery / engagement / pathway / effect; the rest -> outcome); "read" when it
 became a record of a claim (evidence or counterevidence). Our novelty level is N of method v3, computed from the run (before 2026-11-15: the run's v2 `indicators.novelty`).
 
-Outputs: longevity-kg/reviews/argon-2026-11-12/pack_18_pubmed.json (cache), bench_search_score.json.
+Outputs: longevity-kg/reviews/argon/argon-2026-11-12/pack_18_pubmed.json (cache), bench_search_score.json.
 """
 from __future__ import annotations
 
@@ -30,8 +30,8 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 EUTILS = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/esummary.fcgi"
 MONTHS = {m: i for i, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
 STEP_LINKS = {"delivery", "engagement", "pathway", "effect", "step"}   # cards before v16 typed the steps; v16 and later call every one "step"

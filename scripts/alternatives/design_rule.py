@@ -1,7 +1,7 @@
 """Methodological alternatives judged by design (specs/alternatives/design-rule-2026-11-16.yaml): a code verdict from the
 registry's design fields against the outside reader's, on pack 22 (in-sample) and pack 6 (independent). Free, no model call.
 
-    python -m scripts.alternatives.design_rule        # -> longevity-kg reviews/argon-2026-11-14/design_rule.json
+    python -m scripts.alternatives.design_rule        # -> longevity-kg reviews/argon/argon-2026-11-14/design_rule.json
 """
 from __future__ import annotations
 
@@ -14,8 +14,8 @@ from hyparena.alternatives.threats import KINDS, human_verdict, kind_of  # noqa:
 from hyparena.card.normalizer import registry_design
 
 KG = Path(__file__).resolve().parents[2].parent / "longevity-kg"
-P22, P6 = KG / "reviews" / "argon-2026-11-14", KG / "reviews" / "argon-2026-11-08"
-HS = KG / "hypothesis_sources"
+P22, P6 = KG / "reviews" / "argon" / "argon-2026-11-14", KG / "reviews" / "argon" / "argon-2026-11-08"
+HS = KG / "hypotheses" / "sources"
 ORDER = {"unchanged": 0, "weakened": 1, "eliminated": 2}
 # the kinds and the verdict now live in hyparena.alternatives.threats (method v3.11); the names are kept for this check
 verdict = human_verdict
