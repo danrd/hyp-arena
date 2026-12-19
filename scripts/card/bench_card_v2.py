@@ -27,7 +27,7 @@ from scripts.card import bench_card as b
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
 DIR = KG / "reviews" / "argon-2026-11-13"
 OLD = KG / "reviews" / "argon-2026-11-12"
-CONFIG = "configs/v3-flash-n10.yaml"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 PRICE = {"google": (1.5, 9.0)}           # USD per M tokens (Gemini Flash, no peak price)
 VERSION = os.environ.get("CARD_VERSION", "v15")   # normalize_card template; v16: CARD_VERSION=v16
 

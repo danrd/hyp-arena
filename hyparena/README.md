@@ -8,7 +8,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 
 | Module | What it does |
 |---|---|
-| [`pipeline`](pipeline.py) | The method end to end: texts → card → search and reading → records → the rules of the config's method (`method: v4` in [`configs/v4-flash.yaml`](../configs/v4-flash.yaml); `method: v3` and `v2` kept for earlier runs) → indicators → aggregation under each preference profile ([`docs/method/manual.md`](../docs/method/manual.md)). |
+| [`pipeline`](pipeline.py) | The method end to end: texts → card → search and reading → records → the rules of the config's method (`method: v4` in [`configs/runs/v4-flash.yaml`](../configs/runs/v4-flash.yaml); `method: v3` and `v2` kept for earlier runs) → indicators → aggregation under each preference profile ([`docs/method/manual.md`](../docs/method/manual.md)). |
 | [`prespec`](prespec.py) | Specifications fixed before the data are read (test plan A4). |
 | [`rank`](rank.py) | Ranking of verified cards (our method): admission → gate → known-result check → rule-based indicators → aggregation under each preference profile → candidates robust across profiles. No LLM here: ... |
 | [`short_ids`](tools/short_ids.py) | Short ids of hypotheses (H01, H02, ...; versions H49д, H49д2), kept in the hypothesis database. |
@@ -18,7 +18,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 | Module | What it does |
 |---|---|
 | [`canonical`](card/canonical.py) | Canonical wording of what a normalizer writes: dose, age at the start (also ranges), intervention names without a route word, the organism as the object of a lifespan or healthspan claim. |
-| [`contexts`](card/contexts.py) | Context flags for evidence records: disease models, progeroid and short-lived strains, special diets (configs/disease_models.yaml). Which strain a study used is in the text; what the strain means ... |
+| [`contexts`](card/contexts.py) | Context flags for evidence records: disease models, progeroid and short-lived strains, special diets (configs/reference/disease_models.yaml). Which strain a study used is in the text; what the strain means ... |
 | [`entities`](card/entities.py) | Identifiers for the compounds of a card (card spec 4: "id optional at normalization; resolved later"). |
 | [`lifespan`](card/lifespan.py) | `late_start` (card spec 8a; tables and lookup rule: Data_Sources 19): the age at the start of the intervention as a fraction of the median lifespan of controls, capped at 1. An exact age ("600 ... |
 | [`llm`](card/llm.py) | One structured LLM call: render a template, parse the JSON, validate it, and ask again with the reasons when it does not pass (at most `rounds` attempts). Every attempt is appended to `log` when ... |
@@ -50,7 +50,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 |---|---|
 | [`aggregate`](scoring/aggregate.py) | Aggregation of per-criterion ratings without explicit weights. Based on the method of randomized aggregated indicators (МРСП, part of Hovanov's АСПИД methodology; international analogue: SMAA) and ... |
 | [`aspid`](scoring/aspid.py) | Aggregation of rule-based indicators under an ordinal importance order: МРСП / АСПИД (Hovanov) in its SMAA-2 form (Lahdelma, Salminen; implementation after Tervonen, Lahdelma 2007). Implements ... |
-| [`aspid_v3`](scoring/aspid_v3.py) | ASPID over the axes of method v3 / v4 (`configs/profiles_v3.yaml`). |
+| [`aspid_v3`](scoring/aspid_v3.py) | ASPID over the axes of method v3 / v4 (`configs/profiles/profiles_v3.yaml`). |
 | [`expert`](scoring/expert.py) | Expert layer (card spec 7a; Aggregation_Spec 6a): expert decisions kept apart from the declared and verified layers. What each decision does: - with a `source` on a claim (or a rejected ... |
 | [`indicators`](scoring/indicators.py) | Rule-based indicators for the aggregation (card spec, section 8a), computed from the declared card and its verified layer. Every value is a fact derived from the card or `None` (unknown); unknowns ... |
 | [`rules`](scoring/rules.py) | Deterministic rules over the card (no LLM): validation, admission, claim statuses, the evidence profile and the known-result check (card spec sections 4a, 7, 8, 10). |
@@ -138,7 +138,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 | [`gemini_native_runner`](llm/gemini_native_runner.py) | Gemini through its native `generateContent` endpoint (by default CometAPI's copy of it), with the `generate(prompt) -> str` interface of llm_kit's runners. Not through the OpenAI-compatible ... |
 | [`judges`](llm/judges.py) | Judge pool and the independence rule: judges must not share a family with the text's writer. |
 | [`prompts`](llm/prompts.py) | Prompt rendering from `prompts/<name>/<version>.j2` (same layout as llm_kit.PromptBuilder blocks). |
-| [`providers`](llm/providers.py) | Build the LLM client and judge pool from configs/models.yaml. |
+| [`providers`](llm/providers.py) | Build the LLM client and judge pool from configs/runs/models.yaml. |
 | [`structured`](llm/structured.py) | Structured replies: ask for JSON, validate it, and ask again with the reasons when it is wrong. |
 
 ## `tools/` — Data sources and connectors (PubMed, PMC, DrugAge, MeSH, ChEBI, trials, ...)

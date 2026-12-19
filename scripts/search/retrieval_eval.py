@@ -1,7 +1,7 @@
 """How well does the verifier's literature search find what it should? (calibration, 2026-11-02)
 
     python -m scripts.search.retrieval_eval build                 # 24 human trials + 24 animal claims, gold PMIDs; human texts only
-    ALLOW_PAID=1 python -m scripts.search.retrieval_eval cards    # cards of the human trials (normalizer, configs/v2-flash.yaml)
+    ALLOW_PAID=1 python -m scripts.search.retrieval_eval cards    # cards of the human trials (normalizer, configs/runs/v2-flash.yaml)
     ALLOW_PAID=1 python -m scripts.search.retrieval_eval queries  # queries written by a model (DeepSeek, one call per claim)
     python -m scripts.search.retrieval_eval eval                  # recall@20 of the gold per strategy, free (PubMed, NCBI links)
 
@@ -158,7 +158,7 @@ def make_cards() -> None:
     from hyparena.card.normalizer import normalize
     from hyparena.pipeline import _client
     texts = [json.loads(l) for l in (OUT / "human_texts.jsonl").read_text().splitlines()]
-    client, fams = _client("configs/v2-flash.yaml", False, 4 * len(texts))
+    client, fams = _client("configs/runs/v2-flash.yaml", False, 4 * len(texts))
     p = OUT / "human_cards.json"
     cards = json.loads(p.read_text()) if p.exists() else {}
     for t in texts:
@@ -173,7 +173,7 @@ def make_cards() -> None:
 def make_queries() -> None:
     from hyparena.pipeline import _client
     from hyparena.card.llm import parse_objects
-    client, _ = _client("configs/v2-flash.yaml", False, 200)
+    client, _ = _client("configs/runs/v2-flash.yaml", False, 200)
     p = OUT / "llm_queries.json"
     done = json.loads(p.read_text()) if p.exists() else {}
     for item, card, c in claims():

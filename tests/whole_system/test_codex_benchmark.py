@@ -84,7 +84,7 @@ def test_system_uses_injected_client_and_date(monkeypatch, tmp_path):
     monkeypatch.setattr(pipeline, "run", run)
     client = bench.Codex("codex", "model-for-test", "medium", 3)
     archive = tmp_path / "system/trial.json"
-    args = (client, "Example trial", "2020-01-01", bench.ROOT / "configs/v3-flash-n10.yaml", 3, archive)
+    args = (client, "Example trial", "2020-01-01", bench.ROOT / "configs/runs/v3-flash-n10.yaml", 3, archive)
     result = bench.predict_system(*args)
     assert result["score"] is None
     assert json.loads(archive.read_text())["pipeline"]["items"][0]["outcome"] == "normalization_failed"

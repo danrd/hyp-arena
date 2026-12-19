@@ -133,7 +133,7 @@ def verify_quote(r: dict, row: dict) -> bool:
     return bool(src) and bool(r.get("quote")) and _norm(r["quote"]) in _norm(src["text"])
 
 
-def run(config: str = "configs/v2-flash.yaml", family: str = "deepseek", max_calls: int = 700) -> dict:
+def run(config: str = "configs/runs/v2-flash.yaml", family: str = "deepseek", max_calls: int = 700) -> dict:
     from hyparena.llm.prompts import render
     from hyparena.llm.providers import build_client
     from hyparena.llm.structured import parse_json

@@ -113,4 +113,4 @@
    - `mutation_catch_rate`: **`96/100 (96.0%)`** — `species_flip` **`39/39 (100.0%)`**, `direction_flip` **`23/24 (95.8%)`**, `endpoint_flip` **`29/31 (93.5%)`**, `sex_flip` **`5/6 (83.3%)`**;
    - `forbidden_error_rate`: **`8/200 (4.0%)`** (порог `<= 6.0%`; из них 7 — многорукавные wild-type vs knockout абстракты);
    - `quote_grounding_rate`: **`100.0%`**; `risk_domains` верифицирован в **`63/200`** кейсах (`25 some_concerns, 15 low`).
-   - **Решение:** `verify_claim/v24` официально переведён в рабочий стандарт **`Method v5.0`** ([`configs/v5-flash.yaml`](../../configs/v5-flash.yaml) и [`hyparena/pipeline.py`](../../hyparena/pipeline.py)).
+   - **Решение:** `verify_claim/v24` официально переведён в рабочий стандарт **`Method v5.0`** ([`configs/runs/v5-flash.yaml`](../../configs/runs/v5-flash.yaml) и [`hyparena/pipeline.py`](../../hyparena/pipeline.py)).

@@ -181,14 +181,14 @@ def test_report_v2_renders_v5_adequacy_and_diagnostics():
 
 
 def test_pipeline_accepts_method_v5_fake_end_to_end():
-    """Verify `pipeline.run` with `configs/v5-flash.yaml` (`method: v5`, `normalize_version: v20`)
+    """Verify `pipeline.run` with `configs/runs/v5-flash.yaml` (`method: v5`, `normalize_version: v20`)
     runs cleanly in fake mode and records `METHOD_V5_VERSION`."""
     from hyparena import METHOD_V5_VERSION
     from hyparena import pipeline
 
     res = pipeline.run(
         ["Metformin activates AMPK and improves gait speed in older adults in a 24-week double-blind placebo-controlled RCT."],
-        config="configs/v5-flash.yaml",
+        config="configs/runs/v5-flash.yaml",
         fake=True,
     )
     assert res["meta"]["method"] == "v5"

@@ -23,7 +23,7 @@ class Provenance(BaseModel):
 
 class Card(BaseModel):
     """What the hypothesis DECLARES, extracted by the normalizer. The field set comes from the card
-    schema (configs/card.yaml, a draft); nothing here is verified."""
+    schema (configs/profiles/card.yaml, a draft); nothing here is verified."""
     schema_version: str = ""
     fields: dict[str, Any] = Field(default_factory=dict)
     gaps: list[str] = Field(default_factory=list)          # required fields the text does not state
@@ -140,9 +140,9 @@ class PlanConfig(BaseModel):
     preferences: str = ""
     attributes: list[str] = Field(default_factory=list)
     constraints: list[str] = Field(default_factory=list)
-    criteria: list[Criterion] = Field(default_factory=list)    # from configs/criteria.yaml, not from the LLM
+    criteria: list[Criterion] = Field(default_factory=list)    # from configs/profiles/criteria.yaml, not from the LLM
     criteria_version: str = ""
-    importance: Optional[list[Union[str, list[str]]]] = None   # order of importance (see configs/criteria.yaml)
+    importance: Optional[list[Union[str, list[str]]]] = None   # order of importance (see configs/profiles/criteria.yaml)
 
     @property
     def names(self) -> list[str]:

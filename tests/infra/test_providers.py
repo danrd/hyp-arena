@@ -69,7 +69,7 @@ def test_anthropic_refusal_raises():
 
 
 def test_direct_config_loads():
-    cfg = providers.load_config("configs/v2-direct.yaml")
+    cfg = providers.load_config("configs/runs/v2-direct.yaml")
     assert cfg.skip_missing_keys and {s.provider for s in cfg.models} == {"google", "openai", "anthropic"}
 
 
@@ -100,6 +100,6 @@ def test_gemini_native_runner_switches_reasoning_off_and_drops_thought_parts(mon
 
 def test_candidate_configs_of_the_normalizer_check_load():
     from hyparena.llm.providers import load_config
-    a = load_config("configs/v2-flash-gemini-nothink.yaml")
+    a = load_config("configs/runs/v2-flash-gemini-nothink.yaml")
     assert [(m.family, m.provider) for m in a.models] == [("google", "gemini_native"), ("deepseek", "cometapi")]
-    assert [m.family for m in load_config("configs/v2-flash-deepseek-norm.yaml").models] == ["deepseek"]
+    assert [m.family for m in load_config("configs/runs/v2-flash-deepseek-norm.yaml").models] == ["deepseek"]

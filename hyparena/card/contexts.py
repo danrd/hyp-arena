@@ -1,5 +1,5 @@
 """Context flags for evidence records: disease models, progeroid and short-lived strains, special diets
-(configs/disease_models.yaml). Which strain a study used is in the text; what the strain means is a lookup,
+(configs/reference/disease_models.yaml). Which strain a study used is in the text; what the strain means is a lookup,
 not a judgement, so code flags it instead of the model. A flag lowers trust and is shown; it does not change a
 status by itself (card spec 7). The evidence profile notes when the effect level rests on flagged records only."""
 from __future__ import annotations
@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-TABLE = Path(__file__).resolve().parents[2] / "configs" / "disease_models.yaml"
+TABLE = Path(__file__).resolve().parents[2] / "configs" / "reference" / "disease_models.yaml"
 FLAG = {"disease_model": "disease_model", "progeroid": "short_lived_controls",
         "accelerated_aging": "short_lived_controls", "special_diet": "special_diet"}
 

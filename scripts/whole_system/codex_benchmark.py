@@ -226,7 +226,7 @@ def main() -> None:
     parser.add_argument("--model", required=True, help="Pinned Codex model ID, shared by both arms")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--codex", default="codex")
-    parser.add_argument("--config", type=Path, default=ROOT / "configs/v3-flash-n10.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/runs/v3-flash-n10.yaml")
     parser.add_argument("--benchmark", choices=("v2", VERSION), default=VERSION)
     parser.add_argument("--texts", type=Path)
     parser.add_argument("--out", type=Path)

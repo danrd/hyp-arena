@@ -6,7 +6,7 @@
     CTGOV_BATCH=calib CTGOV_ALLOW_RETRO=1 python -m scripts.data.ctgov_outcomes plan       # their outcome documents (no model calls)
     CTGOV_BATCH=calib ALLOW_PAID=1 python -m scripts.data.ctgov_outcomes run               # labels (DeepSeek, quotes checked by code)
     python -m scripts.whole_system.calibration units --step 1                    # 10 decisive CT.gov + 2 ISRCTN units, balanced, after the labels
-    ALLOW_PAID=1 python -m scripts.whole_system.calibration run --step 1         # method v2 (configs/v2-flash.yaml) on the units, saved per unit
+    ALLOW_PAID=1 python -m scripts.whole_system.calibration run --step 1         # method v2 (configs/runs/v2-flash.yaml) on the units, saved per unit
     python -m scripts.whole_system.calibration score --step 1                    # tied AUC, ties, outcomes; free, also after a rule change
 
 Pool: CT.gov 2000-2022 "aging itself" trials with an outcome document that are not in the benchmark (almost all registered after
@@ -140,7 +140,7 @@ def _freeze_card(cards_p: Path, uid: str, card: dict) -> None:
         cards_p.write_text(json.dumps(cur, ensure_ascii=False, indent=1))
 
 
-def run(step: int, config: str = "configs/v2-flash.yaml", tag: str = "", only: str = "", max_calls: int = 60) -> None:
+def run(step: int, config: str = "configs/runs/v2-flash.yaml", tag: str = "", only: str = "", max_calls: int = 60) -> None:
     """`only`: a file with one unit id per line (the others are skipped); `max_calls`: per unit (the filtered search needs more)."""
     from hyparena.pipeline import run as v2
     us = json.loads((CAL / f"units_{step}.json").read_text())
@@ -366,7 +366,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["pick", "units", "run", "score", "score-v3", "explore-v3", "compare-v32"])
     ap.add_argument("--step", type=int, default=1)
-    ap.add_argument("--config", default="configs/v2-flash.yaml")
+    ap.add_argument("--config", default="configs/runs/v2-flash.yaml")
     ap.add_argument("--tag", default="", help="suffix of the run file, e.g. _msearch")
     ap.add_argument("--only", default="", help="run: a file of unit ids to run (one per line)")
     ap.add_argument("--max-calls", type=int, default=60, help="run: model calls per unit")

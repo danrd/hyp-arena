@@ -6,7 +6,7 @@ there is one, else all sexes. With medians [m_lo, m_hi] and ages [a_lo, a_hi] th
 [a_lo / m_hi, min(1, a_hi / m_lo)]: a number when both are points, else an interval that the aggregation draws
 uniformly. A species, strain or sex not in the table, assay conditions the card states that differ from the row's
 (worms: 20 °C with FUdR; flies: 25 °C), or an age it cannot read, stay unknown (drawn over [0, 1]).
-Tables: configs/lifespan_medians.yaml."""
+Tables: configs/reference/lifespan_medians.yaml."""
 from __future__ import annotations
 
 import re
@@ -19,7 +19,7 @@ import yaml
 from hyparena.card.models import UNKNOWN, HypothesisCard
 from hyparena.scoring.rules import species_key, strain_key
 
-TABLE = Path(__file__).resolve().parents[2] / "configs" / "lifespan_medians.yaml"
+TABLE = Path(__file__).resolve().parents[2] / "configs" / "reference" / "lifespan_medians.yaml"
 DAYS = {"day": 1.0, "week": 7.0, "wk": 7.0, "month": 30.44, "mo": 30.44, "year": 365.25, "yr": 365.25}
 UNIT_DAYS = {"days": 1.0, "months": 30.44, "years": 365.25}
 LOW_INCOME = ("low-income", "low income", "middle-income", "middle income", "lmic", "developing countr")

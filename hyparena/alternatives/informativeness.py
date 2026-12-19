@@ -3,7 +3,7 @@ hypothesis, as written, discriminates (0 to 4). One call per hypothesis; code ke
 phrase that states the control is copied verbatim from the hypothesis text, so the count cannot rest on what the
 model imagines the experiment could include.
 
-    python -m hyparena.alternatives.informativeness --v2 runs/x.json --out runs/x.info.json --config configs/v2-flash.yaml"""
+    python -m hyparena.alternatives.informativeness --v2 runs/x.json --out runs/x.info.json --config configs/runs/v2-flash.yaml"""
 from __future__ import annotations
 
 import argparse
@@ -85,7 +85,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--v2", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--config", default="configs/v2-flash.yaml")
+    ap.add_argument("--config", default="configs/runs/v2-flash.yaml")
     ap.add_argument("--family", default="deepseek")
     ap.add_argument("--max-calls", type=int, default=60)
     ap.add_argument("--fake", action="store_true")

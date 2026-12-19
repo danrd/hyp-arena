@@ -176,7 +176,7 @@ def run(work, out):
         raise SystemExit("Requires approved ALLOW_PAID=1 and a MAX_USD limit of at most 0.07.")
     if out.exists():
         raise SystemExit("Output already exists; choose a new path and check previous charges.")
-    client, families = _client("configs/v3-flash-n10.yaml", False, 20)
+    client, families = _client("configs/runs/v3-flash-n10.yaml", False, 20)
     if "deepseek" not in families:
         raise SystemExit("The frozen reader family is unavailable.")
     client.retries = 0

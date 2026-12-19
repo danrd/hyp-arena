@@ -1,4 +1,4 @@
-"""Build the LLM client and judge pool from configs/models.yaml.
+"""Build the LLM client and judge pool from configs/runs/models.yaml.
 
 Providers: the aggregators OpenRouter (free models) and CometAPI, and direct APIs: OpenAI, Anthropic
 (official SDK, hyparena/llm/anthropic_runner.py), Google Gemini, DeepSeek, xAI and Mistral (their
@@ -22,7 +22,7 @@ from hyparena.llm.client import LLMClient, Reply, RunnerLLMClient
 from hyparena.llm.judges import JudgeSpec
 
 ALLOW_PAID_ENV = "ALLOW_PAID"
-DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "models.yaml"
+DEFAULT_CONFIG = Path(__file__).resolve().parents[2] / "configs" / "runs" / "models.yaml"
 
 
 #: HTTP statuses that retrying cannot fix (bad request, auth, gated or unknown model).
@@ -187,7 +187,7 @@ class GuardedClient:
             self._sleep(wait)
 
     def _count(self, reply, family: str) -> None:
-        """Tokens and USD of a reply (hyparena.reports.usage prices it from configs/prices.yaml)."""
+        """Tokens and USD of a reply (hyparena.reports.usage prices it from configs/runs/prices.yaml)."""
         from datetime import datetime, timezone
         from hyparena.reports.usage import cost
         ti, to = int(getattr(reply, "tokens_in", 0) or 0), int(getattr(reply, "tokens_out", 0) or 0)

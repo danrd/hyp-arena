@@ -13,7 +13,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 from scripts.common.v34_check import CAL, PROS, parts
 
-CONFIG = "configs/v3-flash-n10.yaml"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 
 
 def items(pool: str):

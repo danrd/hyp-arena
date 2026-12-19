@@ -4,7 +4,7 @@
 другая модель. Как метод проверяется, — в [`docs/validation/`](../validation/testing.md); код — в
 [`hyparena/`](../../hyparena/README.md); исходники схем и скрипты их сборки — в [`scripts/docs/`](../../scripts/docs/).
 
-Рабочая конфигурация **Method v5.0** закрепляет карточку v20, ридер v24, поиск `unified_medcpt` и новизну `v6_rel_pm`. Правила v5 выделяют информативность, адекватность и реализуемость эксперимента в отдельные показатели. [Конфигурация](../../configs/v5-flash.yaml) · [Изменения v5](../plans/adequacy-axis-v5-2026-12-04.md) · [Скоринг](../../hyparena/scoring/rules_v5.py) · [Профили](../../configs/profiles_v5.yaml)
+Рабочая конфигурация **Method v5.0** закрепляет карточку v20, ридер v24, поиск `unified_medcpt` и новизну `v6_rel_pm`. Правила v5 выделяют информативность, адекватность и реализуемость эксперимента в отдельные показатели. [Конфигурация](../../configs/runs/v5-flash.yaml) · [Изменения v5](../plans/adequacy-axis-v5-2026-12-04.md) · [Скоринг](../../hyparena/scoring/rules_v5.py) · [Профили](../../configs/profiles/profiles_v5.yaml)
 
 **Порядок чтения.**
 

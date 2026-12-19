@@ -21,7 +21,7 @@ from typing import Optional, Union
 import numpy as np
 import yaml
 
-CONFIG = Path(__file__).resolve().parents[2] / "configs" / "profiles.yaml"
+CONFIG = Path(__file__).resolve().parents[2] / "configs" / "profiles" / "profiles.yaml"
 
 
 @dataclass(frozen=True)

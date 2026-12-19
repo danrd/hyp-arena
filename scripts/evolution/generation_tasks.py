@@ -1335,7 +1335,7 @@ def collect(writer_family: str) -> dict:
 
 # scoring by our pipeline
 
-SCORE_CONFIG = "configs/v3-flash-n10.yaml"   # as the calibration run of 2026-11-16 (card v17, filtered search, reader v21)
+SCORE_CONFIG = "configs/runs/v3-flash-n10.yaml"   # as the calibration run of 2026-11-16 (card v17, filtered search, reader v21)
 
 
 def score(kind: str, fake: bool = False, max_calls: int = 150, config: str = SCORE_CONFIG) -> dict:

@@ -118,7 +118,7 @@ def verdict(p_vs_o1: dict, o2_vs_o1: dict) -> dict:
 def cmd_paraphrase() -> None:
     from hyparena.pipeline import _client
     d = json.loads(TEXTS.read_text())
-    client, _ = _client("configs/v2-flash.yaml", False, 20)
+    client, _ = _client("configs/runs/v2-flash.yaml", False, 20)
     for r in d["items"]:
         if r["source"] == "model" and not r.get("paraphrase"):
             reply = client.call(role="paraphrase", family="deepseek", prompt=PARAPHRASE_PROMPT.format(text=r["text"]), avoid=frozenset())
@@ -138,7 +138,7 @@ def cmd_run(out: str, max_calls: int) -> None:
     Path(out).mkdir(parents=True, exist_ok=True)
 
     def one(name):
-        res = pipeline.run(arms[name], config="configs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls, verifiers=["deepseek"], dedup=False)
+        res = pipeline.run(arms[name], config="configs/runs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls, verifiers=["deepseek"], dedup=False)
         Path(out, f"{name}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str))
         return name, res["meta"]["calls"]
 

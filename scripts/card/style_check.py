@@ -40,7 +40,7 @@ def first_paragraph(text: str) -> str:
 def cmd_texts() -> None:
     from hyparena.pipeline import _client
     d = json.loads(L18.read_text())
-    client, _ = _client("configs/v2-flash.yaml", False, 40)
+    client, _ = _client("configs/runs/v2-flash.yaml", False, 40)
     out = {"as_of": AS_OF, "items": []}
     for r in d["items"]:
         row = {"id": r["id"], "O": first_paragraph(r["text"]), "O_full": r["text"]}
@@ -69,7 +69,7 @@ def cmd_run(out: str, max_calls: int) -> None:
     Path(out).mkdir(parents=True, exist_ok=True)
 
     def ours(style):
-        res = pipeline.run([r[style] for r in d["items"]], config="configs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls,
+        res = pipeline.run([r[style] for r in d["items"]], config="configs/runs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls,
                            verifiers=["deepseek"], dedup=False)
         Path(out, f"{style}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str))
         return style, res["meta"]["calls"]
@@ -79,7 +79,7 @@ def cmd_run(out: str, max_calls: int) -> None:
         ds = dataset(d, style, Path(out) / f"l0_{style}.dataset.json")
         dst = Path(out) / f"L0_{style}_s{seed}.json"
         cmd = [sys.executable, "-m", "hyparena.coscientist.live", "run", "--import-file", str(ds), "--ladder", "L0", "--seed", str(seed), "--as-of", AS_OF,
-               "--goal", GOAL, "--cycles", "4", "--matches", "3", "--max-calls", "300", "--config", "configs/paid-test.yaml",
+               "--goal", GOAL, "--cycles", "4", "--matches", "3", "--max-calls", "300", "--config", "configs/runs/paid-test.yaml",
                "--search", "europepmc", "--max-tokens", "300000", "--out", str(dst)]
         r = subprocess.run(cmd, capture_output=True, text=True)
         return str(dst), r.returncode

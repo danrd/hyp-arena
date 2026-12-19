@@ -4,7 +4,7 @@
     python -m hyparena.coscientist.live run              # a small graph run (one cycle)
 
 Both stop at --max-calls (every attempt counts, retries included) so a free daily limit is not burnt.
-Paid models in configs/models.yaml are refused unless ALLOW_PAID=1."""
+Paid models in configs/runs/models.yaml are refused unless ALLOW_PAID=1."""
 from __future__ import annotations
 
 import argparse

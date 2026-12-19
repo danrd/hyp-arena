@@ -34,7 +34,7 @@ Code is distributed under the [MIT licence](LICENSE).
 ### Method and workflow
 
 - **Method v5.0.** The working configuration uses separate measures for informativeness, adequacy, and feasibility.
-  [Configuration](configs/v5-flash.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
+  [Configuration](configs/runs/v5-flash.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
 - **Novelty research.** The working configuration selects `v6_rel_pm`. The dated benchmark and offline v10 experiments track later candidates. [Novelty guide](docs/method/novelty.md) · [Dated benchmark](specs/novelty/novelty-dated-benchmark-2026-12-13.yaml)
 - **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
   [Method index](docs/method/README.md) · [Workflow](docs/method/steps.md) · [Diagrams](docs/method/schemes/) · [Changelog](docs/method/changelog.md)

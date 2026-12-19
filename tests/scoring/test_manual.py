@@ -259,6 +259,6 @@ def test_manual_v40_constants_equal_the_code():
         "min_preprint_base": trend_genetics.MIN_PREPRINT_BASE,
         "min_trials_base": trend_genetics.MIN_TRIALS_BASE,
     }
-    cfg_v4 = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs" / "v4-flash.yaml").read_text(encoding="utf-8"))
+    cfg_v4 = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs" / "runs" / "v4-flash.yaml").read_text(encoding="utf-8"))
     for key in ("normalize_version", "verify_version", "propose_alternatives_version", "implementation_version"):
         assert v40[key] == cfg_v4[key]

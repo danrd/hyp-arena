@@ -55,7 +55,7 @@ def cmd_texts() -> None:
     missing = [r["id"] for r in d["items"] if r["source"] == "manual" and not r.get("paraphrase")]
     if missing:
         raise SystemExit(f"manual paraphrases missing: {missing}")
-    client, _ = _client("configs/v2-flash.yaml", False, 60)
+    client, _ = _client("configs/runs/v2-flash.yaml", False, 60)
     for r in d["items"]:
         if r["source"] == "model" and not r.get("paraphrase"):
             r["paraphrase"] = client.call(role="paraphrase", family="deepseek", prompt=pc.PARAPHRASE_PROMPT.format(text=r["text"]), avoid=frozenset()).text.strip()
@@ -80,7 +80,7 @@ def cmd_run(out: str, max_calls: int = 400) -> None:
     def one(name):
         if Path(out, f"{name}.json").exists():
             return name, "kept"
-        res = pipeline.run(arms[name], config="configs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls, verifiers=["deepseek"], dedup=False)
+        res = pipeline.run(arms[name], config="configs/runs/v2-flash.yaml", as_of=AS_OF, max_calls=max_calls, verifiers=["deepseek"], dedup=False)
         Path(out, f"{name}.json").write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str))
         return name, res["meta"]["calls"]
 

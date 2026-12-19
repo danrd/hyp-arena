@@ -13,7 +13,7 @@ from pydantic import BaseModel
 from hyparena.scoring.aggregate import centroid_weights, groups_of
 from hyparena.coscientist.state import Criterion
 
-CONFIGS = Path(__file__).resolve().parents[2] / "configs"
+CONFIGS = Path(__file__).resolve().parents[2] / "configs" / "profiles"
 
 
 class CardField(BaseModel):

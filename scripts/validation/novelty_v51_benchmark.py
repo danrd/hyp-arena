@@ -927,7 +927,7 @@ def run_split(
     split: str,
     out_path: Path,
     *,
-    config: str = "configs/v5-flash.yaml",
+    config: str = "configs/runs/v5-flash.yaml",
     family: str = "deepseek",
     version: str = "v1",
     workers: int = 4,
@@ -1010,7 +1010,7 @@ def main() -> None:
     p_r.add_argument("--bench-dir", type=Path, required=True)
     p_r.add_argument("--split", choices=["virtual_grid_28", "adversarial_12", "tricky_real_26", "dev_40", "holdout_20"], required=True)
     p_r.add_argument("--out", type=Path, required=True)
-    p_r.add_argument("--config", default="configs/v5-flash.yaml")
+    p_r.add_argument("--config", default="configs/runs/v5-flash.yaml")
     p_r.add_argument("--family", default="deepseek")
     p_r.add_argument("--version", default="v1")
     p_r.add_argument("--workers", type=int, default=4)

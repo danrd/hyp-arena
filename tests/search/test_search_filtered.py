@@ -251,7 +251,7 @@ def test_pubtator_cutoff_pagination_europe_pmc_and_drugage_priority(tmp_path, mo
         syn_txt = search._synonyms(card, card.claims[0], sources=src)
         assert "rapamycin" in syn_txt.lower()
 
-    # Offline alias expansion from configs/compound_aliases.yaml works without any client
+    # Offline alias expansion from configs/reference/compound_aliases.yaml works without any client
     card_alias = HypothesisCard.model_validate({
         "id": "H_AL", "hypothesis_type": "interventional", "claim_plain": "17α-E2 extends lifespan",
         "pico": {"intervention": [{"label": "17α-E2"}]},

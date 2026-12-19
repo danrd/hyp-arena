@@ -4,7 +4,7 @@
     python -m hyparena.reports.usage --pack TASK.json ANSWER.json    # an outside reader's pack (chat, no API): an estimate by text size
 
 The cost is never taken from a model's own report: within the code every call is logged with its model and the tokens the
-API returned, and the price comes from configs/prices.yaml (with the peak hours of a family). Work done outside the code,
+API returned, and the price comes from configs/runs/prices.yaml (with the peak hours of a family). Work done outside the code,
 in a chat (an outside reader working from the manual), has no API count: its tokens are estimated from the text it was
 given and the text it returned (characters / 3.6 for English, / 2.6 for Cyrillic; about +-20%), marked "estimate".
 """
@@ -21,7 +21,7 @@ from typing import Iterable, Optional
 
 import yaml
 
-PRICES = Path(__file__).resolve().parents[2] / "configs" / "prices.yaml"
+PRICES = Path(__file__).resolve().parents[2] / "configs" / "runs" / "prices.yaml"
 
 # stage of the method (docs/method/schemes/flow_base.png) by the template, else by the role of the call
 STAGE_BY_TEMPLATE = {"normalize_card": "card", "normalize": "card", "card_baseline": "card (baseline)",
@@ -57,7 +57,7 @@ def _peak(family: str, at: Optional[str]) -> float:
 
 
 def cost(model: str, tokens_in: int, tokens_out: int, family: str = "", at: Optional[str] = None) -> Optional[float]:
-    """USD of one call; None when the model has no price in configs/prices.yaml."""
+    """USD of one call; None when the model has no price in configs/runs/prices.yaml."""
     model = model or (prices().get("family_default") or {}).get(family or "", "")
     p = (prices().get("models") or {}).get(model)
     if not p:

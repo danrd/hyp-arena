@@ -24,7 +24,7 @@ from pathlib import Path
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
 DIR = KG / "reviews" / "argon-2026-11-12"
-CONFIG = "configs/v3-flash-n10.yaml"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 PRICE = {"google": (1.5, 9.0), "deepseek": (0.15, 0.6)}      # USD per M tokens
 SYSTEMS = ("ours", "ours_v12", "ours_v13", "ours_v13_dedup", "ours_v14", "base_a")
 NORMALIZE = {"ours": "v11", "ours_v12": "v12", "ours_v13": "v13", "ours_v13_dedup": "v13", "ours_v14": "v14"}

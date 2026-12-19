@@ -3,7 +3,7 @@ verified layer. Every value is a fact derived from the card or `None` (unknown);
 by the aggregation, never replaced by a default.
 
 Not computable yet (left unknown until their inputs exist): informativeness (prediction table, spec 8c, stage
-C); late start needs the median and verbal-age tables (configs/lifespan_medians.yaml, values not filled yet). Novelty uses the verified claims only, not yet the knowledge
+C); late start needs the median and verbal-age tables (configs/reference/lifespan_medians.yaml, values not filled yet). Novelty uses the verified claims only, not yet the knowledge
 graph. Cost, time and translational distance were replaced by the ordinal `path_to_human` (2026-10-20; since 2026-10-25 safety only);
 `next_step` is shown outside the ranking."""
 from __future__ import annotations

@@ -64,9 +64,9 @@ def key(name: str) -> str:
 
 @functools.lru_cache(maxsize=1)
 def _aliases() -> dict[str, str]:
-    """Abbreviations of configs/compound_aliases.yaml, keyed by `key`."""
+    """Abbreviations of configs/reference/compound_aliases.yaml, keyed by `key`."""
     import yaml
-    path = ROOT / "configs" / "compound_aliases.yaml"
+    path = ROOT / "configs" / "reference" / "compound_aliases.yaml"
     raw = (yaml.safe_load(path.read_text(encoding="utf-8")) or {}).get("aliases", {}) if path.exists() else {}
     return {key(a): full for a, full in raw.items()}
 

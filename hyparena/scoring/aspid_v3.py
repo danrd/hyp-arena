@@ -1,4 +1,4 @@
-"""ASPID over the axes of method v3 (configs/profiles_v3.yaml; method-v3.md section 13).
+"""ASPID over the axes of method v3 (configs/profiles/profiles_v3.yaml; method-v3.md section 13).
 
 The v3 rules give each hypothesis absolute axes (P, W, I and the headroom I); this module ranks them with ASPID
 (hyparena/scoring/aspid.py: random weights under an order of importance, expected value, spread, pairwise winning probabilities)
@@ -16,8 +16,8 @@ import yaml
 
 from hyparena.scoring.aspid import AggregationResult, IndicatorSpec, Profile, aggregate
 
-PROFILES = Path(__file__).resolve().parents[2] / "configs" / "profiles_v3.yaml"
-PROFILES_V5 = Path(__file__).resolve().parents[2] / "configs" / "profiles_v5.yaml"
+PROFILES = Path(__file__).resolve().parents[2] / "configs" / "profiles" / "profiles_v3.yaml"
+PROFILES_V5 = Path(__file__).resolve().parents[2] / "configs" / "profiles" / "profiles_v5.yaml"
 P_FLOOR = 0.01                    # P below this (a long unsupported chain) sits at the bottom of the scale
 SPECS = {
     "P": IndicatorSpec("P", "cardinal", bounds=(P_FLOOR, 1.0), log=True, note="plausibility, product over the chain"),
@@ -123,7 +123,7 @@ def _ordinal_novelty_to_unit(v: Optional[str]) -> float:
 
 
 def rank_v5(results: dict[str, tuple[dict, Optional[dict]]], profile: str, K: int = 10000, seed: int = 0) -> Optional[AggregationResult]:
-    """Rank hypotheses under Method v5 profiles (`configs/profiles_v5.yaml`, with ordinal `adequacy`).
+    """Rank hypotheses under Method v5 profiles (`configs/profiles/profiles_v5.yaml`, with ordinal `adequacy`).
 
     When any passed hypothesis supplies a Method v5.2 continuous `N_score` (`[0, 1]`, from `novelty_v52`),
     indicator `N` is evaluated on its cardinal `[0, 1]` scale (mapping legacy ordinal `N` cleanly via

@@ -219,7 +219,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--v2", required=True)
     ap.add_argument("--out", required=True)
-    ap.add_argument("--config", default="configs/v2-flash.yaml")
+    ap.add_argument("--config", default="configs/runs/v2-flash.yaml")
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--parents", type=int, default=4)
     ap.add_argument("--children", type=int, default=2)

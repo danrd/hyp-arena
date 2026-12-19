@@ -858,7 +858,7 @@ def run_pm_and_biblio(
     split: str,
     out_path: Path,
     *,
-    config: str = "configs/v5-flash.yaml",
+    config: str = "configs/runs/v5-flash.yaml",
     family: str = "deepseek",
     version: str = "v4_pm",
     workers: int = 6,
@@ -974,7 +974,7 @@ def main() -> None:
     pm.add_argument("--bench-dir", type=Path, required=True)
     pm.add_argument("--split", choices=["layer_a_dev_100", "layer_a_holdout_40", "relative_traps_6"], required=True)
     pm.add_argument("--out", type=Path, required=True)
-    pm.add_argument("--config", default="configs/v5-flash.yaml")
+    pm.add_argument("--config", default="configs/runs/v5-flash.yaml")
     pm.add_argument("--family", default="deepseek")
     pm.add_argument("--version", default="v4_pm")
     pm.add_argument("--workers", type=int, default=6)

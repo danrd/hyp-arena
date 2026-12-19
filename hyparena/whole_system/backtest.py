@@ -274,7 +274,7 @@ def evaluate(labels_path: str, result_path: str, split: str = "all", unrated: st
     return out
 
 
-def run_v2(pool_path: str, out: str, config: str = "configs/v2.yaml", profile: str = "evidence_first",
+def run_v2(pool_path: str, out: str, config: str = "configs/runs/v2.yaml", profile: str = "evidence_first",
            fake: bool = False, max_calls: int = 600, K: int = 10000, verifiers: Optional[list[str]] = None,
            limit: Optional[int] = None, split: Optional[str] = None, labels_path: Optional[str] = None,
            spec: Optional[str] = None) -> dict:
@@ -509,7 +509,7 @@ def main() -> None:
     v = sub.add_parser("v2", help="our method v2 on a backtest pool")
     v.add_argument("--pool", required=True)
     v.add_argument("--out", required=True)
-    v.add_argument("--config", default="configs/v2.yaml")
+    v.add_argument("--config", default="configs/runs/v2.yaml")
     v.add_argument("--profile", default="evidence_first")
     v.add_argument("--max-calls", type=int, default=600)
     v.add_argument("--fake", action="store_true")

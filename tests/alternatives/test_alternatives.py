@@ -81,7 +81,7 @@ def test_grounded_proposal_checks_cited_controls_and_surviving_alternatives(monk
         ]}, "fake"
 
     monkeypatch.setattr(av, "ask", ask)
-    config = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs/v3-flash-n10.yaml").read_text())
+    config = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs/runs/v3-flash-n10.yaml").read_text())
     result = av.propose(None, "fake", card, {}, None, version=config["propose_alternatives_version"], registry_text=text)
     assert len(calls) == 1 and calls[0]["variables"]["registry_text"] == text
     assert [(a.on_positive, a.on_negative) for a in result] == [

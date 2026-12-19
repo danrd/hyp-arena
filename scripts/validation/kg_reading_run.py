@@ -159,7 +159,7 @@ def _extract_prediction(case_id: str, cv) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run production verify_claim on longevity-kg reading benchmark.")
     ap.add_argument("benchmark", type=Path, help="Path to dev_200.json or holdout_200.json")
-    ap.add_argument("--config", default="configs/v5-flash.yaml")
+    ap.add_argument("--config", default="configs/runs/v5-flash.yaml")
     ap.add_argument("--family", default="google")
     ap.add_argument("--version", default="v23")
     ap.add_argument("--workers", type=int, default=4)

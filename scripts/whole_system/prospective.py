@@ -3,7 +3,7 @@
     python -m scripts.whole_system.prospective pool                  # CT.gov: ongoing interventional trials on ageing itself, primary completion
                                                        # 2026-11-01 .. 2028-12-31 (no model calls)
     python -m scripts.whole_system.prospective pick --n 60           # a subsample, balanced by intervention type, SHA-1 order (fixed before scoring)
-    ALLOW_PAID=1 python -m scripts.whole_system.prospective run      # method v3 (configs/v3-flash-n10.yaml) on the picked trials, as of today
+    ALLOW_PAID=1 python -m scripts.whole_system.prospective run      # method v3 (configs/runs/v3-flash-n10.yaml) on the picked trials, as of today
     ALLOW_PAID=1 python -m scripts.whole_system.prospective estimand # endpoint category by two families (specs/scoring/estimand-2026-11-06.yaml)
     python -m scripts.whole_system.prospective score                 # v3.2 P with its interval, I, V, scope, ASPID profiles (no calls)
     python -m scripts.whole_system.prospective freeze                # the scores and their SHA-256 into specs/prospective-<date>.yaml
@@ -30,7 +30,7 @@ from scripts.data.ctgov_outcomes import KG
 
 OUT = KG / "hypothesis_sources" / "prospective"
 SPECS = Path(__file__).resolve().parents[2] / "specs" / "whole-system"
-CONFIG = "configs/v3-flash-n10.yaml"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 STATUSES = ("RECRUITING", "ACTIVE_NOT_RECRUITING", "NOT_YET_RECRUITING", "ENROLLING_BY_INVITATION")
 WINDOW = ("2026-11-01", "2028-12-31")
 
@@ -205,7 +205,7 @@ def freeze(n: int = 60) -> str:
     spec.write_text(yaml.safe_dump({
         "id": f"prospective-{today}", "frozen_on": today,
         "what": f"scores of {n} ongoing trials (scripts/whole_system/prospective.py), before any outcome exists",
-        "method": "v3 run (configs/v3-flash-n10.yaml: normalize_card/v10, verify_claim/v9) scored with rules_v32, fold=True (P with a 90% interval, I, V = P x I, scope) and the ASPID trial profiles",
+        "method": "v3 run (configs/runs/v3-flash-n10.yaml: normalize_card/v10, verify_claim/v9) scored with rules_v32, fold=True (P with a 90% interval, I, V = P x I, scope) and the ASPID trial profiles",
         "scores_file": f"longevity-kg hypothesis_sources/prospective/scores_{n}.json", "scores_sha256": hashlib.sha256(body).hexdigest(),
         "test_when_outcomes_exist": "outcome labels by the benchmark's rules; P tied AUC with 95% CI; signal: AUC >= 0.60 and lower bound > 0.45; no signal: AUC < 0.55",
     }, allow_unicode=True, sort_keys=False))

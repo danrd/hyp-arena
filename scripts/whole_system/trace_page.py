@@ -16,11 +16,11 @@ from collections import Counter
 NODES = {
     "parse_goal": ("Разбор цели", "hyparena/coscientist/agents/parse_goal.py · make_parse_goal", "parse_goal/v1",
                    "Одна модель переводит цель исследования в предпочтения и ограничения для судей. Критерии и их "
-                   "порядок важности берутся не от модели, а из configs/criteria.yaml."),
+                   "порядок важности берутся не от модели, а из configs/profiles/criteria.yaml."),
     "supervisor": ("Решение супервизора", "hyparena/coscientist/agents/supervisor.py · make_supervisor", "без вызова модели",
                    "Решает, запускать ли ещё цикл: останавливает по числу циклов, по бюджету токенов или когда "
                    "топ перестал меняться."),
-    "normalize": ("Карточки гипотез", "hyparena/coscientist/agents/normalize.py · make_normalize (схема configs/card.yaml)", "normalize/v2",
+    "normalize": ("Карточки гипотез", "hyparena/coscientist/agents/normalize.py · make_normalize (схема configs/profiles/card.yaml)", "normalize/v2",
                   "Из свободного текста извлекается карточка: утверждение, механизм, вмешательство, решающий "
                   "эксперимент, что опровергнет и так далее. Ничего не додумывается: незаявленные обязательные "
                   "поля попадают в «пробелы». Модель заодно предлагает поисковые запросы. Если ответ не проходит "
@@ -303,7 +303,7 @@ class Page:
 <section class="block"><h2>Что подано на вход</h2>
 <p>Команда (её же выполняет кнопка «Ранжировать» в демо):</p>
 <pre class="cmd">ALLOW_PAID=1 python -m hyparena.coscientist.showcase --paste input.txt --writer openai \\
-    --config configs/paid-test.yaml --trace runs/trace_real.json --out runs/trace_result.json</pre>
+    --config configs/runs/paid-test.yaml --trace runs/trace_real.json --out runs/trace_result.json</pre>
 <p><span class="mono">hyparena/coscientist/showcase.py · run</span> разбивает текст на гипотезы (по нумерации), каждой даёт id и
 происхождение <span class="mono">family=openai</span> (это важно для правила независимости судей), собирает контекст
 (<span class="mono">hyparena/coscientist/live.py · _context</span>: клиент моделей, поиск, критерии, схема карточки) и запускает граф

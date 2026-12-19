@@ -1,6 +1,6 @@
 """Negative-sampling test: does the ranking put a confirmed finding above plausible false ones?
 
-    python -m hyparena.whole_system.negatives build --groups 6 --config configs/paid-test.yaml --writer zhipu --verifier google
+    python -m hyparena.whole_system.negatives build --groups 6 --config configs/runs/paid-test.yaml --writer zhipu --verifier google
     python -m hyparena.whole_system.negatives run --steps L0,L4 --seeds 0                 # prints commands; --execute runs them
     python -m hyparena.whole_system.negatives listwise --families openai,google          # one-call baseline per group
     python -m hyparena.whole_system.negatives evaluate --runs runs/neg/L4_s0
@@ -450,7 +450,7 @@ def main() -> None:
     r.add_argument("--matches", type=float, default=3.0, help="matches per hypothesis per cycle")
     r.add_argument("--max-tokens", type=int, default=None, help="estimated token budget per group")
     r.add_argument("--max-calls", type=int, default=300)
-    r.add_argument("--config", default="configs/paid-test.yaml")
+    r.add_argument("--config", default="configs/runs/paid-test.yaml")
     r.add_argument("--search", default="europepmc")
     r.add_argument("--out-dir", default=str(RUNS))
     r.add_argument("--fake", action="store_true")
@@ -460,7 +460,7 @@ def main() -> None:
     lw.add_argument("--tag", default="", help="suffix of the output directory (a repeat)")
     lw.add_argument("--out-dir", default=str(RUNS))
     v = sub.add_parser("v2", parents=[data], help="our method v2 on every group")
-    v.add_argument("--config", default="configs/v2.yaml")
+    v.add_argument("--config", default="configs/runs/v2.yaml")
     v.add_argument("--profile", default="evidence_first")
     v.add_argument("--max-calls", type=int, default=200)
     v.add_argument("--K", type=int, default=10000)

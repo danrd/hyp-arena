@@ -14,7 +14,7 @@ from hyparena import pipeline
 from hyparena.reading import verifier
 from hyparena.tools import pubmed
 
-CONFIG = str(Path(__file__).parents[2] / "configs" / "v2.yaml")
+CONFIG = str(Path(__file__).parents[2] / "configs" / "runs" / "v2.yaml")
 SPEC = "# a comment\nid: t\nk: 3\nrule: top k\n"
 
 

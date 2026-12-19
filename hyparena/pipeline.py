@@ -115,7 +115,7 @@ def _extra(card: HypothesisCard, as_of: Optional[str] = None) -> dict:
     return out
 
 
-def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yaml", fake: bool = False,
+def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v2.yaml", fake: bool = False,
         as_of: Optional[str] = None, K: int = 10000, k_top: int = 3, max_calls: int = 400, workers: int = 4,
         normalizer_family: str = "google", on_stage=lambda msg: None, expert=None,
         verifiers: Optional[list[str]] = None, cards: Optional[list[Optional[dict]]] = None,
@@ -427,7 +427,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
             "filtered": ranking.filtered if ranking else {}, "known_results": ranking.known_results if ranking else [],
             "calls": log}
     from hyparena.reports.usage import summarize as _usage
-    result["usage"] = _usage(log)                       # calls, tokens, seconds and USD per stage (configs/prices.yaml)
+    result["usage"] = _usage(log)                       # calls, tokens, seconds and USD per stage (configs/runs/prices.yaml)
     result["top_distinct"] = diversity.top_distinct(result, result["proximity"])
     result["meta"]["diagnostics"] = diagnostics.pool_diagnostics(result["items"], result["ranking"], [s.id for s in ind.INDICATORS])
     return result
@@ -578,7 +578,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--paste", required=True, help="text file with hypotheses (numbered or separated by blank lines)")
     ap.add_argument("--writer", default="unknown")
-    ap.add_argument("--config", default="configs/v2.yaml")
+    ap.add_argument("--config", default="configs/runs/v2.yaml")
     ap.add_argument("--normalizer-family", default="google")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--as-of", default=None)

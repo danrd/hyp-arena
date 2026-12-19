@@ -29,7 +29,7 @@ from hyparena.card.llm import ask
 from hyparena.llm.client import estimate_tokens
 from hyparena.llm.prompts import render
 
-CONFIG = "configs/judges-generation.yaml"
+CONFIG = "configs/runs/judges-generation.yaml"
 CRITERIA = ("novelty", "grounding", "testability", "specificity", "significance")
 LIMIT = 1200                       # characters of claim + rationale + experiment
 TARGET = 1000                      # what the rewriter is asked to aim at (models overshoot a stated limit)
@@ -342,7 +342,7 @@ def do_score(d: Path, cfg: dict) -> dict:
 
 def do_dry(d: Path, cfg: dict) -> dict:
     data = load(d)
-    prices = yaml.safe_load(Path("configs/prices.yaml").read_text())["models"]
+    prices = yaml.safe_load(Path("configs/runs/prices.yaml").read_text())["models"]
     model_of = {m["family"]: m["model"] for m in cfg["models"]}
     formatted = json.loads((d / "formatted.json").read_text()) if (d / "formatted.json").exists() else \
         {h["id"]: (shortened(h) if MODE.get("rewrite", True) else unreferenced(h)) for arm in data["arms"].values() for h in arm}

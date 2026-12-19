@@ -37,7 +37,7 @@ from scripts.data.ctgov_outcomes import KG
 
 GOLD_DIR = KG / "hypothesis_sources" / "calibration" / "extraction_gold"
 CARDS = KG / "hypothesis_sources" / "calibration" / "cards.json"
-CONFIG = "configs/v3-flash.yaml"
+CONFIG = "configs/runs/v3-flash.yaml"
 FAMILY = "deepseek"
 GOLDS = {"manual": {"file": "labels_manual.jsonl", "versions": ("v5", "v6"), "suffix": ""},
          "v3": {"file": "labels_v3.jsonl", "versions": ("v5", "v7"), "suffix": "_g3"},

@@ -1,4 +1,4 @@
-"""Resource accounting: prices from configs/prices.yaml, stages from the call log, the USD cap of the guarded client."""
+"""Resource accounting: prices from configs/runs/prices.yaml, stages from the call log, the USD cap of the guarded client."""
 import pytest
 
 from hyparena.llm.client import Reply

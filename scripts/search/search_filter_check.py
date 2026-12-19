@@ -29,7 +29,7 @@ KG = Path(__file__).resolve().parents[3] / "longevity-kg"
 DIR = KG / "reviews" / "argon-2026-11-12"
 CAL = KG / "hypothesis_sources" / "calibration"
 OUT = DIR / "search_filter_scores.json"
-CONFIG, FAMILY, TOP, BATCH, ABS = "configs/v3-flash-n10.yaml", "deepseek", 100, 20, 900
+CONFIG, FAMILY, TOP, BATCH, ABS = "configs/runs/v3-flash-n10.yaml", "deepseek", 100, 20, 900
 PRICE = (0.15, 0.6)          # USD per M tokens, deepseek flash, no peak price (weekend)
 
 

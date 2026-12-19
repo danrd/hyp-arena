@@ -92,7 +92,7 @@ def test_the_candidate_acceptance_criterion_is_fixed_before_the_check_and_relati
     assert abs(th["stance_agree_min"] - (96 / 99 - 0.05)) < 0.006 and abs(th["effect_agree_min"] - (95 / 99 - 0.05)) < 0.006
     assert abs(th["set_agree_min"] - (53 / 64 - 0.10)) < 0.001
     assert th["completion_token_cap"] == 4000 and th["mini_sample"] == {"valid_min": 7, "truncated_max": 1}
-    cfg = Path("configs/v2-gpt5.yaml").read_text()
+    cfg = Path("configs/runs/v2-gpt5.yaml").read_text()
     assert "max_completion_tokens: 4000" in cfg and "reasoning_effort: minimal" in cfg and '"gpt-5"' in cfg
 
 
@@ -106,8 +106,8 @@ def test_the_status_level_criteria_are_tied_to_the_repeat_noise_and_fixed_before
         assert t["declared"] == "before_run" and t["status"] in ("not_run", "pass", "fail", "uninformative", "not_applied")
         assert {x: t["thresholds"][x] for x in ("call_rate_min", "jaccard_min", "counted_union_min")} == \
                {x: th[x] for x in ("call_rate_min", "jaccard_min", "counted_union_min")}
-    assert by["L1.15"]["thresholds"]["completion_token_cap"] == 4000 and "gpt-5.1" in Path("configs/v2-gpt51.yaml").read_text()
-    assert "NOT eligible" in Path("configs/v2-gemini31pro.yaml").read_text()
+    assert by["L1.15"]["thresholds"]["completion_token_cap"] == 4000 and "gpt-5.1" in Path("configs/runs/v2-gpt51.yaml").read_text()
+    assert "NOT eligible" in Path("configs/runs/v2-gemini31pro.yaml").read_text()
 
 
 def test_the_naive_baseline_and_the_memory_probe_are_declared_before_any_run_with_their_power():

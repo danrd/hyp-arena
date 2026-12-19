@@ -863,7 +863,7 @@ def test_rules_v4_end_to_end_and_config():
 
     assert METHOD_VERSION == "v3.13"
     assert METHOD_V4_VERSION == "v4.4"
-    cfg_v4 = yaml.safe_load((REPO_ROOT / "configs" / "v4-flash.yaml").read_text(encoding="utf-8"))
+    cfg_v4 = yaml.safe_load((REPO_ROOT / "configs" / "runs" / "v4-flash.yaml").read_text(encoding="utf-8"))
     assert cfg_v4["method"] == "v4"
     assert cfg_v4["normalize_version"] == "v19"
     assert cfg_v4["verify_version"] == "v23"

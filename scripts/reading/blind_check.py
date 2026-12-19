@@ -5,8 +5,8 @@
     python -m scripts.reading.blind_check report --in runs/stage5/blind_itp2010.json
 
     # acceptance of a candidate verifier (L1.13): the same saved prompts, no masking
-    ALLOW_PAID=1 python -m scripts.reading.blind_check candidate --runs ... --config configs/v2-gpt5.yaml --family openai --mini --out runs/stage5/cand_gpt5.json
-    ALLOW_PAID=1 python -m scripts.reading.blind_check candidate --runs ... --config configs/v2-gpt5.yaml --family openai --resume runs/stage5/cand_gpt5.json --out runs/stage5/cand_gpt5.json
+    ALLOW_PAID=1 python -m scripts.reading.blind_check candidate --runs ... --config configs/runs/v2-gpt5.yaml --family openai --mini --out runs/stage5/cand_gpt5.json
+    ALLOW_PAID=1 python -m scripts.reading.blind_check candidate --runs ... --config configs/runs/v2-gpt5.yaml --family openai --resume runs/stage5/cand_gpt5.json --out runs/stage5/cand_gpt5.json
     python -m scripts.reading.blind_check candidate-report --in runs/stage5/cand_gpt5.json [--mini] [--test L1.13|L1.14|L1.15|L1.16]
 
 The saved runs keep the exact prompt and reply of every verifier call. Arm O is that saved reply. Arm B asks the same
@@ -263,7 +263,7 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("--runs", nargs="+", required=True)
     r.add_argument("--out", required=True)
-    r.add_argument("--config", default="configs/v2-flash.yaml")
+    r.add_argument("--config", default="configs/runs/v2-flash.yaml")
     r.add_argument("--max-calls", type=int, default=140)
     r.add_argument("--no-replay", action="store_true")
     q = sub.add_parser("report")

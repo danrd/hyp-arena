@@ -40,7 +40,7 @@ export ALLOW_PAID=1
 
 Команды написаны для bash и zsh. В PowerShell на Windows то же самое выглядит так: `$env:OPENAI_API_KEY="..."`. Переменные действуют только в том окне терминала, где вы их задали.
 
-Модели и ключи описаны в файле `configs/v2-direct.yaml`. В нём можно включить DeepSeek, xAI и Mistral (`DEEPSEEK_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`) или указать `base_url` любого сервиса, совместимого с OpenAI. Агрегаторы: CometAPI (ключ `COMET_API_KEY`) и бесплатные модели OpenRouter (`configs/models.yaml`, ключ `OPENROUTER_API_KEY`). Для CometAPI основная конфигурация — `configs/v2-flash.yaml`: карточки разбирает Gemini 3.5 Flash через собственный вход Google (провайдер `gemini_native`) с выключенными скрытыми рассуждениями, проверку делает DeepSeek V4.1 Flash. В `configs/v2.yaml` Gemini идёт через вход, совместимый с OpenAI: там CometAPI не даёт выключить скрытые рассуждения и берёт за них плату как за ответ, поэтому разбор карточек выходит примерно втрое дороже. Google отмечает `gemini-3.5-flash` как устаревшую и перенаправляет запросы к ней на `gemini-3.6-flash`. Качество у бесплатных моделей ниже; читайте предупреждение в разделе «Конфиденциальность».
+Модели и ключи описаны в файле `configs/runs/v2-direct.yaml`. В нём можно включить DeepSeek, xAI и Mistral (`DEEPSEEK_API_KEY`, `XAI_API_KEY`, `MISTRAL_API_KEY`) или указать `base_url` любого сервиса, совместимого с OpenAI. Агрегаторы: CometAPI (ключ `COMET_API_KEY`) и бесплатные модели OpenRouter (`configs/runs/models.yaml`, ключ `OPENROUTER_API_KEY`). Для CometAPI основная конфигурация — `configs/runs/v2-flash.yaml`: карточки разбирает Gemini 3.5 Flash через собственный вход Google (провайдер `gemini_native`) с выключенными скрытыми рассуждениями, проверку делает DeepSeek V4.1 Flash. В `configs/runs/v2.yaml` Gemini идёт через вход, совместимый с OpenAI: там CometAPI не даёт выключить скрытые рассуждения и берёт за них плату как за ответ, поэтому разбор карточек выходит примерно втрое дороже. Google отмечает `gemini-3.5-flash` как устаревшую и перенаправляет запросы к ней на `gemini-3.6-flash`. Качество у бесплатных моделей ниже; читайте предупреждение в разделе «Конфиденциальность».
 
 **Что вы увидите, если всё хорошо.** Ничего: команды `export` молчат. Проверить можно так: `echo ${OPENAI_API_KEY:+ключ задан}` выведет «ключ задан».
 
@@ -62,7 +62,7 @@ export ALLOW_PAID=1
 
 ```
 python -m hyparena.pipeline --paste мои_гипотезы.txt \
-    --config configs/v2-direct.yaml --max-calls 200 --out runs/mine.v2.json
+    --config configs/runs/v2-direct.yaml --max-calls 200 --out runs/mine.v2.json
 ```
 
 **Что вы увидите, если всё хорошо.** Программа по ходу работы пишет, на каком этапе она находится. В конце выводит по строке на каждую гипотезу с её исходом («ranked» значит «в рейтинге»), рейтинг по каждому профилю и итог: число вызовов, время и имя файла `runs/mine.v2.json`.
@@ -88,7 +88,7 @@ python -m hyparena.reports.site export --v2 runs/mine.v2.json \
 
 ## Если что-то не работает {#run-trouble}
 
-**Запуск пишет «No API key is set for any model of this config».** Ключ не задан в этом окне терминала. Выполните шаг 2 в том же окне, где запускаете программу. Если ключ задан, но провайдер отвечает ошибкой доступа, проверьте сам ключ и то, что у него есть доступ к модели из `configs/v2-direct.yaml`.
+**Запуск пишет «No API key is set for any model of this config».** Ключ не задан в этом окне терминала. Выполните шаг 2 в том же окне, где запускаете программу. Если ключ задан, но провайдер отвечает ошибкой доступа, проверьте сам ключ и то, что у него есть доступ к модели из `configs/runs/v2-direct.yaml`.
 
 **Запуск пишет «is a paid model; set ALLOW_PAID=1 to use it».** Платные вызовы по умолчанию выключены. Выполните `export ALLOW_PAID=1`.
 

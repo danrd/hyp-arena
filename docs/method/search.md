@@ -1,6 +1,6 @@
 # Поиск статей
 
-В конфигурации v5 поиск работает в режиме `unified_medcpt` с глобальным целевым лимитом 45 статей после ранжирования. Код расширяет пул через OpenAlex и связи PubMed, отдаёт приоритет первичным исследованиям и использует обзоры для добора. Состояние новых проверок поиска приведено в реестре бенчмарков. [Конфигурация](../../configs/v5-flash.yaml) · [Расширение пула](../../hyparena/search/pool_expand.py) · [Бенчмарки](../validation/benchmarks/README.md)
+В конфигурации v5 поиск работает в режиме `unified_medcpt` с глобальным целевым лимитом 45 статей после ранжирования. Код расширяет пул через OpenAlex и связи PubMed, отдаёт приоритет первичным исследованиям и использует обзоры для добора. Состояние новых проверок поиска приведено в реестре бенчмарков. [Конфигурация](../../configs/runs/v5-flash.yaml) · [Расширение пула](../../hyparena/search/pool_expand.py) · [Бенчмарки](../validation/benchmarks/README.md)
 
 Мануал этапа «Поиск» — третьего этапа схемы метода ([схема](schemes/flow_full.png)). Сводный мануал метода
 ([`docs/method/manual.md`](manual.md)) — сжатая агрегация мануалов этапов; поиск в нём — начало раздела 4.
@@ -13,7 +13,7 @@
 [`hyparena/search/search_rank.py`](../../hyparena/search/search_rank.py) (упорядочение и отбор),
 [`hyparena/search/search_vocab.py`](../../hyparena/search/search_vocab.py) (словарь запросов). Промпты:
 `search_queries/v1` и `v2` (запросы), `search_relevance/v1` (резервная оценка кандидатов 0–3, когда ONNX-зависимости не установлены). Режим в рабочем конфиге Method v5
-[`configs/v5-flash.yaml`](../../configs/v5-flash.yaml): `search: unified_medcpt`, `medcpt_top_k: 45`, `cross_link: true`, `external_sources: true` (с автоматическим откатом на `filtered` при отсутствии локального ONNX).
+[`configs/runs/v5-flash.yaml`](../../configs/runs/v5-flash.yaml): `search: unified_medcpt`, `medcpt_top_k: 45`, `cross_link: true`, `external_sources: true` (с автоматическим откатом на `filtered` при отсутствии локального ONNX).
 
 > **Обновление 2026-12-12 / 2026-12-13 (единый пул гипотезы + локальный ONNX `MedCPT-Cross-Encoder + BM25 RRF`):**
 > - На эталоне поиска **Argon Pack 18** (`30` испытаний, `12 532` уникальных статьи в объединённом пуле top-100 по звеньям, `149` эталонных статей, `50` в holdout; турнир GPU/CPU реранкеров 2026-12-12) проверены `MedCPT-Cross-Encoder` (110M, PubMed), `BGE-reranker-v2-m3` (568M), `Qwen3-Reranker-0.6B`, `Qwen3-Reranker-4B` (4-bit) и их RRF-ансамбли против BM25 и платного фильтра `DeepSeek 0–3`:
@@ -22,7 +22,7 @@
 > - Реализован [`hyparena/search/medcpt.py`](../../hyparena/search/medcpt.py) (`SigmaHealth/MedCPT-Cross-Encoder-onnx`, работает локально на CPU без PyTorch, ~10–16 с/гипотеза) и режим `search: unified_medcpt` в [`retrieve_unified_medcpt`](../../hyparena/search/search.py) и [`verify()`](../../hyparena/reading/verifier.py), сохраняющий гарантированные слоты для курируемых лидов (`CT.gov`, `DrugAge`) и автоматически откатывающийся на `filtered` (LLM 0–3), если `onnxruntime`/`tokenizers` не установлены.
 
 > **Обновление 2026-12-11 (устранение разрыва `two_stage` vs `filtered` + интеграция ClinicalTrials.gov):**
-> 1. Рабочий конфиг [`configs/v5-flash.yaml`](../../configs/v5-flash.yaml) возвращён на `search: filtered` + `cross_link: true`, а `retrieve_filtered` напрямую подключён к `ExternalSources` (`CT.gov` `RESULT`/`DERIVED` PMIDs завершённых до T испытаний, `DrugAge`, `Open Targets`, `Reactome`, `Open Genes`, `PubTator3`). Курируемые внешние лиды (`CT.gov`, `DrugAge`) после проверки даты гарантированно попадают в пул `top-100` перед оценкой релевантности `0–3`, чтобы BM25 не отсеивал их до проверки.
+> 1. Рабочий конфиг [`configs/runs/v5-flash.yaml`](../../configs/runs/v5-flash.yaml) возвращён на `search: filtered` + `cross_link: true`, а `retrieve_filtered` напрямую подключён к `ExternalSources` (`CT.gov` `RESULT`/`DERIVED` PMIDs завершённых до T испытаний, `DrugAge`, `Open Targets`, `Reactome`, `Open Genes`, `PubTator3`). Курируемые внешние лиды (`CT.gov`, `DrugAge`) после проверки даты гарантированно попадают в пул `top-100` перед оценкой релевантности `0–3`, чтобы BM25 не отсеивал их до проверки.
 > 2. В [`pipeline.py`](../../hyparena/pipeline.py) сбор `external_dossier` (`ctgov_posted_results`) перенесён **до** `assess_novelty_v52`, а завершённые испытания с опубликованными до `T` результатами (`hasResults == True`, даже без журнальной статьи/PMID) напрямую передаются в пакет прецедентов новизны v5.2.
 
 ## Пример, на котором объясняется мануал
