@@ -44,3 +44,23 @@ def test_counts_and_refusals():
     assert G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], {"OG000": "30"})["status"] == "analysed_n_missing"
     assert G.estimate({**O, "param_type": "LEAST_SQUARES_MEAN"}, GR, [m("OG000", 1, 1), m("OG001", 2, 1)], c)["status"] == "param_type_least_squares_mean"
     assert G.estimate(O, GR, [m("OG000", 10, 4), m("OG001", 8, 3)], c, {"intervention_model": "CROSSOVER"})["status"] == "crossover_design"
+
+
+def test_ci95_converted_to_sd():
+    from scipy import stats
+    n = 20
+    sd = 4.0
+    h = stats.t.ppf(0.975, n - 1) * sd / math.sqrt(n)
+    def ci(code, v):
+        return {"ctgov_group_code": code, "param_type": "MEAN", "param_value_num": str(v),
+                "dispersion_lower_limit": str(v - h), "dispersion_upper_limit": str(v + h)}
+    a = G.estimate(O, GR, [m("OG000", 10, sd), m("OG001", 8, sd)], {"OG000": "20", "OG001": "20"})
+    b = G.estimate({**O, "dispersion_type": "95% Confidence Interval"}, GR, [ci("OG000", 10), ci("OG001", 8)],
+                   {"OG000": "20", "OG001": "20"})
+    assert b["status"] == "computed" and b["method"] == "welch_ci95" and abs(a["lower"] - b["lower"]) < 1e-9
+    skew = {**ci("OG001", 8), "dispersion_upper_limit": "20"}
+    assert G.estimate({**O, "dispersion_type": "95% Confidence Interval"}, GR, [ci("OG000", 10), skew],
+                      {"OG000": "20", "OG001": "20"})["status"] == "ci95_asymmetric"
+    miss = {**ci("OG001", 8), "dispersion_lower_limit": ""}
+    assert G.estimate({**O, "dispersion_type": "95% Confidence Interval"}, GR, [ci("OG000", 10), miss],
+                      {"OG000": "20", "OG001": "20"})["status"] == "ci95_limits_missing"

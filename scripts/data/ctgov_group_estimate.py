@@ -4,7 +4,8 @@
 
 DIR holds AACT results tables as jsonl.gz, first row {"header": [...]}, then {"v": [...], "ok": bool} per table row
 (outcomes, result_groups, outcome_measurements, outcome_counts). The same formulas as the earlier group-table pools:
-  mean_difference  MEAN with Standard Deviation (or Standard Error, SD = SE * sqrt(n)), Welch interval (t quantile with
+  mean_difference  MEAN with Standard Deviation (or Standard Error, SD = SE * sqrt(n); or a symmetric 95% CI per group,
+                   SD = sqrt(n) * width / (2 t(0.975, n-1)), Cochrane Handbook 6.5.2.2), Welch interval (t quantile with
                    Welch-Satterthwaite df), value = first group (OG000) minus second;
   risk_difference  COUNT_OF_PARTICIPANTS (or NUMBER counted in participants: whole numbers, at most n), Newcombe hybrid
                    score interval (Wilson bounds per group), value = first minus second.
@@ -71,6 +72,22 @@ def _f(x):
     return v if math.isfinite(v) else None
 
 
+def sd_from_ci95(m: float, row: dict, n: float) -> tuple[float | None, str | None]:
+    """SD of a group mean from its posted 95% CI: SD = sqrt(n) * (upper - lower) / (2 * t(0.975, n - 1)) (Cochrane
+    Handbook 6.5.2.2). Only a CI symmetric around the mean (half-widths within 10% of each other): an asymmetric one
+    is on another scale (log, geometric) and is left out."""
+    lo, hi = _f(row.get("dispersion_lower_limit")), _f(row.get("dispersion_upper_limit"))
+    if lo is None or hi is None:
+        return None, "ci95_limits_missing"
+    if not lo <= m <= hi or hi <= lo:
+        return None, "ci95_not_around_mean"
+    a, b = m - lo, hi - m
+    if abs(a - b) > 0.1 * max(a, b):
+        return None, "ci95_asymmetric"
+    from scipy import stats
+    return math.sqrt(n) * (hi - lo) / (2 * float(stats.t.ppf(0.975, n - 1))), None
+
+
 def estimate(outcome: dict, groups: list[dict], meas: list[dict], counts: dict, design: dict | None = None) -> dict:
     """outcome: AACT outcomes row; groups: its result_groups rows; meas: its outcome_measurements rows;
     counts: group code -> analysed n (scope Measure). Returns {status, ...}: status "computed" or the reason."""
@@ -104,6 +121,12 @@ def estimate(outcome: dict, groups: list[dict], meas: list[dict], counts: dict, 
         elif disp == "standard error":
             how = "welch_se"
             s1, s2 = (s1 * math.sqrt(n1) if s1 is not None else None), (s2 * math.sqrt(n2) if s2 is not None else None)
+        elif disp == "95% confidence interval":
+            how = "welch_ci95"
+            s1, why1 = sd_from_ci95(x1, a, n1)
+            s2, why2 = sd_from_ci95(x2, b, n2)
+            if why1 or why2:
+                return {"status": why1 or why2}
         else:
             return {"status": f"mean_dispersion_{disp.replace(' ', '_') or 'missing'}"}
         if s1 is None or s2 is None or s1 < 0 or s2 < 0:
