@@ -46,6 +46,10 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`blind-review-standard-2026-12-12`](reading/blind-review-standard-2026-12-12.yaml) | черновой стандарт слепой проверки извлечения по 3 обзорам (черви, клетки/черви, мухи) | в работе (черновик) |
+| [`skeleton-row-audit-2026-11-21`](reading/skeleton-row-audit-2026-11-21.yaml) | аудит строк каркаса статьи (Codex, замороженные снимки, пара claim–PMID) | история |
+| [`functional-outcome-retention-2026-11-19`](reading/functional-outcome-retention-2026-11-19.yaml) | парный пилот: сохраняет ли запрос собственного функционального исхода статьи потерянные исходы (не прошёл правило принятия) | история |
+| [`outcome-aliases-2026-11-19`](reading/outcome-aliases-2026-11-19.yaml) | офлайн-проверка алиасов и локальных определений измеряемых исходов | история |
 | [`benchmark-reading-2026-11-12`](reading/benchmark-reading-2026-11-12.yaml) | бенчмарк чтения на пакете 16 и подтверждающие прогоны на 30 испытаниях | принято (`verify_claim/v17` пачками по 10, перекрёстное чтение) |
 | [`class-findings-2026-11-15`](reading/class-findings-2026-11-15.yaml) | свежий эталон чтения (пакет Argon 25): находки вмешательств того же класса и поле «результат по исходу утверждения» | принято (рабочий ридер `verify_claim/v21`); отметка исхода самим ридером не прошла |
 | [`known-facts-test-2026-11-09`](reading/known-facts-test-2026-11-09.yaml) | тест на известных фактах: верный факт против подменённых | в работе (не запускалось) |
@@ -67,7 +71,15 @@
 | Файл | Что проверяет | Статус |
 |---|---|---|
 | [`v60-method-revision-2026-12-17`](scoring/v60-method-revision-2026-12-17.yaml) | замороженная спецификация Method v6.0 перед большим бенчмарком (закрытие Б1–Б7 ревью, ограниченный fallback `I_trial <= 0.15`, сквозной `unposted_trials` в `novelty_v52`, порог `null_inference` и фикс `is_human_ex_vivo`, суммарная мощность независимых нулевых РКИ в `strong_refutation`, строгий направленный `related`) | принято (v6.0) |
+| [`v42-calibration-2026-11-28`](scoring/v42-calibration-2026-11-28.yaml) | калибровка Method v4.2 (компонентно-выровненные веса, pre-cutoff attention momentum) | принято (v4.2) |
+| [`v41-calibration-2026-11-27`](scoring/v41-calibration-2026-11-27.yaml) | калибровка Method v4.1 (после фиксов Block A) | принято (v4.1) |
+| [`v40-calibration-2026-11-27`](scoring/v40-calibration-2026-11-27.yaml) | калибровка Method v4.0 (`rules_v4.py`, role-aware chain, слабые звенья готовности) | принято (v4.0) |
 | [`v313-calibration-and-pilots-2026-11-22`](scoring/v313-calibration-and-pilots-2026-11-22.yaml) | калибровка и holdout-проверка правок v3.13 (чек-лист клеток, CT.gov fallback, `N = None`, `endpoint_clinical`, `paper_outcomes/v2`, Канал Б для нелекарственных средств) | принято (v3.13) |
+| [`statement-scope-2026-11-20`](scoring/statement-scope-2026-11-20.yaml) | офлайн-реплей области утверждения (statement scope) против мануала v3.11 и слепого судьи v2 | история |
+| [`feasibility-and-predecessor-2026-11-19`](scoring/feasibility-and-predecessor-2026-11-19.yaml) | офлайн-сравнение формул реализуемости и предшественников (рабочие правила не изменены) | история |
+| [`sample-size-and-novelty-cap-2026-11-19`](scoring/sample-size-and-novelty-cap-2026-11-19.yaml) | офлайн-сравнение поправки размера выборки (принято) и экспериментальных потолков новизны | принято частично |
+| [`readiness-recognition-2026-11-18`](scoring/readiness-recognition-2026-11-18.yaml) | диагностика распознавания правил готовности и агрегации неизвестной готовности | принято (2026-11-19) |
+| [`small-positives-2026-11-16`](scoring/small-positives-2026-11-16.yaml) | заслуживает ли звено, поддержанное только малыми исследованиями на людях, меньшего веса | история |
 | [`record-weight-2026-11-08`](scoring/record-weight-2026-11-08.yaml) | вес записи по образцу GRADE (дизайн, размер, эффект, близость к утверждению) | принято (v3.6) |
 | [`link-scoring-2026-11-08`](scoring/link-scoring-2026-11-08.yaml) | одна знаковая ось звена, вес нулевого результата по мощности | принято (v3.5) |
 | [`empty-slots-2026-11-09`](scoring/empty-slots-2026-11-09.yaml) | звено без записей не входит в баланс | принято (v3.7) |
@@ -91,6 +103,10 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`novelty-dated-benchmark-2026-12-13`](novelty/novelty-dated-benchmark-2026-12-13.yaml) | бенчмарк без судьи (слои D1–D4) для ридера новизны v5.2 (`v6_rel_pm` + `verify_and_reduce_novelty_v52`) | в работе (слои D1–D4 собраны, не прогнаны) |
+| [`novelty-v52-continuous-benchmark-2026-12-07`](novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml) | расширенный 3-слойный бенчмарк и непрерывная формула новизны Method v5.2 (DeepSeek + Gemini Flash) | принято (v5.2 / v6.0) |
+| [`novelty-v51-3signals-2026-12-07`](novelty/novelty-v51-3signals-2026-12-07.yaml) | кандидатный 3-сигнальный модуль новизны Method v5.1 (валидирован на DeepSeek) | история (заменено v5.2) |
+| [`functional-outcome-match-2026-11-19`](novelty/functional-outcome-match-2026-11-19.yaml) | офлайн-диагностика словаря мер для сопоставления функциональных исходов (строгий матч не принят) | история |
 | [`novelty-high-levels-2026-11-15`](novelty/novelty-high-levels-2026-11-15.yaml) | новизна на гипотезах с выписанным механизмом (пакет Argon 26): верхние уровни и новизна по отсутствию | принято частично (новизна по действию главного фактора: κ 0.19 → 0.36; правило режима не принято) |
 | [`novelty-check-2026-11-08`](novelty/novelty-check-2026-11-08.yaml) | уровень новизны против ближайшей прежней работы по Argon | история |
 
@@ -107,6 +123,7 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`generation-comparison-2026-11-16-pilot`](evolution/generation-comparison-2026-11-16-pilot.yaml) | пилот уровня 4: задания собраны и отправлены внешней модели (родитель — `generation-comparison-2026-11-14`) | история |
 | [`generation-comparison-2026-11-14`](evolution/generation-comparison-2026-11-14.yaml) | уровень 4: одна внешняя модель в чате без мануала и по мануалу, свободная эволюция своих и чужих, судьи из других семейств | в работе (не запускалось) |
 | [`directed-evolution-2026-11-09`](evolution/directed-evolution-2026-11-09.yaml) | эволюция, направленная к профилю (сначала к новизне) | в работе (не запускалось) |
 | [`generation-2026-11-09`](evolution/generation-2026-11-09.yaml) | генерация гипотез: по теме, по полям карточки, по профилю | в работе (не запускалось) |
@@ -124,11 +141,14 @@
 | [`anzctr-outcomes-2026-11-01`](data/anzctr-outcomes-2026-11-01.yaml) | метки исходов ANZCTR (Австралия и Новая Зеландия) | данные |
 | [`ntr-outcomes-2026-11-01`](data/ntr-outcomes-2026-11-01.yaml) | метки исходов NTR (Нидерланды) | данные |
 | [`umin-outcomes-2026-11-01`](data/umin-outcomes-2026-11-01.yaml) | метки исходов UMIN (Япония) | данные |
-| [`benchmark-v2`](data/benchmark-v2.yaml) | замороженный набор реестровых гипотез бенчмарка (v1 + ANZCTR) | данные |
+| [`benchmark-v2.1`](data/benchmark-v2.1.yaml) | обновлённый замороженный набор реестровых гипотез (заменяет `benchmark-v2`: добавлено сравнение NCT04299308) | данные (заморожено) |
+| [`benchmark-v2`](data/benchmark-v2.yaml) | замороженный набор реестровых гипотез бенчмарка (v1 + ANZCTR) | история (заменено `benchmark-v2.1`) |
 | [`benchmark-v1`](data/benchmark-v1.yaml) | первая версия того же набора | история |
 | [`hypothesis-db-2026-11-09`](data/hypothesis-db-2026-11-09.yaml) | общая база гипотез: собрана, оценки и сайт — нет | в работе |
 | [`calibration-leak-2026-11-12`](data/calibration-leak-2026-11-12.yaml) | нет ли в калибровочных текстах знания, появившегося после даты оценки | история |
 | [`ctgov-ledger-2026-12-12`](data/ctgov-ledger-2026-12-12.yaml) | реестр состояния по NCT для бенчмарка CT.gov и проверка плана до раскрытия (даты, архивные версии) | в работе |
+| [`ctgov-effect-label-2026-12-16`](data/ctgov-effect-label-2026-12-16.yaml) | 3-классовая разметка эффекта по полям CT.gov (черновик порогов, ждёт утверждения) | в работе (черновик) |
+| [`ctgov-failure-base-2026-12-16`](data/ctgov-failure-base-2026-12-16.yaml) | пилот классификации причин провала завершённых испытаний только по полям реестра | в работе (пилот) |
 | [`ctgov-benchmark-status-2026-12-17`](data/ctgov-benchmark-status-2026-12-17.yaml) | статус каждого испытания CT.gov для ретроспективного бенчмарка (готово / перспективно / бесповоротно), версии плана из снимков AACT, черновые оценки из групповых таблиц | реализовано |
 | [`anthropic-conjectures-2026-12-18`](data/anthropic-conjectures-2026-12-18.yaml) | внешний проспективный корпус и стресс-тест на базе Anthropic Claude Conjectures (270 гипотез, скрытые `LIMITATIONS`, Chapter VIII, гранты 100 млн USD); сырые тексты строго в `longevity-kg` | в работе (задание на сбор) |
 
@@ -136,6 +156,7 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`normalization-p1-2026-12-17`](whole-system/normalization-p1-2026-12-17.yaml) (+ [`.lock.json`](whole-system/normalization-p1-2026-12-17.lock.json)) | синтетические пробы разработки P1 для бенчмарка нормализации (авторские переводы, с lock-файлом хэшей) | в работе (разработка) |
 | [`calibration-current-2026-11-16`](whole-system/calibration-current-2026-11-16.yaml) | полный калибровочный прогон текущего метода на 74 испытаниях: новые опоры R2 и R3 | сделано (R3 0.578, неясно по правилу) |
 | [`review-gold-2026-11-17`](whole-system/review-gold-2026-11-17.yaml) | эталон звеньев по поздним систематическим обзорам: предсказывает ли сила звена на T сводный результат обзора | в работе (пакет Argon 29 отправлен) |
 | [`prospective-2026-11-06`](whole-system/prospective-2026-11-06.yaml) | оценки 60 идущих испытаний, замороженные до исходов | заморожено |
@@ -150,6 +171,13 @@
 | [`itp-backtest-2010`](whole-system/itp-backtest-2010.yaml) | историческая проверка на пуле ITP 2010 года (70 соединений) | v2, оставлено под v3 |
 | [`negatives-2026-10-29`](whole-system/negatives-2026-10-29.yaml) | тест на отрицательных примерах: настоящая находка DrugAge среди подменённых | v2, оставлено под v3 |
 | [`validation-criteria`](whole-system/validation-criteria.yaml) | критерии «пройдено» для проверок метода v2 (уровни L1–L3); на отдельных проверках стоят нынешние решения, например выбор модели карточки (L1.18). Таблица: [`../docs/validation/validation-criteria.md`](../docs/validation/validation-criteria.md) | v2 |
+
+## [`conventions/`](conventions/) и [`evaluation/`](evaluation/) — соглашения и схемы аннотации
+
+| Файл | Что описывает | Статус |
+|---|---|---|
+| [`conventions/judgement-conventions-2026-12-13`](conventions/judgement-conventions-2026-12-13.yaml) | соглашения по суждениям (возрастные классы по MeSH, сопоставимость состояний и т. п.) | принято / в работе |
+| [`evaluation/annotation_v1.schema.json`](evaluation/annotation_v1.schema.json) | JSON Schema для калибровочных аннотаций (`v1` / `v1.1`) | принято |
 
 ## Известные неполадки
 
