@@ -4,7 +4,7 @@
     ALLOW_PAID=1 python -m scripts.card.normalizer_acceptance run       # the repeat of the reference and candidates A and B (method v2 on each group)
     python -m scripts.card.normalizer_acceptance report
 
-Reference: run r0 of the negative-sampling test (Gemini with reasoning, configs/v2-flash.yaml). Noise: the same configuration run again from
+Reference: run r0 of the negative-sampling test (Gemini with reasoning, configs/runs/v2-flash.yaml). Noise: the same configuration run again from
 scratch (new cards). Measures of L1.8 (scripts/card/paraphrase_check.py): subject, relation, object, context of the main claim, status and outcome,
 place; a candidate is accepted when every measure against the reference is at least the noise minus 0.05."""
 from __future__ import annotations
@@ -22,7 +22,7 @@ SUB = Path("runs/normalizer_acceptance/data")
 OUT = Path("runs/normalizer_acceptance")
 REF = Path("runs/neg_2026_10_29/v2-evidence_first-r0")
 GROUPS = [f"g{i:03d}" for i in range(1, 11)]
-ARMS = {"rep": "configs/v2-flash.yaml", "a": "configs/v2-flash-gemini-nothink.yaml", "b": "configs/v2-flash-deepseek-norm.yaml"}
+ARMS = {"rep": "configs/runs/v2-flash.yaml", "a": "configs/runs/v2-flash-gemini-nothink.yaml", "b": "configs/runs/v2-flash-deepseek-norm.yaml"}
 TOL = 0.05
 MEASURES = ("subject", "relation", "object", "context", "status", "place")
 

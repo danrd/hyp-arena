@@ -1,7 +1,7 @@
 """Free experiment, part 3: how to share the reading budget of a hypothesis over its searches (plan
 archive/docs/search-2026-11-14.md; rule in specs/search/benchmark-search-2026-11-12.yaml, free_experiments_2026_11_14).
 
-    python -m scripts.search.search_budget_check     # longevity-kg/reviews/argon-2026-11-12/search_budget_check.json, search_orders.json
+    python -m scripts.search.search_budget_check     # longevity-kg/reviews/argon/argon-2026-11-12/search_budget_check.json, search_orders.json
 
 A saved run searches every claim of the card (c1, ...), every analog claim (an1, ...) and every proposed alternative
 (p1, ...) and reads 20 papers of each. Here every search has its candidates ordered as the best free variant so far (top 200
@@ -23,8 +23,8 @@ from scripts.search.search_misses import _esearch
 from scripts.search.search_rerank_check import _terms, _tok, bm25
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 ORDERS = DIR / "search_orders.json"
 PLANS = {"equal_20": {"card": 1, "analog": 1, "alternative": 1},
          "card_x2": {"card": 2, "analog": 1, "alternative": 1},

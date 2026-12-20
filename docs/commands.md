@@ -1,19 +1,19 @@
 # Commands
 
 The command-level reference moved out of the README. Tests: `pip install -e . pytest && python -m pytest tests/`. Runs that
-call models need `ALLOW_PAID=1` and an API key (see [`configs/`](../configs/); [`configs/v2-direct.yaml`](../configs/v2-direct.yaml)
+call models need `ALLOW_PAID=1` and an API key (see [`configs/`](../configs/); [`configs/runs/v2-direct.yaml`](../configs/runs/v2-direct.yaml)
 skips families whose key is not set; the aggregators CometAPI and OpenRouter are supported).
 
-## Method v5 and December validation
+## Method v6.0 (v5 config) and December validation
 
-The working method is selected by [`configs/v5-flash.yaml`](../configs/v5-flash.yaml). See the [method index](method/README.md) for its scoring and versioned components. The stage validation commands and artifact locations are indexed in the [benchmark register](validation/benchmarks/README.md). Inspect available commands with `python -m scripts.validation.validation_suite --help`.
+The working method is selected by [`configs/runs/v5-flash.yaml`](../configs/runs/v5-flash.yaml) (active scorer `hyparena/scoring/rules_v5.py`, `method_version: "v6.0"`, spec [`specs/scoring/v60-method-revision-2026-12-17.yaml`](../specs/scoring/v60-method-revision-2026-12-17.yaml)). See the [method index](method/README.md) for its scoring and versioned components. The stage validation commands and artifact locations are indexed in the [benchmark register](validation/benchmarks/README.md). Inspect available commands with `python -m scripts.validation.validation_suite --help`.
 
 For the biomedical CT.gov expansion, use the [ledger specification](../specs/data/ctgov-ledger-2026-12-12.yaml) and inspect `python -m scripts.data.ctgov_ledger --help` and `python -m scripts.data.ctgov_plan_gate --help`.
 
 ## Frozen registry benchmarks v2 and v2.1
 
 Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The [benchmark protocol](validation/benchmark.md) also describes the original v2 dataset. Texts are private
-(`$KG_DIR/hypothesis_sources`); the public repository holds ids, labels, dates and flags only.
+(`$KG_DIR/hypotheses/sources`); the public repository holds ids, labels, dates and flags only.
 
 - Unit list: `python -m scripts.whole_system.benchmark_v1` (writes `data/benchmark/v2.1_units.json` and prints its sha256)
 - Codex run planning: `python -m scripts.whole_system.codex_benchmark plan --model MODEL`. Use `--benchmark v2` for the original 237-trial run.
@@ -29,9 +29,9 @@ Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The
 
 - Calibration on trials outside the benchmark, in steps: `scripts/whole_system/calibration.py` (pick, units, run, score, score-v3; usage in its docstring)
 - Retrieval evaluation (gold from CT.gov background references and DrugAge): `scripts/search/retrieval_eval.py`
-- Method v3: `configs/v3-flash.yaml` (`method: v3`), with normalize_card/v10 `configs/v3-flash-n10.yaml`; rules in
+- Method v3: `configs/runs/v3-flash.yaml` (`method: v3`), with normalize_card/v10 `configs/runs/v3-flash-n10.yaml`; rules in
   `hyparena/scoring/rules_v3.py` (variants v3, v3.1), `rules_v32.py` (v3.2, applied to saved records), levels in `v3_levels.py`;
-  ASPID over the axes `hyparena/scoring/aspid_v3.py` with `configs/profiles_v3.yaml`
+  ASPID over the axes `hyparena/scoring/aspid_v3.py` with `configs/profiles/profiles_v3.yaml`
 - Rule variants on saved records (no calls): `python -m scripts.whole_system.calibration compare-v32 --steps 4,5`; scores by v3 / v3.1:
   `score-v3 --steps ... --variant v3.1`, sensitivity `--no-stance-as-support`
 - Fresh sample (outcomes labelled by hand-run Argon from our tasks, checked by code and Claude): `scripts/data/fresh_outcomes.py`
@@ -42,7 +42,7 @@ Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The
 - Error analysis (free): `python -m scripts.scoring.error_analysis [--v33]`; ablation: `python -m scripts.common.ablation`; ceiling of the label: `python -m scripts.common.ceiling`
 - Evolution: `python -m hyparena.evolution.evolve_v3 --top 10 --profile evidence --dry` (choice, free); `--mode tune` (доработка) or `--mode free --writer FAMILY` (свободная эволюция), paid behind `ALLOW_PAID=1`
 - Analysis report of a hypothesis (by code, no calls): `python -m hyparena.reports.analyze RUN.json [--unit ID]`; reports on private
-  hypotheses go to `$KG_DIR/hypothesis_sources/analysis/`
+  hypotheses go to `$KG_DIR/hypotheses/sources/analysis/`
 - Indicator checks (four conditions, criteria in `specs/`): extraction gold `scripts/reading/extraction_gold_v3.py`, normaliser
   `scripts/card/normalizer_v8_check.py`, OHF ideas `scripts/scoring/ohf_probe.py`, estimands `python -m scripts.scoring.estimand_check run | score`,
   trend and genetic support `python -m scripts.scoring.trend_genetics_check`
@@ -65,7 +65,7 @@ Frozen revision: [`benchmark-v2.1.yaml`](../specs/data/benchmark-v2.1.yaml). The
 - Graph skeleton with a fake LLM (no real calls): `python -m hyparena.coscientist.demo`
 - Live runs on real models (free OpenRouter models by default): `python -m hyparena.coscientist.live smoke` and `python -m hyparena.coscientist.live run`
   (`--checkpoint runs/state.sqlite` makes a run resumable with `--resume --thread <id>`; `--criteria`, `--card`,
-  `--search europepmc|none`, `--as-of YYYY-MM-DD`). Models: [`configs/models.yaml`](../configs/models.yaml); cheap paid models for
-  small tests: [`configs/paid-test.yaml`](../configs/paid-test.yaml).
+  `--search europepmc|none`, `--as-of YYYY-MM-DD`). Models: [`configs/runs/models.yaml`](../configs/runs/models.yaml); cheap paid models for
+  small tests: [`configs/runs/paid-test.yaml`](../configs/runs/paid-test.yaml).
 - Example data (private): `longevity-kg/external/chatgpt_hypotheses.json`, 27 hypotheses in Russian parsed from a ChatGPT
   dialogue with `scripts/data/parse_chatgpt_hypotheses.py`; load them into a run with `--import-file`.

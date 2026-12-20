@@ -18,7 +18,7 @@ Pool: CT.gov 2023-2026 "aging itself" candidates (ctgov_candidates_2023.yaml) th
 were registered after their primary completion (so the benchmark's prospective rule left them out), and have an outcome
 document: posted results, or a result abstract published after the primary completion (scripts/ctgov_outcomes.papers: no
 protocols or reviews). Labels follow the rules of the benchmark's labels (hyparena/prompts/label_trial_outcome/v1.j2).
-Files live in the private repository: $KG_DIR/hypothesis_sources/calibration/fresh/.
+Files live in the private repository: $KG_DIR/hypotheses/sources/calibration/fresh/.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ import yaml
 
 from scripts.data.ctgov_outcomes import KG, LABELS_SET, _norm, papers, posted_results, source_id
 
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 FRESH = HS / "calibration" / "fresh"
 INPUTS, TASK, REPLY, SHEET = FRESH / "inputs.jsonl", FRESH / "argon_task.md", FRESH / "argon_labels.jsonl", FRESH / "recheck_sheet.md"
 EXPANDED = FRESH / "expanded_candidates.yaml"

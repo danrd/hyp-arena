@@ -1,6 +1,6 @@
 # Новизна
 
-Рабочая конфигурация v5.0 выбирает `v6_rel_pm`. Датированный бенчмарк фиксирует отдельную линию проверки новизны. В офлайн-кандидате v10 связь состояний и идентичность вещества определяет код. Для этой линии используйте датированную спецификацию и реестр решений. [Конфигурация v5](../../configs/v5-flash.yaml) · [Датированный бенчмарк](../../specs/novelty/novelty-dated-benchmark-2026-12-13.yaml) · [Конвенции](../../specs/conventions/judgement-conventions-2026-12-13.yaml) · [Код v10](../../hyparena/novelty/novelty_v10.py)
+Рабочая конфигурация v5.0 выбирает `v6_rel_pm`. Датированный бенчмарк фиксирует отдельную линию проверки новизны. В офлайн-кандидате v10 связь состояний и идентичность вещества определяет код. Для этой линии используйте датированную спецификацию и реестр решений. [Конфигурация v5](../../configs/runs/v5-flash.yaml) · [Датированный бенчмарк](../../specs/novelty/novelty-dated-benchmark-2026-12-13.yaml) · [Конвенции](../../specs/conventions/judgement-conventions-2026-12-13.yaml) · [Код v10](../../hyparena/novelty/novelty_v10.py)
 
 Мануал этапа «Новизна» — шестого этапа схемы метода ([схема](schemes/flow_full.png)). Сводный мануал метода
 ([`docs/method/manual.md`](manual.md)) — сжатая агрегация мануалов этапов; новизна в нём — раздел 7. Как этап
@@ -68,7 +68,7 @@ $$N_{\text{score}} = \text{lo}_g + (\text{hi}_g - \text{lo}_g) \cdot N_{\text{bi
 
 ## 4. Как проверено (3-слойный бенчмарк из 330 кейсов)
 
-Полная спецификация и отклонённые альтернативы: [`specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml`](../../specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml), приватный архив в `longevity-kg/reviews/novelty-v52-expanded-benchmark-2026-12-07/`.
+Полная спецификация и отклонённые альтернативы: [`specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml`](../../specs/novelty/novelty-v52-continuous-benchmark-2026-12-07.yaml), приватный архив в `longevity-kg/reviews/benchmarks/novelty-v52-expanded-benchmark-2026-12-07/`.
 
 | Слой бенчмарка | Что проверялось | Результат |
 |---|---|---|

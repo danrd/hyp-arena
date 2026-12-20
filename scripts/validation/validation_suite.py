@@ -8,7 +8,7 @@ benchmarks.
 Usage:
     python -m scripts.validation.validation_suite build-traps-registry \
         --kg-dir ../longevity-kg \
-        --out-dir ../longevity-kg/reviews/unified-traps-registry-2026-12-15
+        --out-dir ../longevity-kg/reviews/benchmarks/unified-traps-registry-2026-12-15
 
     python -m scripts.validation.validation_suite verify --kg-dir ../longevity-kg
 """

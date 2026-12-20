@@ -1,6 +1,6 @@
 """Argon pack 6: a second reader of I (specs/alternatives/informativeness-check-2026-11-08.yaml). Free (no model calls).
 
-    python -m scripts.argon.pack6_informativeness build     # -> longevity-kg reviews/argon-2026-11-08/pack_6_task.json + pack_6_key.json
+    python -m scripts.argon.pack6_informativeness build     # -> longevity-kg reviews/argon/argon-2026-11-08/pack_6_task.json + pack_6_key.json
 """
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from hyparena.scoring import rules_v32 as r32
 from hyparena.card.models import Claim
 from scripts.common.v34_check import CAL, PROS, parts
 
-DIR = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+DIR = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 INSTRUCTIONS = """You are reviewing how informative a planned experiment is, the way a methodologist would.
 
 Each item is a registered clinical trial (the registry text as given) and the ALTERNATIVE EXPLANATIONS a model proposed:

@@ -28,7 +28,7 @@ import yaml
 from scripts.data.ctgov_outcomes import KG
 from scripts.whole_system.benchmark_v1 import VERSION
 
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 ROOT = Path(__file__).resolve().parents[2]
 UNITS = ROOT / "data" / "benchmark" / f"{VERSION}_units.json"
 TEXTS = HS / f"benchmark_{VERSION}_texts.jsonl"
@@ -275,7 +275,7 @@ def baseline(units: list[dict] | None = None) -> dict:
 
 
 # --- dry run ---------------------------------------------------------------------------------------------------------------
-def dry(limit: int | None = None, config: str = "configs/v2-flash.yaml") -> dict:
+def dry(limit: int | None = None, config: str = "configs/runs/v2-flash.yaml") -> dict:
     """The pipeline with the fake LLM on every unit, each as of its own date: counts calls per role and the tokens of the
     prompts actually built (the fake answers are short, so output tokens come from the earlier paid run, below)."""
     from hyparena.pipeline import run as v2
@@ -313,7 +313,7 @@ def sample(n: int = 20, seed: int = 0, config: str = "configs/v2-gemma31free.yam
         row = {"id": t["id"], "card": bool(card), "claims": len(card.claims) if card else 0, "problems": problems,
                "norm_calls": len(norm), "norm_in": sum(c.get("tokens_in") or 0 for c in norm), "norm_out": sum(c.get("tokens_out") or 0 for c in norm)}
         if card:
-            res = v2([t["text"]], writer="human_registry", config="configs/v2-flash.yaml", fake=True, as_of=t["as_of"], max_calls=60,
+            res = v2([t["text"]], writer="human_registry", config="configs/runs/v2-flash.yaml", fake=True, as_of=t["as_of"], max_calls=60,
                      verifiers=["deepseek"], cards=[card.model_dump(by_alias=True)])
             ll = [c for c in res["calls"] if c.get("kind") == "llm"]
             row.update(outcome=res["items"][0]["outcome"], calls=dict(Counter(c["role"] for c in ll)),
@@ -340,7 +340,7 @@ def pilot_units(n: int = 6, seed: int = 1, extra: int = 0) -> list[dict]:
 
 
 def pilot(n: int = 6, extra: int = 0, tag: str = "", only: set | None = None) -> dict:
-    """Paid (ALLOW_PAID=1): the whole method v2 of B1 (configs/v2-flash.yaml) on `n` trials outside the benchmark, each as of
+    """Paid (ALLOW_PAID=1): the whole method v2 of B1 (configs/runs/v2-flash.yaml) on `n` trials outside the benchmark, each as of
     its own date, plus the gpt-4o card of each text (configs/v2-gpt4o.yaml), to look at by hand before the main run."""
     from hyparena.card.normalizer import normalize
     from hyparena.pipeline import _client, run as v2
@@ -351,7 +351,7 @@ def pilot(n: int = 6, extra: int = 0, tag: str = "", only: set | None = None) ->
     gclient, gfam = _client("configs/v2-gpt4o.yaml", False, 4 * len(texts))
     out = []
     for t in texts:
-        res = v2([t["text"]], writer="human_registry", config="configs/v2-flash.yaml", as_of=t["as_of"], max_calls=60, verifiers=["deepseek"])
+        res = v2([t["text"]], writer="human_registry", config="configs/runs/v2-flash.yaml", as_of=t["as_of"], max_calls=60, verifiers=["deepseek"])
         log: list = []
         card4o, problems4o = normalize(gclient, gfam[0], t["text"], "H-0001", log=log)
         out.append({"id": t["id"], "as_of": t["as_of"], "b1": res, "gpt4o_card": card4o.model_dump(by_alias=True) if card4o else None,

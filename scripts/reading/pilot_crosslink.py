@@ -21,7 +21,7 @@ from scripts.common.reread_v11 import CONFIG, items
 from scripts.reading.split_reader import relabel
 from scripts.common.v34_check import CAL, PROS
 
-ARGON = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+ARGON = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 OUT = PROS / "pilot_crosslink.json"
 BATCH = 10
 

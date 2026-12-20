@@ -8,17 +8,17 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 
 | Module | What it does |
 |---|---|
-| [`pipeline`](pipeline.py) | The method end to end: texts → card → search and reading → records → the rules of the config's method (`method: v4` in [`configs/v4-flash.yaml`](../configs/v4-flash.yaml); `method: v3` and `v2` kept for earlier runs) → indicators → aggregation under each preference profile ([`docs/method/manual.md`](../docs/method/manual.md)). |
+| [`pipeline`](pipeline.py) | The method end to end: texts → card → search and reading → records → the rules of the config's method (`method: v4` in [`configs/runs/v4-flash.yaml`](../configs/runs/v4-flash.yaml); `method: v3` and `v2` kept for earlier runs) → indicators → aggregation under each preference profile ([`docs/method/manual.md`](../docs/method/manual.md)). |
 | [`prespec`](prespec.py) | Specifications fixed before the data are read (test plan A4). |
 | [`rank`](rank.py) | Ranking of verified cards (our method): admission → gate → known-result check → rule-based indicators → aggregation under each preference profile → candidates robust across profiles. No LLM here: ... |
-| [`short_ids`](short_ids.py) | Short ids of hypotheses (H01, H02, ...; versions H49д, H49д2), kept in the hypothesis database. |
+| [`short_ids`](tools/short_ids.py) | Short ids of hypotheses (H01, H02, ...; versions H49д, H49д2), kept in the hypothesis database. |
 
 ## `card/` — Stage: the hypothesis card (model, normaliser, entities, contexts, canonical wording)
 
 | Module | What it does |
 |---|---|
 | [`canonical`](card/canonical.py) | Canonical wording of what a normalizer writes: dose, age at the start (also ranges), intervention names without a route word, the organism as the object of a lifespan or healthspan claim. |
-| [`contexts`](card/contexts.py) | Context flags for evidence records: disease models, progeroid and short-lived strains, special diets (configs/disease_models.yaml). Which strain a study used is in the text; what the strain means ... |
+| [`contexts`](card/contexts.py) | Context flags for evidence records: disease models, progeroid and short-lived strains, special diets (configs/reference/disease_models.yaml). Which strain a study used is in the text; what the strain means ... |
 | [`entities`](card/entities.py) | Identifiers for the compounds of a card (card spec 4: "id optional at normalization; resolved later"). |
 | [`lifespan`](card/lifespan.py) | `late_start` (card spec 8a; tables and lookup rule: Data_Sources 19): the age at the start of the intervention as a fraction of the median lifespan of controls, capped at 1. An exact age ("600 ... |
 | [`llm`](card/llm.py) | One structured LLM call: render a template, parse the JSON, validate it, and ask again with the reasons when it does not pass (at most `rounds` attempts). Every attempt is appended to `log` when ... |
@@ -50,13 +50,13 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 |---|---|
 | [`aggregate`](scoring/aggregate.py) | Aggregation of per-criterion ratings without explicit weights. Based on the method of randomized aggregated indicators (МРСП, part of Hovanov's АСПИД methodology; international analogue: SMAA) and ... |
 | [`aspid`](scoring/aspid.py) | Aggregation of rule-based indicators under an ordinal importance order: МРСП / АСПИД (Hovanov) in its SMAA-2 form (Lahdelma, Salminen; implementation after Tervonen, Lahdelma 2007). Implements ... |
-| [`aspid_v3`](scoring/aspid_v3.py) | ASPID over the axes of method v3 / v4 (`configs/profiles_v3.yaml`). |
+| [`aspid_v3`](scoring/aspid_v3.py) | ASPID over the axes of method v3 / v4 (`configs/profiles/profiles_v3.yaml`). |
 | [`expert`](scoring/expert.py) | Expert layer (card spec 7a; Aggregation_Spec 6a): expert decisions kept apart from the declared and verified layers. What each decision does: - with a `source` on a claim (or a rejected ... |
 | [`indicators`](scoring/indicators.py) | Rule-based indicators for the aggregation (card spec, section 8a), computed from the declared card and its verified layer. Every value is a fact derived from the card or `None` (unknown); unknowns ... |
 | [`rules`](scoring/rules.py) | Deterministic rules over the card (no LLM): validation, admission, claim statuses, the evidence profile and the known-result check (card spec sections 4a, 7, 8, 10). |
 | [`rules_v3`](scoring/rules_v3.py) | Method v3 rules (archive/docs/spec/method-v3.md, sections 3-6 and 9): record weight on ordinal scales, link strength, the gate, plausibility P, scope W, informativeness I, promise V = P x W x I, ... |
 | [`rules_v32`](scoring/rules_v32.py) | Method v3.2–v3.13 (method-v3.md section 13, user decision 2026-11-06): continuous scores, so that hypotheses whose links are all "weak" are still told apart. Applied offline to saved records; runs ... |
-| [`rules_v4`](scoring/rules_v4.py) | Method v4.0 rules ([`docs/method/changelog-v4.0.md`](../docs/method/changelog-v4.0.md), [`specs/scoring/v40-calibration-2026-11-27.yaml`](../specs/scoring/v40-calibration-2026-11-27.yaml)): role-aware chain (`background` excluded from M2 with separate `refuted_background` gate), `enforce_relation_to_claim`, `ground_discrimination_v4` loophole cap, and weak-link `min_readiness_score` + `resource_tier`. |
+| [`rules_v4`](scoring/rules_v4.py) | Method v4.0 rules ([`archive/docs/method/changelog-v4.0.md`](../archive/docs/method/changelog-v4.0.md), [`specs/scoring/v40-calibration-2026-11-27.yaml`](../specs/scoring/v40-calibration-2026-11-27.yaml)): role-aware chain (`background` excluded from M2 with separate `refuted_background` gate), `enforce_relation_to_claim`, `ground_discrimination_v4` loophole cap, and weak-link `min_readiness_score` + `resource_tier`. |
 | [`trend_genetics`](scoring/trend_genetics.py) | Two indicators from public data, no model calls (specs/scoring/trend-genetics-2026-11-06.yaml): |
 | [`v3_extra`](scoring/v3_extra.py) | Additional indicators of a v3 result, computed by code from the card and the saved records (no model calls), for the lower tiers of the ASPID profiles over the v3 axes ... |
 | [`v3_levels`](scoring/v3_levels.py) | Ordinal scales of method v3 and their weights (archive/docs/spec/method-v3.md, section 3). |
@@ -138,7 +138,7 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 | [`gemini_native_runner`](llm/gemini_native_runner.py) | Gemini through its native `generateContent` endpoint (by default CometAPI's copy of it), with the `generate(prompt) -> str` interface of llm_kit's runners. Not through the OpenAI-compatible ... |
 | [`judges`](llm/judges.py) | Judge pool and the independence rule: judges must not share a family with the text's writer. |
 | [`prompts`](llm/prompts.py) | Prompt rendering from `prompts/<name>/<version>.j2` (same layout as llm_kit.PromptBuilder blocks). |
-| [`providers`](llm/providers.py) | Build the LLM client and judge pool from configs/models.yaml. |
+| [`providers`](llm/providers.py) | Build the LLM client and judge pool from configs/runs/models.yaml. |
 | [`structured`](llm/structured.py) | Structured replies: ask for JSON, validate it, and ask again with the reasons when it is wrong. |
 
 ## `tools/` — Data sources and connectors (PubMed, PMC, DrugAge, MeSH, ChEBI, trials, ...)

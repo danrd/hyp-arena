@@ -15,7 +15,7 @@ Systems (the same claim and the same abstracts, as our reader saw them):
   v16, v16_2  two runs of verify_claim/v16: v14's class rule, the outcome the claim's own or a narrower measure of it.
 
     python -m scripts.reading.bench_reading losses                       # free, after a v13_trace run
-Outputs: longevity-kg/reviews/argon-2026-11-12/bench_reading_<system>.json, bench_reading_score.json.
+Outputs: longevity-kg/reviews/argon/argon-2026-11-12/bench_reading_<system>.json, bench_reading_score.json.
 """
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ from pathlib import Path
 from scripts.common.reread_v11 import CONFIG, items
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
 PRICE = {"deepseek": (0.15, 0.6), "google": (1.5, 9.0)}      # USD per M tokens off-peak (DeepSeek x2 on weekdays 01-04, 06-10 UTC)
 PACK = "pack_16"             # --pack 25: the fresh gold of specs/reading/class-findings-2026-11-15.yaml (outcome links only)
 SYSTEMS = ("v9", "v13", "base_a", "v13_trace", "v14", "v15", "v16", "v16_2", "v17", "v17_2", "v18", "v18_2", "v19", "v19_2", "v20", "v20_2", "v21", "v21_2", "skel", "skel_2")
@@ -315,7 +315,7 @@ if __name__ == "__main__":
     ap.add_argument("--pack", choices=["16", "25"], default="16")
     a = ap.parse_args()
     if a.pack == "25":
-        PACK, DIR = "pack_25", KG / "reviews" / "argon-2026-11-15"
+        PACK, DIR = "pack_25", KG / "reviews" / "argon" / "argon-2026-11-15"
     if a.cmd == "losses":
         print(json.dumps(losses(a.system or TRACE), indent=1, default=str))
     else:

@@ -226,7 +226,7 @@ def main() -> None:
     parser.add_argument("--model", required=True, help="Pinned Codex model ID, shared by both arms")
     parser.add_argument("--effort", default="medium")
     parser.add_argument("--codex", default="codex")
-    parser.add_argument("--config", type=Path, default=ROOT / "configs/v3-flash-n10.yaml")
+    parser.add_argument("--config", type=Path, default=ROOT / "configs/runs/v3-flash-n10.yaml")
     parser.add_argument("--benchmark", choices=("v2", VERSION), default=VERSION)
     parser.add_argument("--texts", type=Path)
     parser.add_argument("--out", type=Path)
@@ -239,7 +239,7 @@ def main() -> None:
     args.config = args.config.resolve()
     args.out = args.out or ROOT / f"runs/codex-benchmark-{args.benchmark}"
     texts = args.texts or (Path(os.environ.get("KG_DIR", ROOT.parent / "longevity-kg"))
-                           / f"hypothesis_sources/benchmark_{args.benchmark}_texts.jsonl")
+                           / f"hypotheses/sources/benchmark_{args.benchmark}_texts.jsonl")
     cases, texts_sha, units_sha = load_cases(texts, args.benchmark)
     if args.limit is not None:
         random.Random(0).shuffle(cases)

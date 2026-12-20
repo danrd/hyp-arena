@@ -15,7 +15,7 @@ from collections import Counter
 
 from scripts.data.ctgov_outcomes import KG
 
-CAL = KG / "hypothesis_sources" / "calibration"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 OUT = CAL / "estimand_v1.json"
 ATTRS = {"population": ("healthy_older", "older_with_condition", "other"),
          "intervention": ("specified", "named_only"),
@@ -61,7 +61,7 @@ def texts() -> list[dict]:
 def run() -> None:
     from hyparena.card.llm import ask
     from hyparena.llm.providers import build_client
-    client, _, _ = build_client("configs/v3-flash.yaml", max_calls=200)
+    client, _, _ = build_client("configs/runs/v3-flash.yaml", max_calls=200)
     done = json.loads(OUT.read_text()) if OUT.exists() else {}
     for t in texts():
         for fam in FAMILIES:

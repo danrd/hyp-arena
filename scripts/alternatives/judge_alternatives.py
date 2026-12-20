@@ -17,7 +17,7 @@ from scripts.argon.pack6_analysis import D, SUP, wkappa
 from scripts.argon.pack6_informativeness import DIR as ARGON
 from scripts.common.v34_check import PROS, parts
 
-CONFIG = "configs/v3-flash-n10.yaml"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 TEMPLATE = ("judge_alternatives", os.environ.get("JUDGE_VERSION", "v2"))   # v1 = the first dev run
 LEVELS = ("eliminated", "weakened", "unchanged")
 

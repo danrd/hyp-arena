@@ -115,7 +115,7 @@ def _extra(card: HypothesisCard, as_of: Optional[str] = None) -> dict:
     return out
 
 
-def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yaml", fake: bool = False,
+def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v2.yaml", fake: bool = False,
         as_of: Optional[str] = None, K: int = 10000, k_top: int = 3, max_calls: int = 400, workers: int = 4,
         normalizer_family: str = "google", on_stage=lambda msg: None, expert=None,
         verifiers: Optional[list[str]] = None, cards: Optional[list[Optional[dict]]] = None,
@@ -182,10 +182,36 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
     impl_version = cfg_extra.get("implementation_version", "v2" if v4_or_v5 else "v1")
     novelty_version = cfg_extra.get("novelty_version", "v6_rel_pm" if method == "v5" else "v34")
     from hyparena.reading import verifier as _verifier
+    _prev_read_batch = _verifier.READ_BATCH
     _verifier.READ_BATCH = int(cfg_extra.get("read_batch") or 0)          # papers per reader call (`read_batch`; 0 = all at once)
     cross_link = bool(cfg_extra.get("cross_link"))                      # claims also read the other searches' papers (hyparena/reading/cross_link.py)
     from hyparena.scoring import rules as _rules
+    _prev_graded_context = _rules.GRADED_CONTEXT
     _rules.GRADED_CONTEXT = cfg_extra.get("admission") == "graded"     # `admission: graded` in the config
+    try:
+        return _run_body(
+            texts=texts, origins=origins, cards=cards, families=families, writer=writer, verifiers=verifiers,
+            normalizer_family=normalizer_family, client=client, config=config, cfg_extra=cfg_extra,
+            search_mode=search_mode, method=method, v3_like=v3_like, v4_or_v5=v4_or_v5, medcpt_top_k=medcpt_top_k,
+            norm_version=norm_version, legacy=legacy, norm_runs=norm_runs, verify_version=verify_version,
+            proposal_version=proposal_version, impl_version=impl_version, novelty_version=novelty_version,
+            cross_link=cross_link, sources=sources, source_http=source_http, layer=layer, as_of=as_of,
+            fake=fake, K=K, k_top=k_top, dedup=dedup, check_alternatives=check_alternatives,
+            informativeness=informativeness, workers=workers, started=started, spec_entry=spec_entry,
+            iset=iset, on_stage=on_stage,
+        )
+    finally:
+        _verifier.READ_BATCH = _prev_read_batch
+        _rules.GRADED_CONTEXT = _prev_graded_context
+
+
+def _run_body(
+    *, texts, origins, cards, families, writer, verifiers, normalizer_family, client, config, cfg_extra,
+    search_mode, method, v3_like, v4_or_v5, medcpt_top_k, norm_version, legacy, norm_runs, verify_version,
+    proposal_version, impl_version, novelty_version, cross_link, sources, source_http, layer, as_of,
+    fake, K, k_top, dedup, check_alternatives, informativeness, workers, started, spec_entry, iset, on_stage,
+) -> dict:
+    from hyparena.scoring import rules as _rules
     log: list = []
     checker = next((f for f in (verifiers or families) if f != writer), (verifiers or families)[0])
     pool = ThreadPoolExecutor(max_workers=workers)
@@ -365,32 +391,115 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
     pool.shutdown()
     if source_http is not None:
         source_http.close()
-    gap = []
-    try:
-        ranking = rank(triples, K=K, k_top=k_top, prefer=ex.preferences(layer)) if triples else None
-    except InfeasiblePreferences as e:                  # criterion_gap: report the conflict, rank without the choices
-        gap = [vars(c) for c in e.conflicting]
-        ranking = rank(triples, K=K, k_top=k_top)
-    for x in items:
-        if "outcome" in x:
-            continue
-        cid = x["card"].id
-        x["outcome"] = ("filtered" if ranking and cid in ranking.filtered else "known_result"
-                        if ranking and cid in ranking.known_results else "ranked")
-        if ranking and cid in ranking.values:
-            x["indicators"] = ranking.values[cid]
-    # a dedicated search per open checklist alternative, only for strong hypotheses (spec 8c, before debates)
-    strong = {h for r in (ranking.by_profile.values() if ranking else []) for h, p in r.p_topk.items() if p >= 0.5}
-    for x in items:
-        if check_alternatives and legacy and x.get("verification") and x["card"].id in strong and x["outcome"] == "ranked":
-            alternatives.deep_check(client, checker, x["card"], x["verification"], as_of=as_of,
-                                    avoid=frozenset({writer}), log=log)
     view = lambda r: {"order": r.order, "expected": r.expected, "std": r.std, "quantiles": r.quantiles,
                       "p_topk": r.p_topk, "p_best": r.p_best, "pairwise": r.pairwise,
                       "rank_acceptability": r.rank_acceptability, "central_weights": r.central_weights,
                       "confidence": r.confidence, "meta": r.meta}
-    profiles = {name: view(r) for name, r in ranking.by_profile.items()} if ranking else {}
-    autonomous = {name: view(r) for name, r in ranking.autonomous.items()} if ranking else {}
+    gap = []
+    if method == "v5":
+        from hyparena.novelty import novelty_v34 as _nv34
+        from hyparena.scoring import aspid_v3, v3_extra
+
+        v5_prof_defs = aspid_v3.load(aspid_v3.PROFILES_V5)
+        v5_ind_ids: list[str] = list(dict.fromkeys(i for _, ids in v5_prof_defs.values() for i in ids))
+        v5_specs = [aspid_v3.SPECS[i] for i in v5_ind_ids]
+        v5_prof_objs = {n: p for n, (p, _) in v5_prof_defs.items()}
+        meta_profiles = {n: {"tiers": p.tiers, "version": p.version, "description": p.description}
+                         for n, p in v5_prof_objs.items()}
+        meta_indicators = [{"id": s.id, "kind": s.kind, "levels": list(s.levels), "bounds": list(s.bounds),
+                            "note": s.note} for s in v5_specs]
+        meta_indicator_set = {"sha256": ind.set_hash(v5_specs, v5_prof_objs), "ids": v5_ind_ids}
+        diag_ids = v5_ind_ids
+
+        v5_inputs: dict[str, tuple[dict, dict]] = {}
+        filtered_map: dict[str, str] = {}
+        known_results_list: list[str] = []
+        for x in items:
+            if "outcome" in x or "v5" not in x:
+                continue
+            card = x["card"]
+            cid = card.id
+            v5d = x["v5"]
+            ex_v5 = v3_extra.extras(
+                card,
+                x["verification"].claims,
+                x.get("v3") or {"weights": {}},
+                as_of=as_of or "",
+                variant="v3.1",
+                implementation=x.get("implementation_readiness"),
+                claim_aligned=True,
+                experiment_text=x["text"],
+            )
+            ex_v5["feasibility"] = v5d["feasibility"]
+            ex_v5["adequacy"] = v5d["adequacy"]
+            ex_v5["chain_state"] = v5d["chain_state"]
+            ex_v5["support_share"] = v5d["support_share"]
+            ex_v5["ai_role"] = getattr(card, "ai_role", None) or (x.get("extra") or {}).get("ai_role")
+            nv52 = x.get("novelty_v52")
+            if isinstance(nv52, dict):
+                ex_v5["N"] = nv52.get("novelty_label")
+                ex_v5["N_score"] = nv52.get("novelty_score")
+            else:
+                ex_v5["N"] = _nv34.novelty(card, x["verification"].claims)
+            if (x.get("extra") or {}).get("hype_momentum") is not None:
+                ex_v5["hype_momentum"] = x["extra"]["hype_momentum"]
+            elif (x.get("extra") or {}).get("trend_pubmed") is not None:
+                ex_v5["trend_pubmed"] = x["extra"]["trend_pubmed"]
+
+            x["indicators"] = aspid_v3.values_of(v5d, ex_v5)
+            v5_inputs[cid] = (v5d, ex_v5)
+            if v5d.get("gate") != "pass":
+                x["outcome"] = "filtered"
+                filtered_map[cid] = v5d.get("gate_reason") or "filtered"
+            else:
+                x["outcome"] = "ranked"
+
+        ranked_objs = {}
+        for pname in v5_prof_defs:
+            r_obj = aspid_v3.rank_v5(v5_inputs, pname, K=K, seed=0, k_top=k_top)
+            if r_obj is not None:
+                ranked_objs[pname] = r_obj
+        profiles = {name: view(r) for name, r in ranked_objs.items()}
+        autonomous = dict(profiles)
+        passed_ids = [cid for cid, (v5d, _) in v5_inputs.items() if v5d.get("gate") == "pass"]
+        robust_ids = (
+            sorted(h for h in passed_ids if all(r.p_topk.get(h, 0.0) >= 0.5 for r in ranked_objs.values()))
+            if ranked_objs else []
+        )
+        expert_skipped = []
+    else:
+        try:
+            ranking = rank(triples, K=K, k_top=k_top, prefer=ex.preferences(layer)) if triples else None
+        except InfeasiblePreferences as e:                  # criterion_gap: report the conflict, rank without the choices
+            gap = [vars(c) for c in e.conflicting]
+            ranking = rank(triples, K=K, k_top=k_top)
+        for x in items:
+            if "outcome" in x:
+                continue
+            cid = x["card"].id
+            x["outcome"] = ("filtered" if ranking and cid in ranking.filtered else "known_result"
+                            if ranking and cid in ranking.known_results else "ranked")
+            if ranking and cid in ranking.values:
+                x["indicators"] = ranking.values[cid]
+        # a dedicated search per open checklist alternative, only for strong hypotheses (spec 8c, before debates)
+        strong = {h for r in (ranking.by_profile.values() if ranking else []) for h, p in r.p_topk.items() if p >= 0.5}
+        for x in items:
+            if check_alternatives and legacy and x.get("verification") and x["card"].id in strong and x["outcome"] == "ranked":
+                alternatives.deep_check(client, checker, x["card"], x["verification"], as_of=as_of,
+                                        avoid=frozenset({writer}), log=log)
+        profiles = {name: view(r) for name, r in ranking.by_profile.items()} if ranking else {}
+        autonomous = {name: view(r) for name, r in ranking.autonomous.items()} if ranking else {}
+        meta_profiles = {n: {"tiers": p.tiers, "version": p.version, "description": p.description}
+                         for n, p in load_profiles().items()}
+        meta_indicators = [{"id": s.id, "kind": s.kind, "levels": list(s.levels), "bounds": list(s.bounds),
+                            "note": s.note} for s in ind.INDICATORS]
+        meta_indicator_set = {"sha256": iset, "ids": [s.id for s in ind.INDICATORS]}
+        diag_ids = [s.id for s in ind.INDICATORS]
+        robust_ids = ranking.robust if ranking else []
+        expert_skipped = [vars(c) for c in ranking.expert_skipped] if ranking else []
+        filtered_map = ranking.filtered if ranking else {}
+        known_results_list = ranking.known_results if ranking else []
+
     result = {"meta": {"created": time.strftime("%Y-%m-%dT%H:%M:%S"), "seconds": round(time.time() - started),
                      "calls": client.calls, "failures": client.failures, "families": families, "writer": writer,
                      "verifiers": verifiers or families, "config": config, "cards_reused": cards is not None, "search": search_mode,
@@ -399,11 +508,9 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                          "propose_alternatives_version": proposal_version} if v3_like else {}),
                      **({"external_sources": True} if sources is not None else {}),
                      "as_of": as_of, "fake": fake, "k_top": k_top, **({"spec": spec_entry} if spec_entry else {}),
-                     "indicator_set": {"sha256": iset, "ids": [s.id for s in ind.INDICATORS]},
-                     "profiles": {n: {"tiers": p.tiers, "version": p.version, "description": p.description}
-                                  for n, p in load_profiles().items()},
-                     "indicators": [{"id": s.id, "kind": s.kind, "levels": list(s.levels), "bounds": list(s.bounds),
-                                     "note": s.note} for s in ind.INDICATORS]},
+                     "indicator_set": meta_indicator_set,
+                     "profiles": meta_profiles,
+                     "indicators": meta_indicators},
             "items": [{"id": x["id"], "text": x["text"], "origin": x["origin"], "outcome": x["outcome"],
                        "duplicate_of": x.get("duplicate_of"), "repeats": x.get("repeats", 0),
                        "problems": x["problems"], "expert": ex.opinions(layer, x["id"]),
@@ -415,21 +522,22 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/v2.yam
                        **({"v3": x["v3"], "v3_alternatives": x.get("v3_alternatives", {})} if "v3" in x else {}),
                        **({"v4": x["v4"]} if "v4" in x else {}),
                        **({"v5": x["v5"]} if "v5" in x else {}),
+                       **({"novelty_v52": x["novelty_v52"]} if "novelty_v52" in x else {}),
                        **({"external_dossier": x["external_dossier"]} if "external_dossier" in x else {}),
                        **({"paper_outcomes": x["paper_outcomes"]} if "paper_outcomes" in x else {}),
                        **({"implementation_readiness": x["implementation_readiness"]} if "implementation_readiness" in x else {}),
                        **({"cross_link": x["cross_link"]} if "cross_link" in x else {})} for x in items],
-            "ranking": profiles, "robust": ranking.robust if ranking else [],
+            "ranking": profiles, "robust": robust_ids,
             **unranked_lists(items),
             "proximity": [r.as_dict() for r in rels], "variant_groups": proximity.variant_groups(rels),
             "ranking_autonomous": autonomous, "criterion_gap": gap,
-            "expert_skipped": [vars(c) for c in ranking.expert_skipped] if ranking else [],
-            "filtered": ranking.filtered if ranking else {}, "known_results": ranking.known_results if ranking else [],
+            "expert_skipped": expert_skipped,
+            "filtered": filtered_map, "known_results": known_results_list,
             "calls": log}
     from hyparena.reports.usage import summarize as _usage
-    result["usage"] = _usage(log)                       # calls, tokens, seconds and USD per stage (configs/prices.yaml)
+    result["usage"] = _usage(log)                       # calls, tokens, seconds and USD per stage (configs/runs/prices.yaml)
     result["top_distinct"] = diversity.top_distinct(result, result["proximity"])
-    result["meta"]["diagnostics"] = diagnostics.pool_diagnostics(result["items"], result["ranking"], [s.id for s in ind.INDICATORS])
+    result["meta"]["diagnostics"] = diagnostics.pool_diagnostics(result["items"], result["ranking"], diag_ids)
     return result
 
 
@@ -578,7 +686,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--paste", required=True, help="text file with hypotheses (numbered or separated by blank lines)")
     ap.add_argument("--writer", default="unknown")
-    ap.add_argument("--config", default="configs/v2.yaml")
+    ap.add_argument("--config", default="configs/runs/v2.yaml")
     ap.add_argument("--normalizer-family", default="google")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--as-of", default=None)

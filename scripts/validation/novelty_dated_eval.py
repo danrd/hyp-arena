@@ -296,7 +296,7 @@ def main() -> None:
     r = sub.add_parser("run")
     r.add_argument("--cases", type=Path, nargs="+", required=True)
     r.add_argument("--out", type=Path, required=True)
-    r.add_argument("--config", default="configs/v5-flash.yaml")
+    r.add_argument("--config", default="configs/runs/v5-flash.yaml")
     r.add_argument("--family", default="deepseek")
     r.add_argument("--version", default="v9_candidates_class")
     r.add_argument("--workers", type=int, default=6)

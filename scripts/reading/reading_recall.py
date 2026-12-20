@@ -12,7 +12,7 @@ from hyparena.scoring import rules_v3 as r3
 from hyparena.scoring import rules_v32 as r32
 from scripts.common.v34_check import CAL, PROS, parts
 
-ARGON = CAL.parents[1] / "reviews" / "argon-2026-11-08"
+ARGON = CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08"
 
 
 def lost_reasons() -> dict:

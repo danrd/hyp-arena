@@ -8,7 +8,7 @@ pipeline never reads.
 
 Two sets: `clean` (results public after the cutoff of every model used, for comparisons with baselines) and
 `historical` (models may know the results: for our system only, whose evidence is cut at T). Models are chosen
-by cutoff <= T (configs/model_cutoffs.yaml; heuristic cutoff = release date - 6 months). The leakage probe is
+by cutoff <= T (configs/runs/model_cutoffs.yaml; heuristic cutoff = release date - 6 months). The leakage probe is
 not used.
 
 Metrics: AUC (supports vs the rest), Spearman correlation of the score with the effect size, precision@k, and
@@ -31,7 +31,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 OUTCOMES = ROOT / "data" / "backtest" / "outcomes_itp_citp.yaml"
-CUTOFFS = ROOT / "configs" / "model_cutoffs.yaml"
+CUTOFFS = ROOT / "configs" / "runs" / "model_cutoffs.yaml"
 OUT = ROOT / "data" / "backtest"
 ORDER = {"harmful": 0, "no_effect": 1, "supports": 2}
 

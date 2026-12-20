@@ -1,7 +1,7 @@
 """Leakage probe: which backtest items does each judge model already know the outcome of?
 
     python -m hyparena.whole_system.leakage --pool data/backtest/itp_<T>.json --labels data/backtest/itp_<T>_labels.json \
-        --config configs/paid-test.yaml --out data/backtest/itp_<T>_known.json   [--fake] [--families a,b]
+        --config configs/runs/paid-test.yaml --out data/backtest/itp_<T>_known.json   [--fake] [--families a,b]
 
 Each enabled model is asked, item by item, whether the claim was tested and what the result was. An item is
 "known" to a family if the model names the correct outcome (supported for label 1, refuted for label 0)

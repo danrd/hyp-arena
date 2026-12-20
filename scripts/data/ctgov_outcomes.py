@@ -25,9 +25,9 @@ import yaml
 
 KG = Path(os.environ.get("KG_DIR", "/home/user/longevity-kg"))
 SUFFIX = f"_{os.environ['CTGOV_BATCH']}" if os.environ.get("CTGOV_BATCH") else ""   # see scripts/data/hypothesis_sources_ctgov.py
-CAND = KG / "hypothesis_sources" / f"ctgov_candidates{SUFFIX}.yaml"
-INPUTS = KG / "hypothesis_sources" / f"ctgov_outcome_inputs{SUFFIX}.jsonl"
-LABELS = KG / "hypothesis_sources" / f"ctgov_outcomes{SUFFIX}.yaml"
+CAND = KG / "hypotheses" / "sources" / f"ctgov_candidates{SUFFIX}.yaml"
+INPUTS = KG / "hypotheses" / "sources" / f"ctgov_outcome_inputs{SUFFIX}.jsonl"
+LABELS = KG / "hypotheses" / "sources" / f"ctgov_outcomes{SUFFIX}.yaml"
 SHEET = KG / "recheck" / f"ctgov_outcomes_recheck_sheet{SUFFIX}.md"   # the report itself is ctgov_outcomes_recheck.md
 MAX_PAPERS, MAX_CHARS = 3, 6000
 PRICE_IN, PRICE_OUT = 0.15, 0.6          # DeepSeek V4.1 Flash, USD per M tokens (CometAPI catalogue 2026-10-29; x2 in its weekday peak hours)
@@ -133,7 +133,7 @@ def verify_quote(r: dict, row: dict) -> bool:
     return bool(src) and bool(r.get("quote")) and _norm(r["quote"]) in _norm(src["text"])
 
 
-def run(config: str = "configs/v2-flash.yaml", family: str = "deepseek", max_calls: int = 700) -> dict:
+def run(config: str = "configs/runs/v2-flash.yaml", family: str = "deepseek", max_calls: int = 700) -> dict:
     from hyparena.llm.prompts import render
     from hyparena.llm.providers import build_client
     from hyparena.llm.structured import parse_json

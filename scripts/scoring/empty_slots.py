@@ -46,7 +46,7 @@ def main() -> dict:
     for mode in ("count", "skip"):
         r32.EMPTY_SLOTS = mode
         p = prospective()
-        ans = {t["id"]: t["balance"] for t in json.loads((CAL.parents[1] / "reviews" / "argon-2026-11-08" / "pack_8_answer.json").read_text())["trials"]}
+        ans = {t["id"]: t["balance"] for t in json.loads((CAL.parents[1] / "reviews" / "argon" / "argon-2026-11-08" / "pack_8_answer.json").read_text())["trials"]}
         hs = [h for h in ans if h in p]
         sp = spearmanr([-1.0 if p[h][0] != "pass" else p[h][1] for h in hs], [ans[h] for h in hs]).statistic
         out[mode] = {"R3": r3_auc(), "pack8_trial_spearman": round(float(sp), 3), "balance": {h: v[1] for h, v in p.items()},

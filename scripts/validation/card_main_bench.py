@@ -15,9 +15,9 @@ Combines two complementary real-text layers (300 real texts total):
 
 Usage:
     python -m scripts.validation.card_main_bench build --kg-dir ../longevity-kg \
-        --out-dir ../longevity-kg/reviews/card-main-benchmark-2026-12-15
+        --out-dir ../longevity-kg/reviews/benchmarks/card-main-benchmark-2026-12-15
     python -m scripts.validation.card_main_bench verify-ref \
-        ../longevity-kg/reviews/card-main-benchmark-2026-12-15/benchmark.json
+        ../longevity-kg/reviews/benchmarks/card-main-benchmark-2026-12-15/benchmark.json
 """
 from __future__ import annotations
 
@@ -385,7 +385,7 @@ def fetch_card_ctgov_pool(per_domain_fetch: int = 100) -> list[dict[str, Any]]:
 
 def _load_argon_layer_b(kg_dir: Path) -> list[dict[str, Any]]:
     """Index the 90 unique real aging texts from Argon Packs 19 & 20 as Layer B."""
-    base = kg_dir / "reviews" / "argon-2026-11-13"
+    base = kg_dir / "reviews" / "argon" / "argon-2026-11-13"
     out: list[dict[str, Any]] = []
     for pack_id, task_files, ans_file, key_file in (
         ("pack_19", ["pack_19_task.json"], "pack_19_answer.json", "pack_19_key.json"),

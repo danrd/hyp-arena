@@ -1,7 +1,7 @@
 """Demonstration run: a handful of pasted or generated hypotheses -> ranking, as one JSON-serializable
 result and a self-contained HTML page (Russian interface). Used by the Gradio app (hyparena/app.py).
 
-    python -m hyparena.coscientist.showcase --paste archive/data/demo/example_input.txt --config configs/paid-test.yaml --out runs/demo.json
+    python -m hyparena.coscientist.showcase --paste archive/data/demo/example_input.txt --config configs/runs/paid-test.yaml --out runs/demo.json
     python -m hyparena.coscientist.showcase --goal "..." --generate 5 --fake --out runs/demo.json
     python -m hyparena.coscientist.showcase --render runs/demo.json --html runs/demo.html
 
@@ -98,7 +98,7 @@ def _plain(x):
 
 
 def run(texts: Optional[list[str]] = None, goal: str = "", generate: int = 0, writer: str = "unknown",
-        config: str = "configs/paid-test.yaml", fake: bool = False, search: str = "europepmc",
+        config: str = "configs/runs/paid-test.yaml", fake: bool = False, search: str = "europepmc",
         cycles: int = 2, matches: float = 2.0, max_calls: int = 400, seed: int = 0,
         on_stage: Callable[[str, str], None] = lambda node, text: None, trace: Optional[dict] = None) -> dict:
     """One demonstration run with our full method (L4). `texts`: pasted hypotheses; or `generate` > 0 to
@@ -361,7 +361,7 @@ def main() -> None:
     ap.add_argument("--goal", default="")
     ap.add_argument("--generate", type=int, default=0)
     ap.add_argument("--writer", default="unknown", help="family that wrote the pasted hypotheses, if known")
-    ap.add_argument("--config", default="configs/paid-test.yaml")
+    ap.add_argument("--config", default="configs/runs/paid-test.yaml")
     ap.add_argument("--search", default="europepmc")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--max-calls", type=int, default=400)

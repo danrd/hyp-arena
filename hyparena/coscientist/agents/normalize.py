@@ -1,4 +1,4 @@
-"""normalize: free text -> hypothesis card (schema from configs/card.yaml). The text is kept; nothing is
+"""normalize: free text -> hypothesis card (schema from configs/profiles/card.yaml). The text is kept; nothing is
 invented: unstated required fields are listed in `gaps`. Also asks for literature search queries."""
 from __future__ import annotations
 

@@ -1,7 +1,7 @@
 """How well does the verifier's literature search find what it should? (calibration, 2026-11-02)
 
     python -m scripts.search.retrieval_eval build                 # 24 human trials + 24 animal claims, gold PMIDs; human texts only
-    ALLOW_PAID=1 python -m scripts.search.retrieval_eval cards    # cards of the human trials (normalizer, configs/v2-flash.yaml)
+    ALLOW_PAID=1 python -m scripts.search.retrieval_eval cards    # cards of the human trials (normalizer, configs/runs/v2-flash.yaml)
     ALLOW_PAID=1 python -m scripts.search.retrieval_eval queries  # queries written by a model (DeepSeek, one call per claim)
     python -m scripts.search.retrieval_eval eval                  # recall@20 of the gold per strategy, free (PubMed, NCBI links)
 
@@ -32,7 +32,7 @@ import yaml
 from scripts.whole_system.benchmark_run import build_texts
 from scripts.data.ctgov_outcomes import KG
 
-OUT = KG / "hypothesis_sources" / "calibration" / "retrieval"
+OUT = KG / "hypotheses" / "sources" / "calibration" / "retrieval"
 SCRATCH_REFS = Path(os.environ.get("REFS_JSON", ""))     # optional cache of CT.gov references (scratch)
 N = 20
 SPECIES = {"mouse": "Mus musculus", "worm": "Caenorhabditis elegans", "fly": "Drosophila melanogaster"}
@@ -69,7 +69,7 @@ def _refs(nct: str) -> list[dict]:
 def build() -> dict:
     from hyparena.whole_system.backtest import _pubdates, drugage_rows
     bench = {u["id"] for u in json.loads((Path(__file__).resolve().parents[2] / "data/benchmark/v2_units.json").read_text())["units"]}
-    cands = {c["source_id"]: c for c in yaml.safe_load((KG / "hypothesis_sources/ctgov_candidates.yaml").read_text())["items"]}
+    cands = {c["source_id"]: c for c in yaml.safe_load((KG / "hypotheses/sources/ctgov_candidates.yaml").read_text())["items"]}
     cache = json.loads(SCRATCH_REFS.read_text()) if SCRATCH_REFS.is_file() else {}
     by_type = defaultdict(list)
     for nct in sorted((n for n in cands if n not in bench), key=_h):
@@ -158,7 +158,7 @@ def make_cards() -> None:
     from hyparena.card.normalizer import normalize
     from hyparena.pipeline import _client
     texts = [json.loads(l) for l in (OUT / "human_texts.jsonl").read_text().splitlines()]
-    client, fams = _client("configs/v2-flash.yaml", False, 4 * len(texts))
+    client, fams = _client("configs/runs/v2-flash.yaml", False, 4 * len(texts))
     p = OUT / "human_cards.json"
     cards = json.loads(p.read_text()) if p.exists() else {}
     for t in texts:
@@ -173,7 +173,7 @@ def make_cards() -> None:
 def make_queries() -> None:
     from hyparena.pipeline import _client
     from hyparena.card.llm import parse_objects
-    client, _ = _client("configs/v2-flash.yaml", False, 200)
+    client, _ = _client("configs/runs/v2-flash.yaml", False, 200)
     p = OUT / "llm_queries.json"
     done = json.loads(p.read_text()) if p.exists() else {}
     for item, card, c in claims():

@@ -109,5 +109,5 @@
 - [Разбор типов цепочки и эталон Argon](../../specs/card/mechanism-chain-comparison-2026-11-11.yaml).
 - [Калибровка и отложенные проверки v3.13](../../specs/scoring/v313-calibration-and-pilots-2026-11-22.yaml).
 - [Действующие правила оценки](../method/manual.md).
-- [Инструкция двойной разметки](evaluation-annotation-tasks-2026-11-25.md) и [JSON-схема разметки](../../specs/evaluation/annotation_v1.schema.json).
+- [Инструкция двойной разметки](../../archive/docs/plans/evaluation-annotation-tasks-2026-11-25.md) и [JSON-схема разметки](../../specs/evaluation/annotation_v1.schema.json).
 - [Пилот генерации от открытых проблем](../../archive/docs/creativity-generation-pilot-2026-11-25.md).

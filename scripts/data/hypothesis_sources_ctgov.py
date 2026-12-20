@@ -1,7 +1,7 @@
 """Dated, human-written hypotheses from ClinicalTrials.gov: trials on aging itself, with the registered text copied verbatim and the
 sources of the later outcome located (no labels here; labelling is a separate, recorded step).
 
-    python -m scripts.data.hypothesis_sources_ctgov select      # writes $KG_DIR/hypothesis_sources/ctgov_candidates.yaml
+    python -m scripts.data.hypothesis_sources_ctgov select      # writes $KG_DIR/hypotheses/sources/ctgov_candidates.yaml
 
 Selection (fixed 2026-10-30, before any outcome was read): interventional studies, overall status COMPLETED, first posted
 2000-01-01 to 2022-12-31, whose condition list contains aging itself (the whole condition string, case-insensitive, one of
@@ -109,7 +109,7 @@ def main() -> None:
     ap.add_argument("cmd", choices=["select"])
     ap.parse_args()
     items = select()
-    path = KG / "hypothesis_sources" / f"ctgov_candidates{SUFFIX}.yaml"
+    path = KG / "hypotheses" / "sources" / f"ctgov_candidates{SUFFIX}.yaml"
     head = {"selection": __doc__.split("Selection", 1)[1].strip(), "n": len(items)}
     path.write_text(yaml.safe_dump({**head, "items": items}, allow_unicode=True, sort_keys=False, width=200))
     has = lambda c: c["results_posted"] or c["result_pmids_listed"] or c.get("result_pmids_si")

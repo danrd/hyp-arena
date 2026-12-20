@@ -13,7 +13,7 @@ Produces a machine-readable `audit.json` and human-readable `README.md` document
 
 Usage:
     python -m scripts.validation.argon_card_audit --kg-dir ../longevity-kg \
-        --out-dir ../longevity-kg/reviews/card-argon-audit-2026-12-15
+        --out-dir ../longevity-kg/reviews/benchmarks/card-argon-audit-2026-12-15
 """
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ def _sha256_file(path: Path) -> str:
 
 
 def _load_pack(kg_dir: Path, rel_dir: str, task_files: list[str], ans_file: str, key_file: str) -> dict[str, Any]:
-    base = kg_dir / "reviews" / rel_dir
+    base = kg_dir / "reviews" / "argon" / rel_dir
     texts: dict[str, str] = {}
     task_name = ""
     written_on = ""

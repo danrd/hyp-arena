@@ -8,7 +8,7 @@ Systems (the same text as Argon got):
   ours    normalize_card/v11, two parses united (method v3.9), with the code checks (schema, verbatim spans, three rounds);
   base_a  the same model (Gemini 3.5 Flash), the task in one sentence and an output schema (prompts/card_baseline/v1), one
           call, no rules, no checks.
-Outputs: longevity-kg/reviews/argon-2026-11-12/bench_card_<system>.json, bench_card_score.json.
+Outputs: longevity-kg/reviews/argon/argon-2026-11-12/bench_card_<system>.json, bench_card_score.json.
 """
 from __future__ import annotations
 
@@ -23,8 +23,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CONFIG = "configs/v3-flash-n10.yaml"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 PRICE = {"google": (1.5, 9.0), "deepseek": (0.15, 0.6)}      # USD per M tokens
 SYSTEMS = ("ours", "ours_v12", "ours_v13", "ours_v13_dedup", "ours_v14", "base_a")
 NORMALIZE = {"ours": "v11", "ours_v12": "v12", "ours_v13": "v13", "ours_v13_dedup": "v13", "ours_v14": "v14"}

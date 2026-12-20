@@ -1,6 +1,6 @@
 """Do MeSH synonyms and shorter queries find more of the search gold? Free (PubMed E-utilities only), on Argon pack 18.
 
-    python -m scripts.search.mesh_search_check     # longevity-kg/reviews/argon-2026-11-12/mesh_search_check.json
+    python -m scripts.search.mesh_search_check     # longevity-kg/reviews/argon/argon-2026-11-12/mesh_search_check.json
 
 The saved model-written queries of the 30 calibration trials (run_*_v10.json, each claim's guarded queries) are re-run in
 three variants, each query cut to its top 20 by relevance before T (as the pipeline does), the union per trial compared with
@@ -26,8 +26,8 @@ from scripts.search.bench_search import gold_answer, valid
 from scripts.search.search_misses import _blocks, _esearch, _kind
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 CACHE = DIR / "mesh_search_cache.json"
 
 

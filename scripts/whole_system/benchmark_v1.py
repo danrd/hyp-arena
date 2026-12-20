@@ -15,7 +15,7 @@ import yaml
 from hyparena.whole_system.outcomes import cutoffs
 from scripts.data.ctgov_outcomes import KG
 
-HS = KG / "hypothesis_sources"
+HS = KG / "hypotheses" / "sources"
 VERSION = "v2.1"
 OUT = Path(__file__).resolve().parents[2] / "data" / "benchmark" / f"{VERSION}_units.json"
 SOURCES = [("ctgov", "", "ctgov"), ("ctgov_2023", "_2023", "ctgov"), ("isrctn", "", "isrctn"), ("drks", "", "drks"), ("ntr", "", "ntr"), ("anzctr", "", "anzctr")]

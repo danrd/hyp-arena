@@ -224,7 +224,7 @@
     const records = DATA.results.flatMap(h => [...(h.links || []), ...(h.alternatives || [])].flatMap(link =>
       (link.records || []).map(record => ({record, hypothesis: h, claim: link.claim || link.text}))));
     records.forEach(({record}, index) => { record.modalIndex = index; });
-    // short ids come from the hypothesis database (hyparena/short_ids.py); a row without one shows its registry id
+    // short ids come from the hypothesis database (hyparena/tools/short_ids.py); a row without one shows its registry id
     DATA.results.forEach(r => { r.sid = r.sid || r.id; });
     const sidChip = r => `<span class="font-mono text-[11px] px-1.5 py-0.5 rounded bg-stone-100 text-stone-700">${esc(r.sid)}</span>`;
     const esc = s => String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');

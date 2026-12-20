@@ -71,7 +71,7 @@ def main() -> None:
     ap.add_argument("--budgets", default="150000")
     ap.add_argument("--cycles", type=int, default=10, help="upper bound; the budget is meant to bind")
     ap.add_argument("--max-calls", type=int, default=2000)
-    ap.add_argument("--config", default="configs/paid-test.yaml")
+    ap.add_argument("--config", default="configs/runs/paid-test.yaml")
     ap.add_argument("--search", default="europepmc")
     ap.add_argument("--out-dir", default="runs/exp")
     ap.add_argument("--fake", action="store_true", help="fake LLM in every run (tests the grid, no cost)")

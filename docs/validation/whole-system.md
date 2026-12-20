@@ -8,8 +8,8 @@
 даёт итог этой проверки в разделе 12. Как менялись опорные числа — в [журнале изменений](../method/changelog.md#этап-910-баланс-доказательств).
 
 Код: [`../../scripts/whole_system/calibration.py`](../../scripts/whole_system/calibration.py) (отбор и прогон),
-[`../../scripts/whole_system/calibration_current.py`](../../scripts/whole_system/calibration_current.py) (меры R3 и R2, покрытие),
-[`../../scripts/whole_system/calibration_r2_diag.py`](../../scripts/whole_system/calibration_r2_diag.py) (разбор R2 и шум),
+[`../../scripts/whole_system/calibration_current.py`](../../archive/scripts/whole_system/calibration_current.py) (меры R3 и R2, покрытие),
+[`../../scripts/whole_system/calibration_r2_diag.py`](../../archive/scripts/whole_system/calibration_r2_diag.py) (разбор R2 и шум),
 [`../../scripts/whole_system/prospective.py`](../../scripts/whole_system/prospective.py) (проспективный пул). Метки исходов и
 тексты реестра лежат только в приватном `longevity-kg`.
 
@@ -76,7 +76,7 @@
 ```
 cd hyp-arena
 export ALLOW_PAID=1 MAX_USD=3
-C="python -m scripts.whole_system.calibration run --config configs/v3-flash-n10.yaml --tag _cur --max-calls 150"
+C="python -m scripts.whole_system.calibration run --config configs/runs/v3-flash-n10.yaml --tag _cur --max-calls 150"
 nohup sh -c "$C --step 5" >> s5.log 2>&1 &
 nohup sh -c "$C --step 1 && $C --step 2" >> s12.log 2>&1 &
 nohup sh -c "$C --step 3 && $C --step 4" >> s34.log 2>&1 &
@@ -172,7 +172,7 @@ python -m scripts.whole_system.codex_benchmark run --model $model
 
 `plan` не вызывает модель. Для полного прогона верхний лимит — 35 550 системных вызовов плюс 237 прямых; это не оценка фактического расхода. Сначала проверьте квоту на пилоте. Нужен локальный `benchmark_v2_texts.jsonl` в `$env:KG_DIR/hypothesis_sources` (по умолчанию в соседнем `longevity-kg`) или явный `--texts`. Оба плеча отправляют текст испытания провайдеру. Система дополнительно требует доступ к источникам литературы. Повторите ту же команду для продолжения с сохранённых прогнозов; `score` вместо `run` пересчитает отчёт без модели, в том числе для незавершённого прогона. Не запускайте два процесса в один `--out`.
 
-- **Система:** штатный пайплайн с `configs/v3-flash-n10.yaml`, дата отсечения по регистрации, но все LLM-роли используют одну модель Codex. Итоговый R3 — баланс `chain_state` по `rules_v32` с `v36=True`; если ворота не пройдены, ставится −1. Нет баланса — нет прогноза, а не отрицательный результат.
+- **Система:** штатный пайплайн с `configs/runs/v3-flash-n10.yaml`, дата отсечения по регистрации, но все LLM-роли используют одну модель Codex. Итоговый R3 — баланс `chain_state` по `rules_v32` с `v36=True`; если ворота не пройдены, ставится −1. Нет баланса — нет прогноза, а не отрицательный результат.
 - **Direct LLM:** один `codex exec` на тот же текст и дату; без конвейера, поиска и внешних инструментов, без метки или регистрационного ID. Ответ — вероятность положительного исхода. Модель и `--effort` одинаковы в обоих плечах; бюджет и доступ к датированной литературе различаются намеренно.
 - **Метрика:** в `report.json` — парный ROC-AUC с учётом ничьих, accuracy (положительный при R3 > 0 или P > 0.5), разность «система − LLM» и 95% стратифицированные парные bootstrap-интервалы (2 000 повторов). Показываются число оценённых и контроль «всегда отрицательный». Метрики считаются на пересечении оценённых испытаний; малая или несбалансированная выборка пилота не доказывает превосходство.
 - **Ограничения:** это новое сравнение на выборке `benchmark-v2`, не официальный прогон B1/B2 с зафиксированными моделями и `evidence_first`. `b2_reference_only` относится к историческому cutoff GPT‑4o, а не к модели Codex; модель может помнить результат даже без поиска. `without_flagged_texts` убирает только случаи с известными текстовыми признаками утечки.

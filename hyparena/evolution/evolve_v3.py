@@ -2,7 +2,7 @@
 the result the same way (user decision 2026-11-06: the analysis names what to improve; evolution applies it, on request).
 
     ALLOW_PAID=1 python -m hyparena.evolution.evolve_v3 --pool prospective --n 60 --units NCT1,NCT2 [--items rewrite|i1,i3] \
-        [--config configs/v3-flash-n10.yaml]
+        [--config configs/runs/v3-flash-n10.yaml]
     python -m hyparena.evolution.evolve_v3 --top 10 --profile frontier [--dry]      # choose by the room to improve (free with --dry)
 
 Choosing (user decision 2026-11-07, replaces the evolution profile): `choose` ranks the hypotheses by their room to improve
@@ -333,7 +333,7 @@ def main() -> None:
     ap.add_argument("--mode", choices=MODES, default="tune", help="tune (доработка), profile (доработка по профилю) or free (свободная эволюция)")
     ap.add_argument("--writer", default="google", help="model family that writes the improved text")
     ap.add_argument("--items", default="rewrite", help="'rewrite' (all fixable items) or item ids, e.g. i1,i3")
-    ap.add_argument("--config", default="configs/v3-flash-n10.yaml")
+    ap.add_argument("--config", default="configs/runs/v3-flash-n10.yaml")
     a = ap.parse_args()
     from scripts.whole_system.prospective import OUT
     run = json.loads((OUT / f"run_{a.n}.json").read_text())

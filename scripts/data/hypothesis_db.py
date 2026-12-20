@@ -24,8 +24,8 @@ import yaml
 
 HA = Path(__file__).resolve().parents[2]
 KG = HA.parent / "longevity-kg"
-HS = KG / "hypothesis_sources"
-DB = KG / "hypothesis_db"
+HS = KG / "hypotheses" / "sources"
+DB = KG / "hypotheses"
 MODE_LETTER = {"tune": "д", "profile": "п", "free": "с", "directed": "н"}   # н: directed versions written before tuning by profile took its target
 REG_ID = re.compile(r"\b(NCT\d{8}|ISRCTN\d{8}|ACTRN\d{14}|DRKS\d{8}|NTR\d{3,5}|NL\d{4,6}|UMIN\d{9}|ChiCTR[\w-]+|CTRI/[\d/]+|jRCT\w+)\b")
 
@@ -112,7 +112,7 @@ def rows() -> list[dict]:
                 written_on=None, T=None, sets=["chatgpt-set"], outcome=None, parent=None, mode=None,
                 text="\n".join(f"{k}: {h[k]}" for k in ("title", "claim", "known", "experiment", "prediction", "falsification") if h.get(k)))
     # 7. the outside reader's test pool (report of 2026-11-11): versions and generated hypotheses
-    ap = KG / "reviews" / "argon-2026-11-12" / "report_pool_data.json"
+    ap = KG / "reviews" / "argon" / "argon-2026-11-12" / "report_pool_data.json"
     if ap.exists():
         pool = json.loads(ap.read_text())
         orig = {h["id"]: f"ctgov:{h['nct_id']}" for h in pool if h["mode"] == "original"}

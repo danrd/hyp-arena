@@ -9,7 +9,7 @@ Measures (claims matched one-to-one by phrase overlap, scripts/bench_card._match
 and many-to-one); link kappa (premise = off the chain), also without outcomes; chain / premise agreement; main factor found
 (word overlap with the gold's); population condition found; the card's main outcome among the gold's main outcomes. The
 saved v13 cards of the pack 17 texts are scored on pack 20 as the earlier system.
-Outputs: longevity-kg/reviews/argon-2026-11-13/bench_card_v2_<system>.json, bench_card_v2_score.json.
+Outputs: longevity-kg/reviews/argon/argon-2026-11-13/bench_card_v2_<system>.json, bench_card_v2_score.json.
 """
 from __future__ import annotations
 
@@ -25,9 +25,9 @@ from pathlib import Path
 from scripts.card import bench_card as b
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-13"
-OLD = KG / "reviews" / "argon-2026-11-12"
-CONFIG = "configs/v3-flash-n10.yaml"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-13"
+OLD = KG / "reviews" / "argon" / "argon-2026-11-12"
+CONFIG = "configs/runs/v3-flash-n10.yaml"
 PRICE = {"google": (1.5, 9.0)}           # USD per M tokens (Gemini Flash, no peak price)
 VERSION = os.environ.get("CARD_VERSION", "v15")   # normalize_card template; v16: CARD_VERSION=v16
 

@@ -2,7 +2,7 @@
 ClinicalTrials.gov record, order positive and null trials better than P? If they do and P adds little to them, a low AUC of
 P is a property of the label (what makes a trial "positive"), not only of the method.
 
-    python -m scripts.common.ceiling        # writes $KG_DIR/hypothesis_sources/calibration/ceiling.json
+    python -m scripts.common.ceiling        # writes $KG_DIR/hypotheses/sources/calibration/ceiling.json
 
 Exploration only: the calibration samples were used to build the method. Enrollment is the registry's current value (actual
 after completion), so it is known only after the trial: a ceiling feature, not a usable predictor.
@@ -20,7 +20,7 @@ import numpy as np
 from hyparena.whole_system.backtest import tied_auc
 from scripts.data.ctgov_outcomes import KG
 
-CAL = KG / "hypothesis_sources" / "calibration"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 CACHE = Path(__file__).resolve().parents[2] / "data" / "cache" / "ctgov_design.json"
 MASK = {"NONE": 0, "SINGLE": 1, "DOUBLE": 2, "TRIPLE": 3, "QUADRUPLE": 4}
 ENDPOINT = {"biomarker": 0, "patient_reported": 1, "function": 2, "clinical_event": 3}

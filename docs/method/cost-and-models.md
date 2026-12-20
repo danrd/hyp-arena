@@ -1,6 +1,6 @@
 # Затраты по этапам, выбор моделей и политика провайдеров (Method v5)
 
-Сводная карта вызовов LLM для оценки **1 гипотезы** по текущему методу **v5** ([`configs/v5-flash.yaml`](../../configs/v5-flash.yaml), [`hyparena/pipeline.py`](../../hyparena/pipeline.py)), разделение ролей «сильное ядро + дешёвая рабочая лошадка», результаты замера режимов рассуждения `meta/muse-ember-1.1` и каталог дешёвых альтернатив.
+Сводная карта вызовов LLM для оценки **1 гипотезы** по текущему методу **v5** ([`configs/runs/v5-flash.yaml`](../../configs/runs/v5-flash.yaml), [`hyparena/pipeline.py`](../../hyparena/pipeline.py)), разделение ролей «сильное ядро + дешёвая рабочая лошадка», результаты замера режимов рассуждения `meta/muse-ember-1.1` и каталог дешёвых альтернатив.
 
 ---
 
@@ -56,7 +56,7 @@
 
 ## 4. Замер режимов рассуждения `meta/muse-ember-1.1` (2026-12-16)
 
-У `meta/muse-ember-1.1` рассуждения обязательны (`none` / `enabled: false` возвращают `HTTP 400`); поддерживаются уровни `minimal`, `low`, `medium`, `high`, `max`. Полные сырые сводки лежат в приватном `longevity-kg`: `reviews/kg-reading-benchmark-2026-12-06/ember11_modes_summary.json` и `reviews/rob-threats-benchmark-2026-12-15/ember11_modes_summary.json`.
+У `meta/muse-ember-1.1` рассуждения обязательны (`none` / `enabled: false` возвращают `HTTP 400`); поддерживаются уровни `minimal`, `low`, `medium`, `high`, `max`. Полные сырые сводки лежат в приватном `longevity-kg`: `reviews/kg-reading/kg-reading-benchmark-2026-12-06/ember11_modes_summary.json` и `reviews/benchmarks/rob-threats-benchmark-2026-12-15/ember11_modes_summary.json`.
 
 ### Ридер утверждений (`verify_claim/v24`, `holdout_200`, строгий `blind-recheck-2026-12-13`)
 
@@ -82,7 +82,7 @@
 | `abstract_v24` · `max` | 35.7% (n=168) | 88.9% | 100% | 5 | \$0.3515 | 95.2% | 2398 с |
 
 **Правило выбора режима Muse Ember 1.1:**
-- Для **всех коротких экстракционных шагов пайплайна** (`verify_claim/v24`, `search_queries`, `Stage 7B` RoB, `paper_outcomes`) — **`effort: minimal`** ([`configs/muse-ember-11-minimal.yaml`](../../configs/muse-ember-11-minimal.yaml)): в **4–12× дешевле и в 4–9× быстрее `max`**, ноль обрезаний, идентичное (а на `abstract_v24` даже более точное) качество.
+- Для **всех коротких экстракционных шагов пайплайна** (`verify_claim/v24`, `search_queries`, `Stage 7B` RoB, `paper_outcomes`) — **`effort: minimal`** ([`configs/runs/muse-ember-11-minimal.yaml`](../../configs/runs/muse-ember-11-minimal.yaml)): в **4–12× дешевле и в 4–9× быстрее `max`**, ноль обрезаний, идентичное (а на `abstract_v24` даже более точное) качество.
 - Для **разбора полных текстов в KG** (огромная многоуровневая схема на 30–40 КБ JSON за один ответ) — `medium` / `max` + обязательный `response_format: {"type": "json_object"}` (снимает синтаксические опечатки скобок).
 
 ---
@@ -104,7 +104,7 @@
 
 ### Прямой замер альтернатив на CometAPI (`holdout_200`, `verify_claim/v24`, строгий `blind-recheck-2026-12-13`)
 
-Сводка лежит в `longevity-kg/reviews/kg-reading-benchmark-2026-12-06/comet_cheap_holdout200_summary.json`.
+Сводка лежит в `longevity-kg/reviews/kg-reading/kg-reading-benchmark-2026-12-06/comet_cheap_holdout200_summary.json`.
 
 | Модель (провайдер) | Positive | Null | Strict mut | Legacy mut | Forbidden | Цитаты | Вызовы | Цена (200 кейсов) | Время |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|

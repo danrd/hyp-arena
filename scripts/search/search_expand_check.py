@@ -1,7 +1,7 @@
 """Free experiments, part 2: candidates from links between papers, ordered by word match (plan archive/docs/search-2026-11-14.md,
 options Г1 and Г2; rule in specs/search/benchmark-search-2026-11-12.yaml, free_experiments_2026_11_14). PubMed only, no model call.
 
-    python -m scripts.search.search_expand_check     # longevity-kg/reviews/argon-2026-11-12/search_expand_check.json
+    python -m scripts.search.search_expand_check     # longevity-kg/reviews/argon/argon-2026-11-12/search_expand_check.json
 
 Per claim: candidates = the top 200 of each model-written query, ordered by BM25 (scripts/search/search_rerank_check.py). Then the
 first 5 papers are seeds and their linked papers (dated on or before T) join the candidates, and BM25 orders all again:
@@ -27,8 +27,8 @@ from scripts.search.search_misses import _esearch
 from scripts.search.search_rerank_check import KEEP, _terms, _tok, bm25
 
 KG = Path(__file__).resolve().parents[3] / "longevity-kg"
-DIR = KG / "reviews" / "argon-2026-11-12"
-CAL = KG / "hypothesis_sources" / "calibration"
+DIR = KG / "reviews" / "argon" / "argon-2026-11-12"
+CAL = KG / "hypotheses" / "sources" / "calibration"
 LCACHE = DIR / "search_links_cache.json"
 EL = "https://eutils.ncbi.nlm.nih.gov/entrez/eutils/elink.fcgi"
 _last = [0.0]

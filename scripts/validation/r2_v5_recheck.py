@@ -8,9 +8,9 @@ the 175 pairwise comparisons of Argon pack 23 under current `rules_v5` (with
 
 Usage:
     python -m scripts.validation.r2_v5_recheck --kg-dir ../longevity-kg \
-        --out-dir ../longevity-kg/reviews/r2-v5-recheck-2026-12-15
+        --out-dir ../longevity-kg/reviews/benchmarks/r2-v5-recheck-2026-12-15
     python -m scripts.validation.r2_v5_recheck --kg-dir ../longevity-kg \
-        --out-dir ../longevity-kg/reviews/r2-v5-recheck-2026-12-15 --offline
+        --out-dir ../longevity-kg/reviews/benchmarks/r2-v5-recheck-2026-12-15 --offline
 """
 from __future__ import annotations
 
@@ -60,8 +60,8 @@ def _index_claims(cards_path: Path) -> dict[str, Claim]:
 
 def load_pools(kg_dir: Path) -> dict[str, list[dict[str, Any]]]:
     """Load locally available Stage 5 verification pools from longevity-kg."""
-    cal_dir = kg_dir / "hypothesis_sources" / "calibration"
-    pros_dir = kg_dir / "hypothesis_sources" / "prospective"
+    cal_dir = kg_dir / "hypotheses" / "sources" / "calibration"
+    pros_dir = kg_dir / "hypotheses" / "sources" / "prospective"
 
     pools: dict[str, list[dict[str, Any]]] = {}
 
@@ -444,7 +444,7 @@ def evaluate_pool(pool_name: str, targets: list[dict[str, Any]]) -> dict[str, An
 
 def evaluate_argon_pack23(kg_dir: Path) -> dict[str, Any]:
     """Re-score Argon pack 23 (175 pairwise comparisons) under pre-v3.6 vs current v5 evidence weights."""
-    d_dir = kg_dir / "reviews" / "argon-2026-11-15"
+    d_dir = kg_dir / "reviews" / "argon" / "argon-2026-11-15"
     kd = json.loads((d_dir / "pack_23_key.json").read_text(encoding="utf-8"))
     recs = kd["records"]
     ans, task = {}, {}

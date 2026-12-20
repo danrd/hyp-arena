@@ -96,7 +96,7 @@ Every training and evaluation dataset must stay cleanly separated:
     - `Ens MedCPT-Uni + PerLink`: `0.389` (`28/30`)
     - `Ens MedCPT + Qwen3-Reranker-0.6B`: `0.383` (`27/30`)
     - `Ens MedCPT + Qwen3-Reranker-4B`: `0.329` (`25/30`; solo `Qwen3-4B` `0.188`, `87 min` on T4)
-- **Decision (adopted 2026-12-13):** Wire unified `MedCPT-Cross-Encoder + BM25 RRF` into `hyparena/search/medcpt.py`, `retrieve_unified_medcpt`, `verifier.py`, and `configs/v5-flash.yaml` (`search: unified_medcpt`, `medcpt_top_k: 45`, graceful fallback to `filtered`). No GPU reranker needed for search.
+- **Decision (adopted 2026-12-13):** Wire unified `MedCPT-Cross-Encoder + BM25 RRF` into `hyparena/search/medcpt.py`, `retrieve_unified_medcpt`, `verifier.py`, and `configs/runs/v5-flash.yaml` (`search: unified_medcpt`, `medcpt_top_k: 45`, graceful fallback to `filtered`). No GPU reranker needed for search.
 
 ### Experiment B — Zero-Shot Local Open Reader Benchmark on Frozen `holdout_200` (COMPLETED)
 - **Baseline (`gemini-3.5-flash v24`, `1.85 USD`):** `positive_exact 95.8% (69/72)`, `null_catch 75.0% (21/28)`, `mutation_catch 96.0% (96/100)`, `forbidden_error 4.0% (8/200)`, `quote_grounding 100.0%`.

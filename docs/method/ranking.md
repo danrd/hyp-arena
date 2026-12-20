@@ -6,13 +6,13 @@
 Предыдущие этапы — [баланс доказательств](evidence.md), [новизна](novelty.md), эксперимент и альтернативы (сводный мануал,
 раздел 7).
 
-Код: [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) (показатели и их шкалы, ранжирование),
+Код: в актуальном **Method v6.0** — профили [`configs/profiles/profiles_v5.yaml`](../../configs/profiles/profiles_v5.yaml) (с осями `adequacy`, `feasibility` и 3-опорным [`hype_momentum`](../../hyparena/scoring/hype_momentum.py); legacy v3/v4 — [`profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)), [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) (показатели и их шкалы, ранжирование),
 [`hyparena/scoring/aspid.py`](../../hyparena/scoring/aspid.py) (розыгрыш весов),
 [`hyparena/scoring/v3_extra.py`](../../hyparena/scoring/v3_extra.py) (реализуемость, `resource_tier`, лучший дизайн, независимые источники),
 [`hyparena/reading/implementation.py`](../../hyparena/reading/implementation.py) (`implementation_readiness/v2`, покомпонентная проверка `validate_components_v4`),
 [`hyparena/scoring/trend_genetics.py`](../../hyparena/scoring/trend_genetics.py) (`attention_momentum`),
 [`hyparena/reading/ai_leverage.py`](../../hyparena/reading/ai_leverage.py) (анти-декоративный рычаг ИИ `ai_leverage`),
-профили — [`configs/profiles_v3.yaml`](../../configs/profiles_v3.yaml). Модели здесь участвуют в клиничности конечной точки, в покомпонентной проверке готовности средств и в одномодельной проверке узкого места `ai_leverage`.
+профили — [`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml). Модели здесь участвуют в клиничности конечной точки, в покомпонентной проверке готовности средств и в одномодельной проверке узкого места `ai_leverage`.
 
 > **Обновление Method v4.2 (2026-11-28):** (1) жёсткий фильтр ворот (`gate = filtered`) срабатывает **только** от найденного доказанного риска (`unsafe_protocol`) или прямого научного опровержения (`refuted_chain`, `refuted_background`); любая неопределённость и неподтверждённость штрафуются локальной платой без обнуления гипотезы (`PRECLINICAL_SCALE_FEE = 0.5` на `duration`/`sample_size` для прокси-предпосылок человеческого тезиса, множитель `0.5 + 0.5 · readiness` на `feasibility`); (2) в профиле «Финансирование» (`trial-8`) информативность и размах `[I, W]` поставлены на 3-й ярус выше `[trend_pubmed, ai_role, N]` (4-й ярус); (3) `trend_pubmed` переработан в составной контекстно-привязанный импульс внимания `attention_momentum` (`a + b ≥ 15`, скидка на долю обзоров > 50%, препринты EuropePMC и испытания `ClinicalTrials.gov` с долей индустрии); (4) буквальное совпадение слова «ИИ» заменено на `ai_leverage` — детерминированный анти-декоративный префильтр + одномодельная проверка реального узкого места (`signal_or_stratification`, `closed_loop_control`, `agent_or_construct_design`) с дословным `bottleneck_span` и метрикой валидации.
 

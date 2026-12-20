@@ -2,7 +2,7 @@
 calibration (tied AUC, exploration only), and the admission rule (separation, |Spearman rho| < 0.7) for the new indicators on
 the 74 calibration + 60 prospective units. PubMed counts (literature density) are free and cached.
 
-    python -m scripts.common.v34_check        # writes $KG_DIR/hypothesis_sources/calibration/v34_check.json
+    python -m scripts.common.v34_check        # writes $KG_DIR/hypotheses/sources/calibration/v34_check.json
 """
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from hyparena.scoring import v3_extra
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from scripts.data.ctgov_outcomes import KG
 
-CAL = KG / "hypothesis_sources" / "calibration"
-PROS = KG / "hypothesis_sources" / "prospective"
+CAL = KG / "hypotheses" / "sources" / "calibration"
+PROS = KG / "hypotheses" / "sources" / "prospective"
 W_ORDER = ("local", "organ", "hallmark")
 
 

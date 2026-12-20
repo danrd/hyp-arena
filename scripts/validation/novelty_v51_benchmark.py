@@ -9,7 +9,7 @@ Includes:
 
 Usage:
     python -m scripts.validation.novelty_v51_benchmark build --kg-dir ../longevity-kg
-    python -m scripts.validation.novelty_v51_benchmark dry-run --bench-dir ../longevity-kg/reviews/novelty-v51-benchmark-2026-12-07
+    python -m scripts.validation.novelty_v51_benchmark dry-run --bench-dir ../longevity-kg/reviews/benchmarks/novelty-v51-benchmark-2026-12-07
     python -m scripts.validation.novelty_v51_benchmark grid-table
     python -m scripts.validation.novelty_v51_benchmark score --split dev_40 --bench-dir ... --preds preds.json
 """
@@ -927,7 +927,7 @@ def run_split(
     split: str,
     out_path: Path,
     *,
-    config: str = "configs/v5-flash.yaml",
+    config: str = "configs/runs/v5-flash.yaml",
     family: str = "deepseek",
     version: str = "v1",
     workers: int = 4,
@@ -1010,7 +1010,7 @@ def main() -> None:
     p_r.add_argument("--bench-dir", type=Path, required=True)
     p_r.add_argument("--split", choices=["virtual_grid_28", "adversarial_12", "tricky_real_26", "dev_40", "holdout_20"], required=True)
     p_r.add_argument("--out", type=Path, required=True)
-    p_r.add_argument("--config", default="configs/v5-flash.yaml")
+    p_r.add_argument("--config", default="configs/runs/v5-flash.yaml")
     p_r.add_argument("--family", default="deepseek")
     p_r.add_argument("--version", default="v1")
     p_r.add_argument("--workers", type=int, default=4)
@@ -1023,7 +1023,7 @@ def main() -> None:
 
     args = ap.parse_args()
     if args.cmd == "build":
-        out_dir = args.out_dir or (args.kg_dir / "reviews" / "novelty-v51-benchmark-2026-12-07")
+        out_dir = args.out_dir or (args.kg_dir / "reviews" / "benchmarks" / "novelty-v51-benchmark-2026-12-07")
         print(json.dumps(build_benchmark(args.kg_dir, out_dir), indent=2))
     elif args.cmd == "dry-run":
         print(json.dumps(dry_run_benchmark(args.bench_dir), indent=2))
