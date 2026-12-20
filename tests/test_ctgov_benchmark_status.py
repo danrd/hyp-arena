@@ -82,3 +82,16 @@ def test_strict_archive_search_result():
         "comparator_or_measure_choice"
     assert status_of(est, G3, {}, many, {"aact": False}, ("real_mismatch", "mismatch_number"), searched=True)["class"] == \
         "outcome_changed"
+
+
+def test_borderline_ready_goes_to_reserve():
+    def ready(lo, hi):
+        d = dec("final", "ok", "ready_for_model_acceptance")
+        d["steps"] = [{"step": "estimate_data", "result": "pass", "evidence": {"lower": lo, "upper": hi}}] + d["steps"]
+        return status_of(d, G3, {}, None, None)
+    assert ready(0.5, 2.0)["status"] == "ready"
+    assert ready(-1.0, -0.1)["status"] == "ready"
+    s = ready(0.01, 1.01)                     # 1% of the width from zero
+    assert s["status"] == "prospective" and s["next"] == "borderline_significance"
+    assert ready(-1.0, 0.015)["next"] == "borderline_significance"
+    assert ready(0.03, 1.03)["status"] == "ready"   # 3%: kept

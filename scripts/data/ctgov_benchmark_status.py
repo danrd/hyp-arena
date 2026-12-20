@@ -27,7 +27,9 @@ retrospective benchmark point. Rules (fixed, no probabilities):
      no_group_data                   the registry posts no group values for the primary outcomes;
      plan_single_arm                 the plan version names one arm while the estimate compares two groups.
   prospective  everything else, with the next action (archive search, a meaning check, a comparator choice, group
-               mapping, a hold) - it may still become ready or irrevocable.
+               mapping, a hold) - it may still become ready or irrevocable. A trial that passed every check but whose CI
+               bound nearest to zero lies within BORDERLINE (2%) of the CI width from zero is held here too
+               (borderline_significance): the benchmark keeps only points with an unambiguous outcome.
 Strict mode (run the version match and the funnel with --strict-completion, and give the strict --plan-window): the
 plan is a version dated on or before the actual primary completion; a trial whose versions all fall between completion
 and disclosure stops at the snapshot step and is prospective (archive_search_before_completion). With
@@ -101,6 +103,20 @@ def before_completion(rows: list[dict], g: dict | None) -> bool | None:
                for r in rows for v in r.get("grades_by_version") or [])
 
 
+BORDERLINE = 0.02   # Daniil 2026-12-20: only points whose outcome is unambiguous; borderline ones go to the reserve
+
+
+def borderline(d: dict) -> float | None:
+    """Distance of the CI bound nearest to zero from zero, as a fraction of the CI width, when below BORDERLINE (the
+    accepted estimate of the estimate_data step); None otherwise or without an interval."""
+    ev = next((s.get("evidence") or {} for s in d.get("steps") or [] if s.get("step") == "estimate_data"), {})
+    lo, hi = ev.get("lower"), ev.get("upper")
+    if not isinstance(lo, (int, float)) or not isinstance(hi, (int, float)) or hi <= lo:
+        return None
+    f = min(abs(lo), abs(hi)) / (hi - lo)
+    return f if f < BORDERLINE else None
+
+
 def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | None,
               plan: tuple[str, str] | None = None, strict: bool | None = None,
               searched: bool | None = None) -> dict:
@@ -119,6 +135,11 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         return {"status": "prospective", "next": nxt, **kw}
 
     if dec == "ready_for_model_acceptance":
+        near = borderline(d)
+        if near is not None:
+            return pro("borderline_significance", detail=f"CI bound nearest to zero is {near:.4f} of the CI width "
+                       f"from zero (< {BORDERLINE}); the class may depend on rounding or the recomputation",
+                       plan_before_completion=strict)
         return {"status": "ready", "class": "ready_for_model_acceptance", "use": "benchmark_candidate",
                 "plan_before_completion": strict}
     if stop == "ledger_state":
