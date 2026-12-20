@@ -20,7 +20,7 @@ from pathlib import Path
 MARGINS = {"ratio": (0.8, 1.25), "risk_difference": 0.05, "mean_difference": 0.2}
 SENSITIVITY = {"ratio": [(0.9, 1 / 0.9), (0.7, 1 / 0.7)], "risk_difference": [0.02, 0.10], "mean_difference": [0.1, 0.3]}
 MEAN_PARAMS = {"MEAN", "LEAST_SQUARES_MEAN", "GEOMETRIC_MEAN"}
-RATIO_RE = re.compile(r"ratio|hazard|\b(hr|or|rr|irr)\b", re.I)
+RATIO_RE = re.compile(r"ratio|hazard|\b(hr|or|rr|irr|gmr)\b", re.I)
 RD_RE = re.compile(r"risk[_ ]difference|\brd\b|difference in (the )?(\w+ ){0,2}(proportion|percentage|rate)s?|proportion difference|"
                    r"percent(age)? difference", re.I)
 MD_RE = re.compile(r"mean[_ ]difference|difference in (least[ -]squares?|ls|estimated|adjusted|marginal)? ?means?|ls mean",

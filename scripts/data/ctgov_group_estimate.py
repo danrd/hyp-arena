@@ -8,7 +8,9 @@ DIR holds AACT results tables as jsonl.gz, first row {"header": [...]}, then {"v
                    SD = sqrt(n) * width / (2 t(0.975, n-1)), Cochrane Handbook 6.5.2.2), Welch interval (t quantile with
                    Welch-Satterthwaite df), value = first group (OG000) minus second;
   risk_difference  COUNT_OF_PARTICIPANTS (or NUMBER counted in participants: whole numbers, at most n), Newcombe hybrid
-                   score interval (Wilson bounds per group), value = first minus second.
+                   score interval (Wilson bounds per group), value = first minus second; or NUMBER posted as a
+                   percentage / proportion of participants when the count behind it is unique (the only whole count
+                   whose share, rounded to the posted decimals, gives the posted value with the analysed n).
 Computed only when the outcome is unambiguous: exactly two result groups, exactly one measurement row per group (no
 categories, classes or time points to pick from), the analysed n of both groups posted and >= 2, and the plan is not a
 crossover (design from --meta, the AACT plan version). Anything else gets a reason and no number; nothing is guessed:
@@ -29,7 +31,18 @@ from pathlib import Path
 from scripts.data.ctgov_aact_versions import clean
 
 Z = 1.959963984540054
-COUNT_UNITS = re.compile(r"^\s*(participants?|patients?|subjects?|people|persons?|women|men|children|infants)\s*$", re.I)
+COUNT_UNITS = re.compile(r"^\s*(number of )?(participants?|patients?|subjects?|people|persons?|women|men|children|infants)\s*$", re.I)
+SHARE_UNITS = re.compile(r"^\s*(percentage|percent|%|proportion)( of)? (participants?|patients?|subjects?|responders?)\s*$", re.I)
+
+
+def count_from_share(raw, value: float, n: float, scale: float) -> int | None:
+    """The whole number of participants behind a posted share (scale 100 for percent, 1 for a fraction): the count
+    whose share, rounded to the posted number of decimals, gives the posted value; None when no count or more than
+    one count does (the denominator is then not the analysed n, or the precision is too low to tell)."""
+    txt = str(raw if raw not in (None, "") else value)
+    dec = len(txt.split(".")[1]) if "." in txt else 0
+    hits = [k for k in range(int(n) + 1) if round(k / n * scale, dec) == round(value, dec)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def t_quantile(df: float) -> float:
@@ -137,7 +150,21 @@ def estimate(outcome: dict, groups: list[dict], meas: list[dict], counts: dict, 
             return {"status": "zero_variance"}
         return {"status": "computed", "metric": "mean_difference", "value": v, "lower": lo, "upper": hi, "method": how,
                 "units": clean(outcome.get("units")), **base}
-    counted = pt == "COUNT_OF_PARTICIPANTS" or (pt == "NUMBER" and COUNT_UNITS.match(outcome.get("units") or ""))
+    units = outcome.get("units") or ""
+    if pt == "NUMBER" and SHARE_UNITS.match(units) and n1.is_integer() and n2.is_integer():
+        fraction = units.strip().lower().startswith("proportion") and max(x1, x2) <= 1
+        scale = 1.0 if fraction else 100.0
+        if not (0 <= x1 <= scale and 0 <= x2 <= scale):
+            return {"status": "share_out_of_range"}
+        k1 = count_from_share(a.get("param_value"), x1, n1, scale)
+        k2 = count_from_share(b.get("param_value"), x2, n2, scale)
+        if k1 is None or k2 is None:
+            return {"status": "share_count_not_unique"}
+        v, lo, hi = newcombe(k1, n1, k2, n2)
+        base["groups"][0]["count"], base["groups"][1]["count"] = k1, k2
+        return {"status": "computed", "metric": "risk_difference", "value": v, "lower": lo, "upper": hi,
+                "method": "newcombe_hybrid_score_from_share", "units": clean(units), **base}
+    counted = pt == "COUNT_OF_PARTICIPANTS" or (pt == "NUMBER" and COUNT_UNITS.match(units))
     if counted:
         if not (x1.is_integer() and x2.is_integer()) or not (0 <= x1 <= n1 and 0 <= x2 <= n2):
             return {"status": "count_not_within_n"}

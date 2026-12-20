@@ -36,7 +36,11 @@ def test_counts_and_refusals():
     o = {"param_type": "COUNT_OF_PARTICIPANTS", "dispersion_type": "", "units": "Participants"}
     assert G.estimate(o, GR, [m("OG000", 10, pt="COUNT_OF_PARTICIPANTS"), m("OG001", 5, pt="COUNT_OF_PARTICIPANTS")], c)["metric"] == "risk_difference"
     pct = {"param_type": "NUMBER", "dispersion_type": "", "units": "percentage of participants"}
-    assert G.estimate(pct, GR, [m("OG000", 10, pt="NUMBER"), m("OG001", 5, pt="NUMBER")], c)["status"] == "param_type_number"
+    r = G.estimate(pct, GR, [m("OG000", 10, pt="NUMBER"), m("OG001", 5, pt="NUMBER")], c)   # 4/40 and 2/40
+    assert r["status"] == "computed" and [g["count"] for g in r["groups"]] == [4, 2]
+    assert r["method"] == "newcombe_hybrid_score_from_share"
+    other = {"param_type": "NUMBER", "dispersion_type": "", "units": "mg"}
+    assert G.estimate(other, GR, [m("OG000", 10, pt="NUMBER"), m("OG001", 5, pt="NUMBER")], c)["status"] == "param_type_number"
     assert G.estimate(o, GR, [m("OG000", 50), m("OG001", 5)], c)["status"] == "count_not_within_n"
     three = GR + [{"ctgov_group_code": "OG002", "title": "Compound B"}]
     assert G.estimate(O, three, [], c)["status"] == "groups_3_or_more"
@@ -64,3 +68,18 @@ def test_ci95_converted_to_sd():
     miss = {**ci("OG001", 8), "dispersion_lower_limit": ""}
     assert G.estimate({**O, "dispersion_type": "95% Confidence Interval"}, GR, [ci("OG000", 10), miss],
                       {"OG000": "20", "OG001": "20"})["status"] == "ci95_limits_missing"
+
+
+def test_share_counts_only_when_unique():
+    c = {"OG000": "40", "OG001": "40"}
+    pct = {"param_type": "NUMBER", "dispersion_type": "", "units": "Percentage of participants"}
+    row = lambda code, raw: {"ctgov_group_code": code, "param_type": "NUMBER", "param_value": raw, "param_value_num": raw}
+    assert G.estimate(pct, GR, [row("OG000", "12.5"), row("OG001", "7.5")], c)["status"] == "computed"   # 5/40, 3/40
+    assert G.estimate(pct, GR, [row("OG000", "11"), row("OG001", "7.5")], c)["status"] == "share_count_not_unique"
+    big = {"OG000": "1000", "OG001": "1000"}
+    assert G.estimate(pct, GR, [row("OG000", "12"), row("OG001", "7")], big)["status"] == "share_count_not_unique"
+    prop = {**pct, "units": "Proportion of participants"}
+    r = G.estimate(prop, GR, [row("OG000", "0.125"), row("OG001", "0.075")], c)
+    assert r["status"] == "computed" and [g["count"] for g in r["groups"]] == [5, 3]
+    num = {**pct, "units": "Number of participants"}
+    assert G.estimate(num, GR, [row("OG000", "5"), row("OG001", "3")], c)["metric"] == "risk_difference"

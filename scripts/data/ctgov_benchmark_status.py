@@ -45,6 +45,8 @@ import argparse
 import collections
 import gzip
 import json
+import math
+import re
 from pathlib import Path
 
 AACT_FIRST = "2017-01-05"
@@ -104,24 +106,51 @@ def before_completion(rows: list[dict], g: dict | None) -> bool | None:
 
 
 BORDERLINE = 0.02   # Daniil 2026-12-20: only points whose outcome is unambiguous; borderline ones go to the reserve
+NI_TYPES = {"NON_INFERIORITY", "EQUIVALENCE", "NON_INFERIORITY_OR_EQUIVALENCE", "NON_INFERIORITY_OR_EQUIVALENCE_LEGACY"}
+DIFF_NAME = re.compile(r"differ|contrast|\blsmd\b", re.I)
+
+
+def accepted_estimate(d: dict) -> dict:
+    return next((s.get("evidence") or {} for s in d.get("steps") or [] if s.get("step") == "estimate_data"), {})
 
 
 def borderline(d: dict) -> float | None:
-    """Distance of the CI bound nearest to zero from zero, as a fraction of the CI width, when below BORDERLINE (the
-    accepted estimate of the estimate_data step); None otherwise or without an interval."""
-    ev = next((s.get("evidence") or {} for s in d.get("steps") or [] if s.get("step") == "estimate_data"), {})
+    """Distance of the CI bound nearest to the no-effect value (1 on the log scale for ratios, 0 otherwise) from it,
+    as a fraction of the CI width, when below BORDERLINE; 0.0 for a ratio with a bound <= 0 (no log scale, the
+    interval itself is malformed); None otherwise or without an interval."""
+    from scripts.data.ctgov_effect_label import family
+    ev = accepted_estimate(d)
     lo, hi = ev.get("lower"), ev.get("upper")
     if not isinstance(lo, (int, float)) or not isinstance(hi, (int, float)) or hi <= lo:
         return None
+    if family(ev.get("metric") or "", None) == "ratio":
+        if lo <= 0:
+            return 0.0
+        lo, hi = math.log(lo), math.log(hi)
     f = min(abs(lo), abs(hi)) / (hi - lo)
     return f if f < BORDERLINE else None
 
 
+def unknown_metric(d: dict) -> str | None:
+    """The metric name when its family (and so its no-effect value) is not known and the name does not say it is a
+    difference; None otherwise."""
+    from scripts.data.ctgov_effect_label import family
+    ev = accepted_estimate(d)
+    if not ev:
+        return None
+    m = ev.get("metric") or ""
+    if family(m, None) is not None or DIFF_NAME.search(m):
+        return None
+    return m or "missing"
+
+
 def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | None,
               plan: tuple[str, str] | None = None, strict: bool | None = None,
-              searched: bool | None = None) -> dict:
+              searched: bool | None = None, exhausted: bool = False, analysis_types: list[str] | None = None) -> dict:
     """searched (strict mode): web archive index lookup for a copy on/before the actual primary completion —
-    True found, False looked up and none found, None not looked up."""
+    True found, False looked up and none found, None not looked up. exhausted: every web archive copy before the
+    cutoff was downloaded and none gave a plan version with primary outcomes (no other path to the plan).
+    analysis_types: non-inferiority types of the registry analysis the accepted estimate matches (ready points)."""
     stop, reason, dec = d.get("stop_step"), d.get("reason") or "", d.get("decision")
     gate = (g or {}).get("gate") or ""
     disc = (g or {}).get("disclosure") or ""
@@ -135,6 +164,14 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         return {"status": "prospective", "next": nxt, **kw}
 
     if dec == "ready_for_model_acceptance":
+        if analysis_types is not None and NI_TYPES.intersection(analysis_types):
+            return pro("non_inferiority_analysis", detail="the accepted estimate is a registry analysis of type "
+                       + "/".join(sorted(analysis_types)) + ": 'no difference' and 'not worse' are different answers",
+                       plan_before_completion=strict)
+        metric = unknown_metric(d)
+        if metric is not None:
+            return pro("metric_family_unknown", detail=f"metric '{metric}': its no-effect value is not known",
+                       plan_before_completion=strict)
         near = borderline(d)
         if near is not None:
             return pro("borderline_significance", detail=f"CI bound nearest to zero is {near:.4f} of the CI width "
@@ -161,6 +198,9 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         if window is not None and not window.get("usable") and searched is False:
             return irr("no_plan_copy_found", detail="web archive index: no copy on/before primary completion; AACT: "
                        + (window.get("why") or "no snapshot in the plan window"), unchecked=["registry_history"])
+        if window is not None and not window.get("usable") and searched and plan is None and exhausted:
+            return irr("no_parsable_plan_copy", detail="every web archive copy before completion was downloaded; "
+                       "none gave a plan version with primary outcomes", group_table=gs)
         if window is not None and not window.get("usable") and searched and plan is None:
             return pro("archived_copy_unparsed", detail="a web archive copy before completion was downloaded but "
                        "gave no plan version with primary outcomes", group_table=gs)
@@ -187,12 +227,18 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         if ev.get("detail") == "no snapshot before primary completion" and searched is False:
             return irr("no_plan_copy_found", detail="web archive index: no copy on/before primary completion; "
                        "plan versions exist only after it", unchecked=["registry_history"])
+        if searched and exhausted:
+            return irr("no_parsable_plan_copy", detail="every web archive copy before completion was downloaded; "
+                       "none gave a plan version with primary outcomes")
         if ev.get("detail") == "no snapshot before primary completion" and searched:
             return pro("archived_copy_unparsed", detail="a web archive copy before completion was downloaded but "
                        "gave no plan version with primary outcomes")
         if ev.get("detail") == "no snapshot before primary completion":     # strict mode
             return pro("archive_search_before_completion", detail="plan versions exist only between primary completion "
                        "and disclosure; search the web archive index for a copy before completion")
+        if exhausted:
+            return irr("no_parsable_plan_copy", detail="every web archive copy before completion was downloaded; "
+                       "none gave a plan version with primary outcomes")
         return pro("download_archived_copy", detail=reason)
     if stop == "version":
         cat = ev.get("category") or ""
@@ -227,6 +273,9 @@ def main(argv=None):
     ap.add_argument("--archive-search", action="append", default=[],
                     help="ctgov_kaggle_wayback captures (strict: --before completion): looked-up trials and whether a "
                          "copy on/before primary completion exists")
+    ap.add_argument("--archive-exhausted", action="append", default=[],
+                    help="NCT list: every web archive copy before the cutoff tried, none gave a plan (ctgov_kaggle_cdx)")
+    ap.add_argument("--analysis-types", help="ctgov_selected_analysis output: types of the registry analysis used")
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary")
     a = ap.parse_args(argv)
@@ -250,13 +299,18 @@ def main(argv=None):
     for p in a.archive_search:
         for r in read_jsonl(p):
             found[r["nct_id"]] = bool(r.get("capture_before_disclosure"))
+    exhausted = set()
+    for p in a.archive_exhausted:
+        exhausted |= set(Path(p).read_text().split())
+    atypes = {r["nct_id"]: r["types"] for r in read_jsonl(a.analysis_types)} if a.analysis_types else {}
     C = collections.Counter()
     with gzip.open(a.out, "wt", encoding="utf-8") as f:
         for d in read_jsonl(a.decisions):
             n = d["nct_id"]
             s = status_of(d, G.get(n), L.get(n) or {}, grp.get(n) if a.group_estimates else None,
                           (win.get(n) or {"aact": False}) if win is not None else None, plan_check(pv.get(n) or []),
-                          before_completion(bv.get(n) or [], G.get(n)) if a.versions else None, found.get(n))
+                          before_completion(bv.get(n) or [], G.get(n)) if a.versions else None, found.get(n),
+                          n in exhausted, atypes.get(n))
             rec = {"nct_id": n, "ledger_stage": d.get("ledger_stage"), "stop_step": d.get("stop_step"),
                    "funnel_reason": d.get("reason"), **s}
             C[(s["status"], s.get("class") or s.get("next"))] += 1

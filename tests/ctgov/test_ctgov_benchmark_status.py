@@ -85,13 +85,40 @@ def test_strict_archive_search_result():
 
 
 def test_borderline_ready_goes_to_reserve():
-    def ready(lo, hi):
+    def ready(lo, hi, metric="mean_difference", **kw):
         d = dec("final", "ok", "ready_for_model_acceptance")
-        d["steps"] = [{"step": "estimate_data", "result": "pass", "evidence": {"lower": lo, "upper": hi}}] + d["steps"]
-        return status_of(d, G3, {}, None, None)
+        d["steps"] = [{"step": "estimate_data", "result": "pass",
+                       "evidence": {"lower": lo, "upper": hi, "metric": metric}}] + d["steps"]
+        return status_of(d, G3, {}, None, None, **kw)
     assert ready(0.5, 2.0)["status"] == "ready"
     assert ready(-1.0, -0.1)["status"] == "ready"
     s = ready(0.01, 1.01)                     # 1% of the width from zero
     assert s["status"] == "prospective" and s["next"] == "borderline_significance"
     assert ready(-1.0, 0.015)["next"] == "borderline_significance"
     assert ready(0.03, 1.03)["status"] == "ready"   # 3%: kept
+    # ratios: the no-effect value is 1 on the log scale
+    assert ready(0.01, 0.8, "Hazard Ratio (HR)")["status"] == "ready"
+    assert ready(1.005, 2.0, "Odds Ratio (OR)")["next"] == "borderline_significance"
+    assert ready(0.0, 0.8, "Risk Ratio (RR)")["next"] == "borderline_significance"
+    assert ready(1.005, 2.0, "GMR")["next"] == "borderline_significance"
+    # metric family
+    assert ready(0.5, 2.0, "Treatment difference")["status"] == "ready"
+    assert ready(0.5, 2.0, "Slope")["next"] == "metric_family_unknown"
+    # analysis type of the registry analysis
+    assert ready(0.5, 2.0, analysis_types=["SUPERIORITY"])["status"] == "ready"
+    assert ready(0.5, 2.0, analysis_types=["NON_INFERIORITY"])["next"] == "non_inferiority_analysis"
+    assert ready(0.5, 2.0, analysis_types=["EQUIVALENCE", "SUPERIORITY"])["next"] == "non_inferiority_analysis"
+
+
+def test_exhausted_archive_is_irrevocable():
+    snap = dec("snapshot", "no_saved_snapshot_before_disclosure")
+    assert status_of(snap, G3, {}, None, None)["next"] == "download_archived_copy"
+    assert status_of(snap, G3, {}, None, None, exhausted=True)["class"] == "no_parsable_plan_copy"
+    strict = dec("snapshot", "no_saved_snapshot_before_disclosure", ev={"detail": "no snapshot before primary completion"})
+    assert status_of(strict, G3, {}, None, None, searched=True)["next"] == "archived_copy_unparsed"
+    assert status_of(strict, G3, {}, None, None, searched=True, exhausted=True)["class"] == "no_parsable_plan_copy"
+    many = [{"status": "groups_3_or_more"}]
+    est = dec("estimate", "x")
+    assert status_of(est, G3, {}, many, {"usable": False}, None, None, True)["next"] == "archived_copy_unparsed"
+    assert status_of(est, G3, {}, many, {"usable": False}, None, None, True, exhausted=True)["class"] == \
+        "no_parsable_plan_copy"
