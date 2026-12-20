@@ -22,14 +22,18 @@ def test_estimate_queue():
     assert status_of(dec("estimate", "x"), G3, {}, many, {"aact": False})["next"] == "archive_search"
     assert status_of(dec("estimate", "x"), {**G3, "disclosure": "2015-01-01"}, {}, many, {"aact": False})["next"] == \
         "archive_search"
-    assert status_of(dec("estimate", "x"), G3, {}, many, {"usable": True})["next"] == "comparator_or_measure_choice"
+    assert status_of(dec("estimate", "x"), G3, {}, many, {"usable": True})["class"] == "no_unambiguous_comparison"
+    geo = [{"status": "param_type_geometric_mean"}, {"status": "groups_3_or_more"}]
+    assert status_of(dec("estimate", "x"), G3, {}, geo, {"usable": True})["next"] == "geometric_mean_ratio"
+    cross = [{"status": "crossover_design"}]
+    assert status_of(dec("estimate", "x"), G3, {}, cross, {"usable": True})["class"] == "crossover_no_paired_estimate"
     s = status_of(dec("snapshot", "no_saved_snapshot_before_disclosure", ev={"detail": "no snapshot before primary completion"}),
                   G3, {}, None, None)
     assert s["next"] == "archive_search_before_completion"
     changed = status_of(dec("estimate", "x"), G3, {}, many, {"aact": True, "usable": True}, ("real_mismatch", "mismatch_number"))
     assert changed["class"] == "outcome_changed"
     other = status_of(dec("estimate", "x"), G3, {}, many, {"aact": True, "usable": True}, ("real_mismatch", "discrepancy_other_outcomes_named"))
-    assert other["status"] == "prospective"
+    assert other["class"] == "no_unambiguous_comparison"
 
 
 def test_version_and_metadata():
@@ -78,8 +82,8 @@ def test_strict_archive_search_result():
     est = dec("estimate", "x")
     assert status_of(est, G3, {}, many, {"aact": False}, searched=False)["class"] == "no_plan_copy_found"
     assert status_of(est, G3, {}, many, {"aact": False}, searched=True)["next"] == "archived_copy_unparsed"
-    assert status_of(est, G3, {}, many, {"aact": False}, ("named", "exact"), searched=True)["next"] == \
-        "comparator_or_measure_choice"
+    assert status_of(est, G3, {}, many, {"aact": False}, ("named", "exact"), searched=True)["class"] == \
+        "no_unambiguous_comparison"
     assert status_of(est, G3, {}, many, {"aact": False}, ("real_mismatch", "mismatch_number"), searched=True)["class"] == \
         "outcome_changed"
 

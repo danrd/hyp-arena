@@ -207,11 +207,15 @@ def status_of(d: dict, g: dict, L: dict, grp: list[dict] | None, window: dict | 
         if window is not None and not window.get("usable") and not searched:     # plan gate first
             return pro("archive_search", detail=f"{reason}; AACT: {window.get('why') or 'no snapshot in the plan window'}"
                        + ("" if disc >= AACT_FIRST else " (disclosure before 2017)"), group_table=gs)
-        if gs == "needs_choice":
-            return pro("comparator_or_measure_choice", detail=reason, plan_check=plan)
+        if gs == "needs_choice" and any(r["status"] == "param_type_geometric_mean" for r in grp or []):
+            return pro("geometric_mean_ratio", detail=f"{reason}; a primary outcome posts geometric means: a ratio of "
+                       "geometric means could be recomputed on the log scale (decision pending)", plan_check=plan)
+        if gs == "needs_choice":     # 3+ groups, several rows, a measure that does not convert: no single answer
+            return irr("no_unambiguous_comparison", detail=f"{reason}; posted group tables give no single comparison "
+                       "without choosing groups, rows or a model", group_statuses=sorted({r["status"] for r in grp or []}))
         if gs == "crossover":
-            return pro("paired_analysis_source", detail=f"{reason};crossover: posted group table gives no paired estimate",
-                       plan_check=plan)
+            return irr("crossover_no_paired_estimate", detail=f"{reason}; crossover: the posted group table gives no "
+                       "paired estimate and the registry has no analysis")
         return pro("estimate_recovery", detail=f"{reason};{gs}", plan_check=plan)
     if stop == "target":
         return pro("target_outcome", detail=reason)
