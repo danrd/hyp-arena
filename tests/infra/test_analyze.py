@@ -31,3 +31,44 @@ def test_report_explains_the_scores_and_points_at_the_weakest_link(monkeypatch):
     for h in ("## 1. Summary", "## 2. Mechanism chain", "## 3. Why this score", "## 4. What to improve", "## 5. Limitations",
               "## 6. Provenance"):
         assert h in md
+
+
+def test_analyze_v6_build_and_from_run_autodetect(monkeypatch):
+    from hyparena import METHOD_V5_VERSION
+    from hyparena.scoring import rules_v5 as r5
+
+    monkeypatch.setattr(r3, "established_by_approval", lambda claim, card: False)
+    c, cvs, alts = _case()
+    v5_res = r5.evaluate(c, cvs, alts, as_of="2026-12-01")
+    rep = analyze.build(c, cvs, alts, variant="v6", unit="U1", meta={"as_of": "2026-12-01"})
+    assert rep["variant"] == METHOD_V5_VERSION == "v6.0"
+    assert rep["summary"]["method_version"] == "v6.0"
+    assert rep["summary"]["adequacy"] == v5_res.adequacy
+    assert rep["summary"]["chain_state"] == v5_res.chain_state
+    assert rep["summary"]["feasibility"] == v5_res.feasibility
+    assert rep["summary"]["gate"] == v5_res.gate
+    assert "rules_v5" in rep["provenance"]["rules"]
+    md = analyze.markdown(rep)
+    assert "Balance =" in md and "adequacy =" in md and "feasibility =" in md
+    for h in ("## 1. Summary", "## 2. Mechanism chain", "## 3. Why this score", "## 4. What to improve", "## 5. Limitations",
+              "## 6. Provenance"):
+        assert h in md
+
+    # Auto-detection from a saved v6.0 pipeline run
+    saved_run = {
+        "meta": {"method": "v5", "method_version": "v6.0", "as_of": "2026-12-01"},
+        "items": [{
+            "id": "H01",
+            "text": "Randomized trial of x in older adults.",
+            "card": c.model_dump(by_alias=True),
+            "verification": {"claims": [cv.model_dump(by_alias=True) for cv in cvs]},
+            "v3_alternatives": {k: v.model_dump(by_alias=True) for k, v in alts.items()},
+            "v5": v5_res.as_dict(),
+            "novelty_v52": {"novelty_label": "new_combination", "novelty_score": 0.65, "total_gap": 3},
+        }],
+    }
+    reps = analyze.from_run(saved_run)  # default variant="auto"
+    assert len(reps) == 1
+    assert reps[0]["variant"] == "v6.0"
+    assert reps[0]["summary"]["N"] == "new_combination"
+    assert reps[0]["summary"]["rank"] == {"place": 1, "of": 1}

@@ -33,13 +33,13 @@ Code is distributed under the [MIT licence](LICENSE).
 
 ### Method and workflow
 
-- **Method v5.0.** The working configuration uses separate measures for informativeness, adequacy, and feasibility.
-  [Configuration](configs/runs/v5-flash.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
+- **Method v6.0 (built on v5).** The working configuration uses separate measures for informativeness, adequacy, feasibility, and 3-pillar hype momentum, plus strict biomedical normalization (`hyparena/normalization/`).
+  [Configuration](configs/runs/v5-flash.yaml) · [v6.0 spec](specs/scoring/v60-method-revision-2026-12-17.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
 - **Novelty research.** The working configuration selects `v6_rel_pm`. The dated benchmark and offline v10 experiments track later candidates. [Novelty guide](docs/method/novelty.md) · [Dated benchmark](specs/novelty/novelty-dated-benchmark-2026-12-13.yaml)
 - **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
   [Method index](docs/method/README.md) · [Workflow](docs/method/steps.md) · [Diagrams](docs/method/schemes/) · [Changelog](docs/method/changelog.md)
-- **Method v4.4 reference.** The consolidated manual covers the v4.4 rules and how to read their reports.
-  [Manual](docs/method/manual.md) · [v4.4 release notes](archive/docs/method/changelog-v4.4.md)
+- **Consolidated manual.** Covers Method v6.0 rules, constants, worked examples, and how to read reports (with v3/v4 regression compatibility).
+  [Manual](docs/method/manual.md) · [Normalization contract](docs/spec/normalization.md)
 - **Project presentation.** Overview in Russian, dated 27 November 2026.
   [PDF](docs/presentation/hyp-arena-v5-2026-11-27.pdf) · [Slides and details](docs/presentation/README.md)
 

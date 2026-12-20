@@ -262,3 +262,51 @@ def test_manual_v40_constants_equal_the_code():
     cfg_v4 = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs" / "runs" / "v4-flash.yaml").read_text(encoding="utf-8"))
     for key in ("normalize_version", "verify_version", "propose_alternatives_version", "implementation_version"):
         assert v40[key] == cfg_v4[key]
+
+
+def test_manual_v60_constants_and_profiles_equal_the_code():
+    from hyparena import METHOD_V5_VERSION
+    from hyparena.alternatives import alternatives_v3
+    from hyparena.scoring import aspid_v3, rules_v5, trend_genetics, v3_extra
+
+    v60 = _constants()["v60"]
+    assert v60["method_version"] == METHOD_V5_VERSION == "v6.0"
+    cfg_v5 = yaml.safe_load((Path(__file__).resolve().parents[2] / "configs" / "runs" / "v5-flash.yaml").read_text(encoding="utf-8"))
+    for key in ("normalize_version", "verify_version", "propose_alternatives_version", "implementation_version", "novelty_version"):
+        assert v60[key] == cfg_v5[key]
+    assert v60["adequacy_levels"] == list(rules_v5.ADEQUACY_LEVELS)
+    assert v60["feasibility_v5"] == {
+        "tier_cost": v3_extra.TIER_COST_V5,
+        "duration_cost": v3_extra.DUR_COST_V5,
+        "modality_cost": v3_extra.MODALITY_COST,
+    }
+    assert v60["proposed_alternative_fallback"] == {
+        "prior_a": alternatives_v3.I_TRIAL_PROPOSED_FALLBACK_A,
+        "max_i": alternatives_v3.I_TRIAL_PROPOSED_FALLBACK_MAX,
+    }
+    assert v60["hype_momentum"] == {
+        "clamp": trend_genetics.HYPE_CLAMP,
+        "min_nih_base": trend_genetics.MIN_NIH_BASE,
+        "min_hn_base": trend_genetics.MIN_HN_BASE,
+        "min_wiki_baseline": trend_genetics.MIN_WIKI_BASELINE,
+        "min_wiki_total": trend_genetics.MIN_WIKI_TOTAL,
+    }
+    assert {k: p.tiers for k, (p, _) in aspid_v3.load(aspid_v3.PROFILES_V5).items()} == v60["profiles_v5"]
+
+
+def test_manual_worked_example_v60(monkeypatch):
+    """Method v6.0 (`rules_v5.evaluate`) worked-example rows in section 13 must match the code."""
+    from hyparena.card.models import ClaimVerification
+    from hyparena.scoring import rules_v5 as r5
+    from tests.infra.test_analyze import _case
+    from tests.scoring.test_rules_v3 import rec
+
+    monkeypatch.setattr(r3, "established_by_approval", lambda claim, card: False)
+    c, cvs, alts = _case()
+    text = MANUAL.read_text(encoding="utf-8")
+    e = r5.evaluate(c, cvs, alts)
+    assert f"| v6.0 as given | {e.chain_state:.3f} | {e.I:.3f} | {e.adequacy} | {e.feasibility:.3f} | {e.scope} | {e.gate} |" in text
+    e2 = r5.evaluate(c, cvs + [ClaimVerification(id="c2", evidence=[rec(5, "animal", n=40, effect="large")])], alts)
+    assert f"| v6.0 + mouse study of 40 for c2 | {e2.chain_state:.3f} | {e2.I:.3f} | {e2.adequacy} | {e2.feasibility:.3f} | {e2.scope} | {e2.gate} |" in text
+    e3 = r5.evaluate(c, cvs + [ClaimVerification(id="c2", counterevidence=[rec(5, "animal", n=40, effect="none")])], alts)
+    assert f"| v6.0 + mouse study of 40 against c2 | {e3.chain_state:.3f} | {e3.I:.3f} | {e3.adequacy} | {e3.feasibility:.3f} | {e3.scope} | {e3.gate} |" in text

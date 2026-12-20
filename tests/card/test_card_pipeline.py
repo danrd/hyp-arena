@@ -622,3 +622,31 @@ def test_cross_link_uses_local_medcpt_when_enabled(monkeypatch):
     assert added[claim.id]["reranker"] == "medcpt"
     assert added[claim.id]["read"] == ["2", "3"]
     assert read == [["2", "3"]]
+
+
+def test_pipeline_v5_ranks_with_profiles_v5_and_v6_meta():
+    from hyparena import METHOD_V5_VERSION
+
+    res = pipeline.run(
+        [
+            "Rapamycin extends lifespan in aged mice by inhibiting mTORC1 in a 24-month randomized controlled trial of 120 mice.",
+            "Dasatinib plus quercetin clears senescent cells and improves physical function in older adults in a 12-month double-blind RCT of 200 participants.",
+        ],
+        writer="test_v6",
+        config="configs/runs/v5-flash.yaml",
+        fake=True,
+        as_of="2025-01-01",
+        K=500,
+        max_calls=120,
+    )
+    assert res["meta"]["method"] == "v5"
+    assert res["meta"]["method_version"] == METHOD_V5_VERSION == "v6.0"
+    assert set(res["meta"]["profiles"]) == {"evidence", "funding", "frontier"}
+    assert set(res["ranking"]) == {"evidence", "funding", "frontier"}
+    ind_ids = {s["id"] for s in res["meta"]["indicators"]}
+    assert {"chain_state", "I", "adequacy", "feasibility", "hype_momentum", "N", "W"} <= ind_ids
+    ranked_items = [it for it in res["items"] if it["outcome"] == "ranked"]
+    assert ranked_items
+    for it in ranked_items:
+        assert "v5" in it and it["v5"]["method_version"] == "v6.0"
+        assert "adequacy" in (it.get("indicators") or {})

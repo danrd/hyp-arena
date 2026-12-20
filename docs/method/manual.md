@@ -1,13 +1,11 @@
-# Method v4.4 manual
+# Method v6.0 manual
 
-This is the consolidated reference for **Method v4.4**, adopted 3 Dec 2026 (whose constants and worked examples remain regression-checked by [`tests/scoring/test_manual.py`](../../tests/scoring/test_manual.py)). For the current **Method v6.0** run (built on v5), use the [working configuration](../../configs/runs/v5-flash.yaml), [v6.0 frozen spec](../../specs/scoring/v60-method-revision-2026-12-17.yaml), [v5 changes](../plans/adequacy-axis-v5-2026-12-04.md), [strict normalization contract](../spec/normalization.md) ([`hyparena/normalization/`](../../hyparena/normalization/)), [scorer](../../hyparena/scoring/rules_v5.py), and [ranking profiles](../../configs/profiles/profiles_v5.yaml). The v4.4 scoring and report examples below reproduce that release. Each stage has its own detailed manual in
+This is the consolidated reference for **Method v6.0** (built on the v5 adequacy-axis architecture, frozen spec [`specs/scoring/v60-method-revision-2026-12-17.yaml`](../../specs/scoring/v60-method-revision-2026-12-17.yaml)), with legacy v3/v4 constants and worked examples preserved where needed for regression checks in [`tests/scoring/test_manual.py`](../../tests/scoring/test_manual.py). Each stage has its own detailed manual in
 [`docs/method/`](./) ([the card](card.md), [the search](search.md), [the reading](reading.md), [from a record to the evidence balance](evidence.md), [novelty](novelty.md), [indicators and ranking](ranking.md), [experiment and alternatives](alternatives.md), [improvements and versions](versions.md), [judge v4.1 instructions](judge-instructions-v4.1.md)); this manual is their compressed aggregate. How the rules
-came to be what they are is in the [change log](changelog.md). The changes in this release are in the
-[v4.4 change log](../../archive/docs/method/changelog-v4.4.md) (previous releases: [v4.3](../../archive/docs/method/changelog-v4.3.md), [v4.2](../../archive/docs/method/changelog-v4.2.md), [v4.1](../../archive/docs/method/changelog-v4.1.md), [v4.0](../../archive/docs/method/changelog-v4.0.md), [v3.13](../../archive/docs/method/changelog-v3.13.md)).
+came to be what they are is in the [change log](changelog.md) and [v5 changes](../plans/adequacy-axis-v5-2026-12-04.md) (previous release notes: [v4.4](../../archive/docs/method/changelog-v4.4.md), [v4.3](../../archive/docs/method/changelog-v4.3.md), [v4.2](../../archive/docs/method/changelog-v4.2.md), [v4.1](../../archive/docs/method/changelog-v4.1.md), [v4.0](../../archive/docs/method/changelog-v4.0.md), [v3.13](../../archive/docs/method/changelog-v3.13.md)).
 
-Where the code is: Method v5 scorer [`hyparena/scoring/rules_v5.py`](../../hyparena/scoring/rules_v5.py) (`configs/runs/v5-flash.yaml`, `configs/profiles/profiles_v5.yaml`, with legacy v4 in [`hyparena/scoring/rules_v4.py`](../../hyparena/scoring/rules_v4.py)), novelty [`hyparena/novelty/novelty_v52.py`](../../hyparena/novelty/novelty_v52.py) + [`hyparena/novelty/bibliometric.py`](../../hyparena/novelty/bibliometric.py) (with legacy [`hyparena/novelty/novelty_v34.py`](../../hyparena/novelty/novelty_v34.py)), ranking [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py)
-with the profiles in [`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml). The constants (section 14), the worked example
-(section 13) and the names table (section 10a) are checked against the code by [`tests/test_manual.py`](../../tests/scoring/test_manual.py):
+Where the code is: working configuration [`configs/runs/v5-flash.yaml`](../../configs/runs/v5-flash.yaml) (`method: v5`, `method_version: "v6.0"`), scorer [`hyparena/scoring/rules_v5.py`](../../hyparena/scoring/rules_v5.py) (with legacy v4 in [`hyparena/scoring/rules_v4.py`](../../hyparena/scoring/rules_v4.py)), strict biomedical normalization [`hyparena/normalization/`](../../hyparena/normalization/) ([contract](../spec/normalization.md)), novelty [`hyparena/novelty/novelty_v52.py`](../../hyparena/novelty/novelty_v52.py) + [`hyparena/novelty/bibliometric.py`](../../hyparena/novelty/bibliometric.py) (with legacy [`hyparena/novelty/novelty_v34.py`](../../hyparena/novelty/novelty_v34.py)), ranking [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) with the active profiles in [`configs/profiles/profiles_v5.yaml`](../../configs/profiles/profiles_v5.yaml) (and legacy v3/v4 profiles in [`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)). The constants (section 14), the worked example
+(section 13) and the names table (section 10a) are checked against the code by [`tests/scoring/test_manual.py`](../../tests/scoring/test_manual.py):
 when the code changes, the test fails until this manual is updated.
 
 **Letters and terms used throughout.**
@@ -23,8 +21,10 @@ when the code changes, the test fails until this manual is updated.
 | S | the strength of a link, from 0 (refuted) to 1 (supported), 0.5 when there is no data (section 6) |
 | evidence balance | how strongly the literature before T supports the chain, from −1 to +1 (section 7) |
 | coverage | how many places of the chain have any data (section 7) |
-| N | novelty: how far the hypothesis is from what was already asked before T (section 7) |
-| I | informativeness of the stated experiment: which supported competing explanations and which methodological threats of its system it cuts off, 0 to 1 (section 7) |
+| N | novelty: how far the scientific claim is from the closest pre-T interventional precedent (section 7) |
+| I | informativeness of the stated experiment: smoothed deduplicated discrimination over supported competing explanations (`I_trial`), 0 to 1 (section 7) |
+| adequacy | 5-level ordinal experimental adequacy to the stated claim: `flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous` (section 7) |
+| hype_momentum | 3-pillar pre-cutoff attention momentum (science + NIH RePORTER grants + community/Wikimedia), −1.5 to +1.5 (section 8) |
 | a | the support of a competing explanation (alternative), from its records (section 7) |
 | d | what the stated experiment does to an alternative: cuts it off 1, weakens it 0.5, does not tell apart 0 (section 7) |
 | W | scope of the mechanism: local, organ or system, hallmark of ageing (section 7) |
@@ -72,8 +72,8 @@ section 10. Rules for a model writing such a report:
 
 ### Recording the publications used in an evaluation
 
-For each claim or alternative, record the finding and the supporting passage used in the evaluation. The standard v4.0
-reader (`verify_claim/v23`) scores the abstracts supplied for the run, subject to cutoff T, extracting the paper's actual comparison, system and outcome before classifying `relation_to_claim`. Label any separate full-text analysis and identify
+For each claim or alternative, record the finding and the supporting passage used in the evaluation. The current Method v6.0
+reader (`verify_claim/v24`; legacy v4 used `v23`) scores the abstracts supplied for the run, subject to cutoff T, extracting the paper's actual comparison, system and outcome before classifying `relation_to_claim` and verifying entity/context identity via [`hyparena/normalization/`](../../hyparena/normalization/). Label any separate full-text analysis and identify
 the material actually read.
 
 Deliver the report with one `dossier.json` for the run. In its `sources` array, include the publications used for evidence,
@@ -97,10 +97,11 @@ several **profiles** (whose order of importance says what matters to whoever ran
 |---|---|---|
 | evidence balance | How strongly does the literature before T support the chain's links (for minus against), over the links that have data? | −1 … +1 |
 | coverage | How many links of the chain have any data at all? | k of n links |
-| novelty N | How far is the hypothesis from what was already asked before T? | new context < translation < analog < new mechanism of a known effect < new combination < new link |
-| informativeness I | Which supported competing explanations and which methodological threats does the stated experiment cut off? | 0-1 |
+| novelty N | How far is the scientific claim from the closest pre-T interventional precedent? | 0 … 1 (6 disjoint `total_gap` bands; legacy ordinal ladder retained for v3/v4) |
+| informativeness I | Which supported competing explanations does the stated experiment cleanly cut off (`I_trial`)? | 0-1 |
+| adequacy | Does the stated experiment test the claim directly and rigorously (system fit, precision, blinding/randomization/specificity, threats)? | `flawed` < `indirect_animal` < `indirect_human_proxy` < `direct_partial` < `direct_rigorous` |
 | scope W | How far does the supported mechanism reach: one condition, an organ or system, a hallmark of ageing? | local, organ, hallmark |
-| feasibility | Can the stated experiment be run: system, duration, planned n, readiness of the intervention? | 0-1 |
+| feasibility | Can the stated experiment be run (`feasibility_v5`: system tier, duration, modality, arms, readiness)? | 0-1 |
 
 **ASPID** (section 8) is the aggregation: each profile orders the indicators by importance, weights are drawn at random
 under that order, and a hypothesis gets an expected value and the probability of being in the top. A chain refuted by
@@ -126,7 +127,7 @@ asked. Validation status is in section 12.
 A model (the normaliser) turns the text into a **card**: the hypothesis split into parts that can be checked one by one.
 The card holds only what the text says; everything found later (papers, weights, alternatives, scores) is kept apart.
 The detailed rules, every field with its origin and what reads it, and a worked example are in the
-[card manual](card.md). Template `normalize_card/v19` (config `normalize_version: v19`; legacy v3 runs used `v17`). In short:
+[card manual](card.md). Template `normalize_card/v20` (config `normalize_version: v20`, adding structured `blinding`, `randomization`, and `specificity_control` for the Method v5/v6 adequacy axis and 3-state threat checklist; legacy v4 runs used `v19`, legacy v3 `v17`). Downstream entity, disease, intervention, endpoint, and context comparisons run through the strict frozen-vocabulary normalization layer [`hyparena/normalization/`](../../hyparena/normalization/) ([specification](../spec/normalization.md)). In short:
 
 - **Explicit chain roles (`v4.0`):** every claim carries `chain_roles` from `{background, mechanism, novel_contribution, outcome}` (plus `is_implicit` when an essential bridge is left unstated and optional `mechanism_facets` naming canonical class, target, physical action or load). Pure `background` claims are folded into one `background_gate`: a strongly refuted foundation filters the hypothesis (`refuted_background`), while adding or splitting background claims never adds positive balance slots (`M2` invariance). Non-background `novel_contribution` claims automatically occupy required balance slots (`required_for_balance = true`), with empty slots labelled `searched_empty` or `unchecked` (never a free `1.0`).
 - **Decisive contrast and adequacy fields (`v4.0`):** `decisive_experiment` extracts a verbatim `decisive_contrast_span` (never from `Prediction:` prose; deterministically backed up by `extract_decisive_contrast_v19`), `experimental_unit`, `n_per_contrast`, `precision_basis`, `precision_status` (`stated_for_contrast | general_principle_only | missing`), `target_engagement_span`, and `tested_scope` (`direct | prerequisite | unclear`).
@@ -188,8 +189,8 @@ The detailed rules, every field with its origin and what reads it, and a worked 
 
 ## 4. Evidence records
 
-A reader model (template `verify_claim/v23` in Method v4, in batches of 10 abstracts; legacy v3 used `v22`) reads each abstract found for a claim and returns
-records. Before assigning `relation_to_claim` (`direct_support`, `direct_contradiction`, `related`, `irrelevant`, `insufficient`), `v23` extracts the study's factual `actual_contrast`, `actual_system`, `actual_outcome`, `study_mode` (`confirmatory | exploratory`) and `worst_domain_risk`; `verifier.enforce_relation_to_claim()` forbids `direct_contradiction` whenever species, intervention or outcome mismatches or when a model-read `v23` record omits `actual_contrast`, while preserving `direct_contradiction` on prepared `between_groups` records carrying a verbatim `quote` (`M6` guard). In Method v4.2 (`rules_v4`), `novel_contribution` claims count only `direct_support` on `evidence`, `counterevidence` counts only guarded `direct_contradiction` across all claims, intermediate `mechanism` claims admit verified `related` supporting records at adjacent context (`0.5×`, without demoting `N`), and `outcome` claims additionally admit verified intact-organism `related` prior trials (excluding cell/slice/review records, upstream-duplicated papers, and AE-only safety quotes) at adjacent context (`0.5×`) while passing them to `novelty_v34` (with `"same_class"` recognised alongside `"class"` as `analog`). In `configs/runs/v4-flash.yaml`, `search: two_stage` (`retrieve_two_stage`, `CAP = 20`) issues 2 canonical mechanism/class queries (brand-stripped, `M1` invariant) + 2 novel-contribution queries with stage provenance; `search: filtered` ([`docs/method/search.md`](search.md)) remains supported: the queries a
+A reader model (template `verify_claim/v24` in Method v6.0, in batches of 10 abstracts; legacy v4 used `v23`, v3 `v22`) reads each abstract found for a claim and returns
+records. Before assigning `relation_to_claim` (`direct_support`, `direct_contradiction`, `related`, `irrelevant`, `insufficient`), the reader extracts the study's factual `actual_contrast`, `actual_system`, `actual_outcome`, `study_mode` (`confirmatory | exploratory`) and `worst_domain_risk`, and checks disease/intervention/endpoint/context identity through the strict normalization layer [`hyparena/normalization/`](../../hyparena/normalization/); `verifier.enforce_relation_to_claim()` forbids `direct_contradiction` whenever species, intervention or outcome mismatches or when a model-read record omits `actual_contrast`, while preserving `direct_contradiction` on prepared `between_groups` records carrying a verbatim `quote` (`M6` guard). In Method v6.0 (`rules_v5.deduplicate_reviews_with_primary`), narrative/systematic `review` records are dropped whenever any primary study exists on the link, while `meta_analysis` records are dropped only when a primary `rct` exists on the link (so animal/cell studies never erase an RCT meta-analysis). In Method v4.2–v6.0, `novel_contribution` claims count only `direct_support` on `evidence`, `counterevidence` counts only guarded `direct_contradiction` across all claims, intermediate `mechanism` claims admit verified `related` supporting records at adjacent context (`0.5×`, without demoting `N`), and `outcome` claims additionally admit verified intact-organism `related` prior trials (excluding cell/slice/review records, upstream-duplicated papers, and AE-only safety quotes) at adjacent context (`0.5×`) while passing them to novelty. In `configs/runs/v5-flash.yaml`, `search: unified_medcpt` (`medcpt_top_k: 45`, `cross_link: true`, `external_sources: true` across PubMed, Europe PMC, OpenAlex, ClinicalTrials.gov, ChEMBL, OpenFDA, and PubTator3) reranks candidates locally with MedCPT without extra LLM triage calls; legacy `search: two_stage` (`retrieve_two_stage`, `CAP = 20`) and `search: filtered` ([`docs/method/search.md`](search.md)) remain supported: the queries a
 model writes and a query on the exact population, up to 200 PubMed papers each, date-cut at T; ordered by the match of the
 query words with title and abstract (BM25); the references and citing papers of the first 5 added (also before T) and the
 list ordered again; a cheap model rates the first 100 from 0 to 3 for the claim; every paper rated 3 is read, filled up to
@@ -421,10 +422,11 @@ text without one of them is returned as "needs refinement" with the missing part
   that this alternative requires in the quoted comparison. The model judges that logical distinction and the code
   checks the quote. Older saved assessments may use `judge_alternatives/v2` from the calibration runs.
   **Smoothed deduplicated informativeness (Method v4.3–v4.4).** In `rules_v4` (`use_i_trial=True` by default; pass `v42_compat=True` for the Method v4.2 additive formula), substantive alternatives are first grounded (`alternatives_v3.ground_discrimination_v4`, requiring verbatim `control_span`, empty `loophole`, non-empty `loophole_ruled_out_why`, no unperformed pilot-placeholder deferral via `PILOT_PLACEHOLDER_RE`, and distinct `prediction_hypothesis` vs `prediction_alternative` whenever `discrimination_version == "v4"` or prediction fields are supplied; non-`v4` prepared cards that omit both prediction fields keep `eliminated` with `predictions_omitted_legacy=True` instead of silently collapsing the pool to `weakened`) and deduplicated (`alternatives_v3.deduplicate_alternatives`, merging identical/paraphrased explanations and folding records by unique paper/trial ID with conservative $\min d$). For preclinical, cellular, and `human ex vivo` experiments (`mechanistic_context=True`), competing alternatives use the consistent mechanistic/preclinical design scale (`link="pathway"`) rather than the living-human clinical RCT ladder so human primary-cell and ex vivo alternatives are not penalized 3–6× relative to mouse alternatives; living-human clinical trials retain the clinical GRADE scale. `I` is then computed as $I_{\text{trial}} = \frac{\sum a_g d_g}{\sum a_g + A_{\text{ref}}}$ with $A_{\text{ref}} = 0.50$ (`I_TRIAL_A_REF`) over the Top-3 highest-support discriminated groups ($d_g > 0$, `I_TRIAL_TOP_K = 3`) plus **all** open competing groups ($d_g = 0$). In Method v6.0, when substantive competing alternatives were proposed (`len(groups) > 0`) yet none has direct supporting literature records (`sum(a) == 0`), each unique group receives a weak fallback prior `I_TRIAL_PROPOSED_FALLBACK_A = 0.025` with a strict ceiling `I_TRIAL_PROPOSED_FALLBACK_MAX = 0.15` (`i_basis = "proposed_prior_fallback"`, always below even a single weakly supported study); only when literally zero non-methodological alternatives exist does `trial_informativeness.status = "unassessed"` (`I_trial = None`, `i_unassessed = True`). `strongest_open_competitor` is surfaced explicitly, and the methodological threat checklist remains diagnostic (`V4Result.checklist`) without an additive credit to `I`.
-  **Translational and readiness uncertainty fees on I and N (Method v4.2–v4.4).** Raw `I` is aligned to what the experiment can actually teach about the stated claim and how well its biological system is verified (`rules_v4._align_informativeness_v42`), applying localized uncertainty fees rather than zeroing or filtering: when the claim targets an intact human organism/tissue (`claim_is_human_organismal`, excluding direct in vitro human primary-cell claims where `system == "cells"` and `tested_scope == "direct"`) and the experiment uses a non-human system (`mouse`, `cells`, etc.), `I` is scaled by `0.5`; when the claim is human and the protocol is `human ex vivo` with `tested_scope = "prerequisite"`, `I` is scaled by `0.75` (`tested_scope = "unclear"` → `0.5`); when `implementation_readiness/v2` `component_checks` mark `population_or_model` (or `system_or_population_fit`) as `"insufficient"`, `I` is scaled by `0.25` (`UNOBTAINABLE_MODEL_I_FACTOR = 0.25`, preserving discrimination differences across experimental designs) and `cap_novelty_v4` caps `new_link` at `new_combination` so unverified models cannot top `Frontier` by emptiness; when `min_readiness_score = 0.0` due to an unvalidated or pilot-deferred delivery/assay component (`implementation.apply_pilot_placeholder_guard`), `I` is scaled by `0.5`.
+  **Translational and readiness alignment (Method v5/v6 vs legacy v4).** In **Method v5/v6 (`rules_v5`)**, `I` is kept as pure smoothed deduplicated `I_trial` with **zero manual translational or readiness multipliers**: claim-vs-system fit, statistical precision, blinding/randomization/specificity, and 3-state methodological threats (`threats.checklist_v5`: `addressed | unreported | violated`) are separated cleanly into the ordinal **`adequacy`** axis below, while execution readiness sits in **`feasibility_v5`**. In legacy **Method v4 (`rules_v4._align_informativeness_v42`)**, raw `I` carried localized uncertainty fees (`0.5×` for non-human proxy on a human organismal claim, `0.75×` for `human ex vivo` prerequisite, `0.5×` for `unclear` scope, `0.25×` for `insufficient` model/population readiness, `0.5×` for `min_readiness_score = 0.0`).
+- **Experimental adequacy (`adequacy`, Method v5/v6; [`rules_v5.py`](../../hyparena/scoring/rules_v5.py), [design note](../plans/adequacy-axis-v5-2026-12-04.md)):** 5-level ordinal axis measuring whether the stated experiment actually tests the stated claim rigorously (`flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous`). Computed deterministically from claim-vs-system alignment (`claim_is_human_organismal` vs `system` and `is_human_ex_vivo`, with ex vivo blood-assay guard so living-human clinical trials drawing blood biomarkers are not misclassified as ex vivo), `implementation_readiness` (`insufficient` / unverified models or delivery), `precision_diagnostic` (pseudoreplication risk, MDE), and 3-state methodological threats (`threats.checklist_v5` using structured `blinding`, `randomization`, and `specificity_control` from `normalize_card/v20`). Every downgrade records explicit `adequacy_reasons`.
 - **Headroom I** = I if the experiment cut off every supported alternative and every threat of the checklist (d = 1, k = 1): what improving the experiment could add;
   an input of the room to improve (section 11).
-- **Novelty N** (Method v5.2: [`novelty_v52.py`](../../hyparena/novelty/novelty_v52.py), [`bibliometric.py`](../../hyparena/novelty/bibliometric.py), `prompts/novelty_signals/v6_rel_pm.j2`; see full stage manual [`docs/method/novelty.md`](novelty.md)): measures how far the scientific **claim itself** stands from the closest pre-`T` interventional precedent across all verified links (`c1+`, `c2+`, `alternatives`), **strictly blind to `experiment_text` and control arms** so `N` remains orthogonal to `adequacy` and `I`. Code verifies the cited `pmid`, verbatim quote, and paper design metadata, then computes a transparent 4-axis integer gap vector `(gap_system ∈ {0,1,2}, gap_condition ∈ {0,1,2}, gap_factor ∈ {0,1}, gap_maturity ∈ {0,1})`, where `gap_system` is the **relative** translational gap between `claim_system` and `prior_system` (so primitive cell or mouse repeats score `gap = 0`, while human claims backed only by cell studies get `system +2`). All 24 precedent-bearing combinations fold into `total_gap = min(4, sys + cond + fac + mat)` (`0..4`), and `total_gap = 5` is reserved strictly for `no_precedent` (`pmid = null`), mapping to 4 human labels (`0: new_context`, `1: analog`, `2–3: new_combination`, `4–5: new_link`) and 6 strictly disjoint bands in `[0.0, 1.0]`. Within each band, pre-`T` PubMed rarity (`n_xy`, `n_xy_rct`) applies a bounded shift that breaks ties across thousands of hypotheses and guarantees temporal monotonicity without ever crossing an integer `total_gap` boundary. For legacy `v4`/`v5.0` records without `novelty_v52` and for per-link evolution drift, [`novelty_v34.py`](../../hyparena/novelty/novelty_v34.py) remains active as the backward-compatible fallback.
+- **Novelty N** (Method v5.2 / v6.0: [`novelty_v52.py`](../../hyparena/novelty/novelty_v52.py), [`bibliometric.py`](../../hyparena/novelty/bibliometric.py), `prompts/novelty_signals/v6_rel_pm.j2`; see full stage manual [`docs/method/novelty.md`](novelty.md)): measures how far the scientific **claim itself** stands from the closest pre-`T` interventional precedent across all verified links (`c1+`, `c2+`, `alternatives`) plus ClinicalTrials.gov `posted_trials` and `unposted_trials` (registered/completed silent trials before `T`), **strictly blind to `experiment_text` and control arms** so `N` remains orthogonal to `adequacy` and `I`. Code verifies the cited `pmid`, verbatim quote, and paper design metadata, then computes a transparent 4-axis integer gap vector `(gap_system ∈ {0,1,2}, gap_condition ∈ {0,1,2}, gap_factor ∈ {0,1}, gap_maturity ∈ {0,1})`, where `gap_system` is the **relative** translational gap between `claim_system` and `prior_system` (so primitive cell or mouse repeats score `gap = 0`, while human claims backed only by cell studies get `system +2`). All 24 precedent-bearing combinations fold into `total_gap = min(4, sys + cond + fac + mat)` (`0..4`), and `total_gap = 5` is reserved strictly for `no_precedent` (`pmid = null`), mapping to 4 human labels (`0: new_context`, `1: analog`, `2–3: new_combination`, `4–5: new_link`) and 6 strictly disjoint bands in `[0.0, 1.0]`. Within each band, pre-`T` PubMed rarity (`n_xy`, `n_xy_rct`) applies a bounded shift that breaks ties across thousands of hypotheses and guarantees temporal monotonicity without ever crossing an integer `total_gap` boundary. For legacy `v4`/`v5.0` records without `novelty_v52` and for per-link evolution drift, [`novelty_v34.py`](../../hyparena/novelty/novelty_v34.py) remains active as the backward-compatible fallback.
 - **Leverage** (defined, in no profile): how much the support share would rise if the weakest place (the bottleneck) reached
   S = 5/6, times the mean support of the other places, so a chain of guesses or one link alone has none. **W potential**: the
   scope with the bottleneck confirmed.
@@ -442,20 +444,22 @@ not depend on the rest of the pool. An unknown value is drawn over its whole ran
 
 | Indicator | What it says | Scale |
 |---|---|---|
-| I | informativeness of the stated experiment (headroom I, of an improved one, feeds the room to improve, section 11) | linear, 0-1 |
+| I | informativeness of the stated experiment (`I_trial`, pure smoothed deduplicated discrimination in Method v5/v6; headroom I feeds the room to improve, section 11) | linear, 0-1 |
+| adequacy | 5-level ordinal experimental adequacy to the stated claim (Method v5/v6, section 7) | flawed < indirect_animal < indirect_human_proxy < direct_partial < direct_rigorous |
 | W | scope of the mechanism | local < organ < hallmark |
-| feasibility | in Method v4.3–v4.4 (`v3_extra.operational_feasibility`, default in `rules_v4`; legacy `v3_extra.feasibility` retained for v3/v4.2 compatibility): operational feasibility is the mean of claim-aligned `system` (data analysis and cells 1, yeast 0.9, worm and fly 0.85, mouse and rat 0.5, human ex vivo 0.5 via `EX_VIVO_HUMAN_SYSTEM_COST`, living human 0; intact-human organismal claims tested in non-human proxies receive `0`, while direct human primary-cell claims with `system = "cells"` and `tested_scope = "direct"` keep `cells = 1.0`), `duration` (weeks 1, months 2/3, years 1/3, decades 0; human-claim prerequisites pay `PRECLINICAL_SCALE_FEE = 0.5`), `modality` (`v3_extra.intervention_modality`, uniform 4-step operational burden & baseline risk scale from `pico.intervention`: `non_invasive` 1.0, `oral_or_device` 0.75, `invasive_procedure` 0.5, `gene_or_cell` 0.25; heaviest component governs combinations; omitted when unspecified), and weak-link `readiness` (`implementation_readiness/v2` across `intervention_delivery`, `system_or_population_fit` and `critical_measurement_or_engagement`, with scarce-organ `> 3×` guard, unbuilt/pilot-placeholder delivery downgrade to `insufficient`, and living-human `safety_flags` caps), multiplied by `0.5 + 0.5 · readiness` (`READINESS_FLOOR_MULT = 0.5`) and a non-double-counted multi-arm control burden (`3` arms → `0.90×`, `4+` arms → `0.82×`, skipped when `population_or_model` is already `insufficient`). Bare `n_planned` no longer adds a free feasibility bonus; statistical precision and MDE are reported separately via the 4-tier `precision_diagnostic` waterfall (`protocol_target` → `mcid_catalog` → `resolvable_d_only` for paired vs parallel design → `unknown`) | 0-1; reports `resource_tier`, `execution_readiness`, and `precision_diagnostic` |
+| feasibility | in **Method v5/v6 (`v3_extra.feasibility_v5`, default in `rules_v5`)**: single strictly monotone 0.25-step operational score over all 5 components in the denominator — resource tier (`TIER_COST_V5`: `1_in_vitro` 1.0, `2_animal` 0.75, `3_human_ex_vivo_or_pilot` 0.5, `4_clinical_in_vivo` 0.25), duration (`DUR_COST_V5`: `weeks` 1.0, `months` 0.75, `years` 0.5, `decades` 0.25), modality (`MODALITY_COST`: `non_invasive` 1.0, `oral_or_device` 0.75, `invasive_procedure` 0.5, `gene_or_cell` 0.25), multi-arm burden (`2` arms 1.0, `3` 0.75, `4+` 0.5), and weak-link `readiness` (`1.0 / 0.5 / 0.0` from `implementation_readiness/v2`, with `×0.5` floor penalty only when `readiness == 0.0`); statistical precision and MDE are reported separately via `precision_diagnostic`. Legacy Method v4.3–v4.4 (`v3_extra.operational_feasibility`) and v3 (`v3_extra.feasibility`) remain in code for older runs | 0-1; reports `resource_tier`, `execution_readiness`, and `precision_diagnostic` |
 | best_design_outcome | best design among the records of the outcome link | cells … RCT |
 | independent_outcome | independent sources for the outcome link | 0-5 |
 | against_share | share of the chain's weight against (in no profile) | 0-1, lower better |
 | endpoint_clinical | how close the stated experiment's primary endpoint is to a clinical outcome, on the BEST glossary of the FDA-NIH Biomarker Working Group (two model families agree, else unknown); clinical levels (`patient_reported`, `function`, `clinical_event`) apply only to in vivo human experiments (`system = "human"` and not ex vivo donor tissue/cell preparations `is_human_ex_vivo`), else capped at `biomarker`; with several primary outcomes the least clinical of them; when in doubt, the lower level | biomarker < patient-reported < function < clinical event |
 | support_share | how much of the mechanism chain is supported: mean of max(0, 2 (S − 0.5)) over its places | 0-1 |
-| trend_pubmed | rising attention before T (`trend_genetics.attention_momentum` in Method v4.2): context-anchored PubMed primary-weighted growth (`a + b ≥ 15`, discounted when `Review[pt]` share exceeds 50%, blocking bare generic umbrellas such as `"electric field"`) combined with EuropePMC preprint velocity (`SRC:PPR`, `≥ 10`) and ClinicalTrials.gov start growth + industry-sponsor share (`≥ 6`); `None` below minimum base | -0.5 … 1.5 |
-| ai_role | bottleneck-bound AI leverage (`ai_leverage`, [`hyparena/reading/ai_leverage.py`](../../hyparena/reading/ai_leverage.py) in Method v4.2): deterministic code pre-filter blocks decorative AI on standard compound + scalar endpoint trials, followed by single-model bottleneck check (`prompts/ai_leverage/v1.j2`) requiring a verbatim `bottleneck_span` and falsifiable `validation_metric` | none < analysis < in the loop < AI is the intervention |
-| N | novelty (section 7) | new context < translation < analog < new mechanism of a known effect < new combination < new link |
+| hype_momentum | 3-pillar pre-cutoff Hype Momentum in Method v6.0 (`trend_genetics.hype_momentum`): equal-weighted `1/3` Science (`attention_momentum`: PubMed + EuropePMC preprints + CT.gov) + `1/3` NIH RePORTER funding growth (`MIN_NIH_BASE = 6`) + `1/3` Community/Wikimedia/HN (`MIN_WIKI_BASELINE = 1000`, `MIN_WIKI_TOTAL = 5000`, `MIN_HN_BASE = 6`), clamped to `[−1.5, +1.5]`; falls back gracefully to legacy `trend_pubmed` on saved pre-v6 runs | −1.5 … +1.5 |
+| trend_pubmed | legacy rising attention before T (`trend_genetics.attention_momentum` in Method v4.2, feeds Science pillar of `hype_momentum` in v6.0): context-anchored PubMed primary-weighted growth (`a + b ≥ 15`, discounted when `Review[pt]` share exceeds 50%, blocking bare generic umbrellas) + EuropePMC preprints (`≥ 10`) + CT.gov starts (`≥ 6`); `None` below minimum base | -0.5 … 1.5 |
+| ai_role | bottleneck-bound AI leverage (`ai_leverage`, [`hyparena/reading/ai_leverage.py`](../../hyparena/reading/ai_leverage.py) in Method v4.2+): deterministic code pre-filter blocks decorative AI on standard compound + scalar endpoint trials, followed by single-model bottleneck check (`prompts/ai_leverage/v1.j2`) requiring a verbatim `bottleneck_span` and falsifiable `validation_metric` | none < analysis < in the loop < AI is the intervention |
+| N | novelty (section 7): Method v5.2/v6.0 cardinal `N_score` in `[0, 1]` across 6 disjoint `total_gap` bands (legacy ordinal ladder `new context < translation < analog < new mechanism < new combination < new link` for pre-v5.2 runs) | 0 … 1 (or ordinal ladder) |
 | leverage, W_potential, literature_density | defined in code, not admitted (rule below) | |
 
-Profiles ([`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)). The number is the rank of importance (1 = most
+Active **Method v5/v6 profiles** ([`configs/profiles/profiles_v5.yaml`](../../configs/profiles/profiles_v5.yaml); legacy v3/v4 profiles kept in [`configs/profiles/profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)). The number is the rank of importance (1 = most
 important; a "tier" in the code); within a rank the indicators are equal and ASPID draws their weights under the order;
 "—" = not in the profile. The same table is in the report's help (built from the config).
 
@@ -465,8 +469,9 @@ important; a "tier" in the code); within a rank the indicators are equal and ASP
 | novelty N | — | 4 | 1 |
 | feasibility | — | 2 | 4 |
 | informativeness I | 2 | 3 | 3 |
+| adequacy | 2 | 3 | 3 |
 | scope W | 3 | 3 | 5 |
-| trend_pubmed | — | 4 | — |
+| hype_momentum | — | 4 | — |
 | ai_role | — | 4 | — |
 | best_design_outcome | 4 | 5 | — |
 | independent_outcome | 4 | 5 | — |
@@ -518,8 +523,8 @@ codes, module names, prompt versions, method tags in titles) are never shown; na
 **A report holds exactly what this section lists**: no columns of earlier method versions, no axes that left the profiles
 (non-refutation P, support share, share against), no notes of the writer's own on records or rules.
 
-**Pool report** (`python -m hyparena.reports.report_v2 prospective --n 60` → `report_<n>_v2.html`; data shaped by
-[`hyparena/reports/report_v2.py`](../../hyparena/reports/report_v2.py), page [`hyparena/templates/pool_report_v2.html`](../../hyparena/templates/pool_report_v2.html)).
+**Pool report and single-hypothesis analysis:** `pipeline.run` (`method: v5`, `method_version: "v6.0"`), the pool report (`python -m hyparena.reports.report_v2 prospective --n 60` → `report_<n>_v2.html`; data shaped by
+[`hyparena/reports/report_v2.py`](../../hyparena/reports/report_v2.py) and [`hyparena/reports/report_html.py`](../../hyparena/reports/report_html.py), page [`hyparena/templates/pool_report_v2.html`](../../hyparena/templates/pool_report_v2.html)), and the single-hypothesis report (`python -m hyparena.reports.analyze RUN.json [--variant auto|v6|v3|v3.1]`) all natively score and rank under Method v6.0 (`configs/profiles/profiles_v5.yaml`).
 A header band (pool title, cut-off date, how many scored; fixed at the top on a wide screen only) and five tabs, in this
 order. **Width:** the page uses the width of the screen: the header band and the content sit in one container
 `max-w-[1600px] w-full mx-auto` (Tailwind; not `max-w-7xl` or narrower), wide tables scroll sideways inside their own block,
@@ -930,6 +935,16 @@ Novelty: new context (an RCT on the outcome exists). The example states no syste
 threat checklist; stated as a randomised placebo-controlled trial in humans with masked participants and outcome
 assessors, it would cut off 5 of the 8 threats and weaken 2 (share 0.75) and add 0.5 · 0.75 / 1.5 = 0.25 to I.
 
+**Method v6.0 (`rules_v5.evaluate`) on the same hypothesis:**
+
+| | evidence balance | I (`I_trial`) | adequacy | feasibility (`feasibility_v5`) | W | gate |
+|---|---:|---:|---|---:|---|---|
+| v6.0 as given | 0.628 | 0.571 | flawed | 0.250 | organ | pass |
+| v6.0 + mouse study of 40 for c2 | 0.485 | 0.571 | flawed | 0.250 | organ | pass |
+| v6.0 + mouse study of 40 against c2 | 0.198 | 0.571 | flawed | 0.250 | organ | pass |
+
+Under Method v6.0, the evidence balance behaves identically (`0.628` → `0.485` / `0.198`), `I` is the pure smoothed deduplicated `I_trial` (`0.667 / (0.667 + 0.500) = 0.571`, basis `literature_supported`), and missing experimental specification is isolated cleanly on `adequacy` (`flawed`) and `feasibility_v5` (`0.250`) rather than inflating or deflating `I`.
+
 ## 14. Constants (checked against the code)
 
 ```yaml
@@ -1013,6 +1028,31 @@ v40:
     min_pubmed_base: 15
     min_preprint_base: 10
     min_trials_base: 6
+v60:
+  method_version: "v6.0"
+  normalize_version: "v20"
+  verify_version: "v24"
+  propose_alternatives_version: "v4"
+  implementation_version: "v2"
+  novelty_version: "v6_rel_pm"
+  adequacy_levels: [flawed, indirect_animal, indirect_human_proxy, direct_partial, direct_rigorous]
+  feasibility_v5:
+    tier_cost: {1_in_vitro: 1.0, 2_animal: 0.75, 3_human_ex_vivo_or_pilot: 0.5, 4_clinical_in_vivo: 0.25}
+    duration_cost: {weeks: 1.0, months: 0.75, years: 0.5, decades: 0.25}
+    modality_cost: {non_invasive: 1.0, oral_or_device: 0.75, invasive_procedure: 0.5, gene_or_cell: 0.25}
+  proposed_alternative_fallback:
+    prior_a: 0.025
+    max_i: 0.15
+  hype_momentum:
+    clamp: 1.5
+    min_nih_base: 6
+    min_hn_base: 6
+    min_wiki_baseline: 1000
+    min_wiki_total: 5000
+  profiles_v5:
+    evidence: [[chain_state], [I, adequacy], [W], [best_design_outcome, independent_outcome, endpoint_clinical]]
+    funding: [[chain_state], [feasibility], [I, adequacy, W], [hype_momentum, ai_role, N], [endpoint_clinical, best_design_outcome, independent_outcome]]
+    frontier: [[N], [chain_state], [I, adequacy], [feasibility], [W]]
 ```
 
 ## 15. Resources of a run (calls, tokens, cost)
