@@ -6,7 +6,7 @@
 | Method v5 scoring | [Adequacy, informativeness, and feasibility](adequacy-axis-v5-2026-12-04.md) |
 | Literature search and reading | [Search guide](../method/search.md) · [Reading guide](../method/reading.md) · [Specialized reader](specialized-reader-model-2026-12-11.md) |
 | Full-text annotation | [Annotation plan](kg-fulltext-annotation-plan-2026-12-10.md) · [Biomed registry & queue](biomed-registry-and-queue-2026-12-20.md) · [Exchange format](../spec/paper-exchange.md) |
-| Knowledge graph validation & KBs | [Neuro-symbolic KG validation (RFC)](neurosymbolic-kg-validation-2026-12-20.md) · [External KB integration (RFC)](external-kb-integration-2026-12-20.md) · [Data sources](../spec/data-sources.md) |
+| Knowledge graph validation & KBs | [Independent verification (v1)](../spec/independent-verification.md) · [External KB integration (v1)](../spec/external-knowledge-integration.md) · [Data sources](../spec/data-sources.md) |
 | Validation | [Stage benchmark register](../validation/benchmarks/README.md) · [Deferred work](../backlog.md) |
 | Generation | [Generation arena](../validation/generation-arena.md) · [v9](generation-prompt-v9-2026-12-08.md) · [v6–v8 (archive)](../../archive/README.md#реестр-архива) |
 
