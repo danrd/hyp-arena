@@ -10,11 +10,16 @@ DIR holds AACT results tables as jsonl.gz, first row {"header": [...]}, then {"v
   risk_difference  COUNT_OF_PARTICIPANTS (or NUMBER counted in participants: whole numbers, at most n), Newcombe hybrid
                    score interval (Wilson bounds per group), value = first minus second; or NUMBER posted as a
                    percentage / proportion of participants when the count behind it is unique (the only whole count
-                   whose share, rounded to the posted decimals, gives the posted value with the analysed n).
+                   whose share, rounded to the posted decimals, gives the posted value with the analysed n);
+  ratio_of_geometric_means  GEOMETRIC_MEAN with a 95% CI per group that is symmetric on the log scale (log half-widths
+                   within 10% of each other: the symmetry itself shows the CI was computed on logs), SD of the logs =
+                   sqrt(n) * (ln upper - ln lower) / (2 t(0.975, n-1)), Welch interval on the logs, back-transformed;
+                   value = first group (OG000) over second. Geometric CV and other dispersions are left out: whether
+                   they follow the standard definition cannot be checked from the record.
 Computed only when the outcome is unambiguous: exactly two result groups, exactly one measurement row per group (no
 categories, classes or time points to pick from), the analysed n of both groups posted and >= 2, and the plan is not a
 crossover (design from --meta, the AACT plan version). Anything else gets a reason and no number; nothing is guessed:
-LS means, geometric means, medians and ratios need the model or the raw data and are left out.
+LS means, other geometric means, medians and ratios need the model or the raw data and are left out.
 The result is a draft estimate: it still has to pass the date gate, the plan version, the estimate data and the
 group mapping of ctgov_funnel like every other estimate.
 """
@@ -101,6 +106,20 @@ def sd_from_ci95(m: float, row: dict, n: float) -> tuple[float | None, str | Non
     return math.sqrt(n) * (hi - lo) / (2 * float(stats.t.ppf(0.975, n - 1))), None
 
 
+def log_sd_from_ci95(m: float, row: dict, n: float) -> tuple[float | None, str | None]:
+    """SD of the logs from a geometric mean's posted 95% CI, only when the CI is symmetric on the log scale."""
+    lo, hi = _f(row.get("dispersion_lower_limit")), _f(row.get("dispersion_upper_limit"))
+    if lo is None or hi is None:
+        return None, "geo_ci95_limits_missing"
+    if not (0 < lo < m < hi):
+        return None, "geo_ci95_not_around_mean"
+    a, b = math.log(m) - math.log(lo), math.log(hi) - math.log(m)
+    if abs(a - b) > 0.1 * max(a, b):
+        return None, "geo_ci95_not_log_symmetric"
+    from scipy import stats
+    return math.sqrt(n) * (math.log(hi) - math.log(lo)) / (2 * float(stats.t.ppf(0.975, n - 1))), None
+
+
 def estimate(outcome: dict, groups: list[dict], meas: list[dict], counts: dict, design: dict | None = None) -> dict:
     """outcome: AACT outcomes row; groups: its result_groups rows; meas: its outcome_measurements rows;
     counts: group code -> analysed n (scope Measure). Returns {status, ...}: status "computed" or the reason."""
@@ -150,6 +169,19 @@ def estimate(outcome: dict, groups: list[dict], meas: list[dict], counts: dict, 
             return {"status": "zero_variance"}
         return {"status": "computed", "metric": "mean_difference", "value": v, "lower": lo, "upper": hi, "method": how,
                 "units": clean(outcome.get("units")), **base}
+    if pt == "GEOMETRIC_MEAN":
+        if disp != "95% confidence interval":
+            return {"status": f"geometric_dispersion_{disp.replace(' ', '_') or 'missing'}"}
+        s1, why1 = log_sd_from_ci95(x1, a, n1)
+        s2, why2 = log_sd_from_ci95(x2, b, n2)
+        if why1 or why2:
+            return {"status": why1 or why2}
+        try:
+            v, lo, hi = welch(math.log(x1), s1, n1, math.log(x2), s2, n2)
+        except (ValueError, ZeroDivisionError):
+            return {"status": "zero_variance"}
+        return {"status": "computed", "metric": "ratio_of_geometric_means", "value": math.exp(v), "lower": math.exp(lo),
+                "upper": math.exp(hi), "method": "welch_log_ci95", "units": clean(outcome.get("units")), **base}
     units = outcome.get("units") or ""
     if pt == "NUMBER" and SHARE_UNITS.match(units) and n1.is_integer() and n2.is_integer():
         fraction = units.strip().lower().startswith("proportion") and max(x1, x2) <= 1

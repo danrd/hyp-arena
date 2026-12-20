@@ -83,3 +83,21 @@ def test_share_counts_only_when_unique():
     assert r["status"] == "computed" and [g["count"] for g in r["groups"]] == [5, 3]
     num = {**pct, "units": "Number of participants"}
     assert G.estimate(num, GR, [row("OG000", "5"), row("OG001", "3")], c)["metric"] == "risk_difference"
+
+
+def test_geometric_mean_ratio_only_with_log_symmetric_ci():
+    import math
+    og = {"param_type": "GEOMETRIC_MEAN", "dispersion_type": "95% Confidence Interval", "units": "titre"}
+
+    def g(code, x, lo, hi):
+        return {"ctgov_group_code": code, "param_type": "GEOMETRIC_MEAN", "param_value_num": str(x),
+                "dispersion_lower_limit": str(lo), "dispersion_upper_limit": str(hi)}
+    n = {"OG000": "30", "OG001": "30"}
+    r = G.estimate(og, GR, [g("OG000", 200, 100, 400), g("OG001", 100, 50, 200)], n)
+    assert r["status"] == "computed" and r["metric"] == "ratio_of_geometric_means" and abs(r["value"] - 2) < 1e-9
+    assert r["lower"] < 2 < r["upper"] and abs(math.log(r["lower"]) + math.log(r["upper"]) - 2 * math.log(2)) < 1e-9
+    asym = G.estimate(og, GR, [g("OG000", 200, 150, 250), g("OG001", 100, 50, 200)], n)
+    assert asym["status"] == "geo_ci95_not_log_symmetric"
+    gcv = G.estimate({**og, "dispersion_type": "Geometric Coefficient of Variation"}, GR,
+                     [g("OG000", 200, 100, 400), g("OG001", 100, 50, 200)], n)
+    assert gcv["status"] == "geometric_dispersion_geometric_coefficient_of_variation"

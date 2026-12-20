@@ -140,7 +140,9 @@ def best_capture(rec: dict) -> dict | None:
 
 # ---------- the funnel ----------
 
-def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned: dict, versions: dict) -> dict:
+def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned: dict, versions: dict,
+           assume_version: bool = False) -> dict:
+    """assume_version: treat the best-graded target as passing step 7 (preview of steps 8-9 for a meaning check)."""
     prim = (D or {}).get("primary_outcomes") or []
     stage = L.get("stage")
     rec = {"nct_id": nct, "ledger_stage": stage, "gate": (G or {}).get("gate"), "batch": assigned.get(nct),
@@ -226,13 +228,21 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
         vev["canonical_title"] = ev["canonical_title"]
     if ev.get("rule_check"):
         vev["rule_check"] = ev["rule_check"]
-    if best["grade"] not in PASS_GRADES:
+    if best["grade"] not in PASS_GRADES and not assume_version:
         sub = version_subreason(best, prim)
         step("version", "queue", sub, category=version_category(sub), **vev)
+        if PREVIEW:
+            p = decide(nct, L, G, D, captures, assigned, versions, assume_version=True)
+            rec["preview_if_meaning_confirmed"] = {"steps": p["steps"][len(rec["steps"]) - 1:],
+                                                   **{k: p.get(k) for k in ("stop_step", "decision", "reason")}}
         return rec
-    step("version", "pass", best["grade"] + ("_secondary" if ev.get("planned_as") == "secondary" else ""), **vev)
+    if best["grade"] not in PASS_GRADES:
+        step("version", "pass", "assumed_for_preview:" + version_subreason(best, prim), **vev)
+    else:
+        step("version", "pass", best["grade"] + ("_secondary" if ev.get("planned_as") == "secondary" else ""), **vev)
     # 8 estimate data (targets matched exactly or after normalisation)
-    exact_t = [t for i, t in enumerate(targets) if any(r.get("target_index") == i and r["grade"] in PASS_GRADES for r in graded)]
+    exact_t = [t for i, t in enumerate(targets) if any(r.get("target_index") == i and (r["grade"] in PASS_GRADES or
+                                                       (assume_version and r is best)) for r in graded)]
     ests = [e for t in exact_t for e in target_estimates(t, L, prim)]
     good = [e for e in ests if checkable(e)]
     if not good:
@@ -308,6 +318,7 @@ def decide(nct: str, L: dict, G: dict | None, D: dict, captures: dict, assigned:
 
 
 META = None       # (nct, timestamp) -> meta row of ctgov_record_meta
+PREVIEW = False   # --preview-meaning: steps 8-9 for trials stopped at a meaning check, as if it passed (not a decision)
 STRICT = False    # --strict-completion: plan versions on or before the actual primary completion (as ctgov_version_match)
 META_BY_DATE = None   # nct -> distinct meta rows (other passing versions at step 9)
 GROUP_RULES = True   # map groups by an exact copy of the arm description too (the CLI sets it from --rules)
@@ -536,13 +547,17 @@ def main(argv=None):
     ap.add_argument("--out", required=True)
     ap.add_argument("--summary", required=True)
     ap.add_argument("--measurements", help="ctgov_record_meta results --measurements rows (group values)")
+    ap.add_argument("--preview-meaning", action="store_true",
+                    help="for trials stopped at step 7 also record steps 8-9 as if the meaning check passed "
+                         "(field preview_if_meaning_confirmed; the decision is unchanged)")
     ap.add_argument("--strict-completion", action="store_true",
                     help="step 9 tries only versions on or before the actual primary completion (version files made the same way)")
     ap.add_argument("--rules", action="store_true",
                     help="map estimate groups to plan arms also by an exact copy of the arm description (step 9)")
     a = ap.parse_args(argv)
-    global GROUP_RULES, MEAS, STRICT
+    global GROUP_RULES, MEAS, STRICT, PREVIEW
     STRICT = a.strict_completion
+    PREVIEW = a.preview_meaning
     GROUP_RULES = a.rules
     if a.measurements:
         MEAS = {r["nct_id"]: r for r in read_jsonl(a.measurements) if not r.get("error")}

@@ -172,3 +172,21 @@ def test_other_passing_version_used_for_group_mapping(monkeypatch):
     monkeypatch.setattr(F, "STRICT", True)
     g = {"disclosure": "2018-06-01", "primary_completion": "2017-06-30", "primary_completion_type": "ACTUAL"}
     assert list(F.other_passing_versions("NCT90000003", best, early, g)) == []     # later version: after completion
+
+
+def test_meaning_preview_records_later_steps_without_changing_the_decision(monkeypatch):
+    import scripts.data.ctgov_funnel as F
+    ledger = [L("P", "verified_draft", [EST])]
+    batch_in = [cap("P")]
+    versions = [ver("P", "paraphrase", timeframe_checked=True)]
+    monkeypatch.setattr(F, "PREVIEW", False)
+    plain = run(ledger, [G("P")], [], {}, {"b1": (batch_in, versions)})[0]
+    assert "preview_if_meaning_confirmed" not in plain
+    monkeypatch.setattr(F, "PREVIEW", True)
+    r = run(ledger, [G("P")], [], {}, {"b1": (batch_in, versions)})[0]
+    assert (r["stop_step"], r["decision"], r["reason"]) == ("version", "queue", "paraphrase_time_checked")
+    p = r["preview_if_meaning_confirmed"]
+    assert [s["step"] for s in p["steps"]] == ["version", "estimate_data", "metadata"]
+    assert p["steps"][0]["reason"].startswith("assumed_for_preview:")
+    assert p["steps"][1]["evidence"]["value"] == -1.0
+    assert (p["stop_step"], p["decision"]) == ("metadata", "wait")
