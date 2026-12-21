@@ -61,27 +61,46 @@ def _sex(rows: list[dict]) -> str:
 
 
 def _record(rows: list[dict], pmid: str, species: str, suffix: str = "") -> Optional[EvidenceRecord]:
-    """One curated record for the rows of a paper (and strain); its category: increase, decrease or none."""
-    pos = [r for r in rows if (r["avg_lifespan_significance"].strip() == "S" and (_pct(r["avg_lifespan_change_percent"]) or 0) > 0)
-           or (r["max_lifespan_significance"].strip() == "S" and (_pct(r["max_lifespan_change_percent"]) or 0) > 0)]
+    """One curated record for the rows of a paper (and strain); its category: increase, decrease or none.
+    Keeps each metric paired with its own value and significance: when only maximum lifespan is significantly
+    increased (average is NS/NA/negative), report metric="maximum lifespan" with the maximum effect_percent
+    rather than attaching the non-significant average number to an increase."""
+    pos_avg = [r for r in rows if r["avg_lifespan_significance"].strip() == "S" and (_pct(r["avg_lifespan_change_percent"]) or 0) > 0]
+    pos_max = [r for r in rows if r["max_lifespan_significance"].strip() == "S" and (_pct(r["max_lifespan_change_percent"]) or 0) > 0]
+    pos = pos_avg or pos_max
     neg = [r for r in rows if r["avg_lifespan_significance"].strip() == "S" and (_pct(r["avg_lifespan_change_percent"]) or 0) < 0]
     ns = [r for r in rows if r["avg_lifespan_significance"].strip() == "NS"]
     use = pos or neg or ns
     if not use:
         return None
     itp = any(r.get("ITP", "").strip().lower() == "yes" for r in use)
-    sizes = [p for p in (_pct(r["avg_lifespan_change_percent"]) for r in use) if p is not None]
+    if pos_avg:
+        metric = "average lifespan"
+        metric_basis = "average"
+        sizes = [p for p in (_pct(r["avg_lifespan_change_percent"]) for r in pos_avg) if p is not None]
+    elif pos_max:
+        metric = "maximum lifespan"
+        metric_basis = "maximum_only"
+        sizes = [p for p in (_pct(r["max_lifespan_change_percent"]) for r in pos_max) if p is not None]
+    else:
+        metric = "average lifespan"
+        metric_basis = "average"
+        sizes = []
     joined = lambda key: "; ".join(sorted({r.get(key, "").strip() for r in use} - {""}))
+    fields = {"rows": len(use), "significance": "S" if pos or neg else "NS",
+              "metric_basis": metric_basis,
+              "avg_lifespan_change_percent": ", ".join(r["avg_lifespan_change_percent"] for r in use[:6]),
+              "dosage": joined("dosage")[:200]}
+    if pos_max and not pos_avg:
+        fields["max_lifespan_change_percent"] = ", ".join(r["max_lifespan_change_percent"] for r in use[:6])
     rec = EvidenceRecord(
         source="DrugAge", record_id=f"DrugAge:{rows[0]['compound_name']}/{species}/PMID{pmid}{suffix}", epistemic_type="B_curated",
         linked_pmid=pmid, lab_or_cohort=f"PMID:{pmid}", species=species, endpoint="lifespan", quote_role="finding",
-        metric="average lifespan", effect_percent=max(sizes) if pos and sizes else None, sex=_sex(use),
+        metric=metric, effect_percent=max(sizes) if pos and sizes else None, sex=_sex(use),
         strain=joined("strain"), dose=joined("dosage")[:200], age_at_start=joined("age_at_initiation"),
         qualifiers_match={"species": "yes", "intervention_match": "exact"},
         program=ProgramInfo(name="ITP") if itp else None,
-        fields={"rows": len(use), "significance": "S" if pos or neg else "NS",
-                "avg_lifespan_change_percent": ", ".join(r["avg_lifespan_change_percent"] for r in use[:6]),
-                "dosage": joined("dosage")[:200]},
+        fields=fields,
         notes="DrugAge rows for this paper" + (" (ITP)" if itp else ""))
     category = "increase" if pos else "decrease" if neg else "none"
     rec.fields["category"] = category

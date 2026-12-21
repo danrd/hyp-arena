@@ -148,6 +148,50 @@ def test_drugage_record_fields_and_one_record_per_strain(monkeypatch):
     assert support[0].record_id.endswith("PMID19587680/UM-HET3")
 
 
+def test_drugage_record_keeps_max_only_increase_separate_from_avg():
+    """Regression for PMID 14501183 (Epitalon, SHR) and PMID 24245565 (Methylene blue, UM-HET3):
+    when only maximum lifespan is significantly increased and average lifespan is NS/negative,
+    _record must report metric='maximum lifespan' with the max percent rather than average lifespan."""
+    epitalon = [{
+        "compound_name": "Epitalon", "species": "Mus musculus", "strain": "SHR", "pubmed_id": "14501183",
+        "avg_lifespan_significance": "NS", "avg_lifespan_change_percent": "-5",
+        "max_lifespan_significance": "S", "max_lifespan_change_percent": "13",
+        "gender": "Female", "ITP": "No", "dosage": "0.1 ug/mouse", "age_at_initiation": "3 months",
+    }]
+    rec = sources._record(epitalon, "14501183", "Mus musculus")
+    assert rec is not None
+    assert rec.effect == "increase" and rec.fields["category"] == "increase"
+    assert rec.metric == "maximum lifespan"
+    assert rec.effect_percent == 13.0
+    assert rec.fields["metric_basis"] == "maximum_only"
+    assert rec.fields["max_lifespan_change_percent"] == "13"
+
+    mb = [
+        {"compound_name": "Methylene blue", "species": "Mus musculus", "strain": "UM-HET3", "pubmed_id": "24245565",
+         "avg_lifespan_significance": "NS", "avg_lifespan_change_percent": "1",
+         "max_lifespan_significance": "S", "max_lifespan_change_percent": "6",
+         "gender": "Female", "ITP": "Yes", "dosage": "28 ppm", "age_at_initiation": "4 months"},
+        {"compound_name": "Methylene blue", "species": "Mus musculus", "strain": "UM-HET3", "pubmed_id": "24245565",
+         "avg_lifespan_significance": "NS", "avg_lifespan_change_percent": "-2",
+         "max_lifespan_significance": "NS", "max_lifespan_change_percent": "-5",
+         "gender": "Male", "ITP": "Yes", "dosage": "28 ppm", "age_at_initiation": "4 months"},
+    ]
+    rec_mb = sources._record(mb, "24245565", "Mus musculus")
+    assert rec_mb is not None
+    assert rec_mb.metric == "maximum lifespan" and rec_mb.effect_percent == 6.0
+    assert rec_mb.sex == "female"
+
+    # Mixed paper: one row has significant positive avg, another only max -> prefer average with avg value
+    mixed = [
+        _rapa_row(avg_lifespan_significance="S", avg_lifespan_change_percent="12", max_lifespan_significance="NS", max_lifespan_change_percent="2"),
+        _rapa_row(gender="Male", avg_lifespan_significance="NS", avg_lifespan_change_percent="-3", max_lifespan_significance="S", max_lifespan_change_percent="19"),
+    ]
+    rec_mix = sources._record(mixed, "19587680", "Mus musculus")
+    assert rec_mix is not None
+    assert rec_mix.metric == "average lifespan" and rec_mix.effect_percent == 12.0
+    assert rec_mix.fields["metric_basis"] == "average"
+
+
 def test_curated_intervention_match_by_route_and_regimen(monkeypatch):
     from tests.card.test_card_rules import load
     from hyparena.card.models import EvidenceRecord, HypothesisCard
