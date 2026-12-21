@@ -1,14 +1,14 @@
 # Data sources for hypothesis verification and cost/time estimation
 
 > Companion to [design notes](../../archive/docs/spec/working-notes.md). Survey of knowledge bases, data repositories, literature sources and cost/duration sources, plus how to wire them into the pipeline.
-> Status tags: **[V]** = checked via web search/fetch (summary level, not the official docs unless stated); **[L]** = live API/file call (2026-10-14 unless another date is given; see section 12); **[K]** = from general knowledge, not re-verified now. Access terms, limits and licenses change: re-check the official docs before building on any row. Last updated: 2026-10-19.
+> Status tags: **[V]** = checked via web search/fetch (summary level, not the official docs unless stated); **[L]** = live API/file call (2026-10-14 unless another date is given; see section 12); **[K]** = from general knowledge, not re-verified now. Access terms, limits and licenses change: re-check the official docs before building on any row. Survey date: 2026-10-19. Proposed graph-use rules updated 2026-12-21.
 
 ---
 
 ## 0. Two facts that shape everything
 
-1. **Open Genes** [V] (announcement on lifespan.io; curated, open, with API and web UI; community MCP wrapper exists). Integrate it first.
-2. **Backtests need data "as of date T".** Many curated DBs (DrugAge, OpenGenes, RAID) contain post-T entries. Every record must carry a publication/entry date, and the backtest must filter by it. Otherwise labels leak.
+1. **Open Genes** [V] (announcement on lifespan.io; curated, open, with API and web UI; community MCP wrapper exists). Candidate for genetic interventions after identity checks.
+2. **Backtests need data "as of date T".** Many curated DBs (DrugAge, OpenGenes, RAID) contain post-T entries. Strict replay requires both evidence and knowledge availability dates under the [external integration proposal](external-knowledge-integration.md#as-of). Otherwise labels leak.
 
 ---
 
@@ -35,8 +35,8 @@
 | Source | Content | Access | Use |
 |---|---|---|---|
 | **Open Genes** **[V]** | ~2,400 genes from ~1,700 papers, lifespan-altering interventions in model animals, longevity-associated variants, hallmark links; confidence grading by 6 study types and 12 criteria | API + web; community MCP over SQLite | gene-level evidence, hallmark mapping, confidence prior |
-| HAGR: GenAge, AnAge, GenDR, LongevityMap, DrugAge, CellAge **[V]** | ageing genes (human >300, model organisms >2,000); animal life-history (>4,000 species); dietary-restriction genes; human longevity variants (LongevityMap: 550 entries in the live check); >1,000 compounds in model organisms (1,046 in the live check, section 12); senescence genes | downloads page; no API mentioned; terms on legal page | analogs and base rates (DrugAge), gene priors |
-| **RAID** (Rodent Aging Interventions Database, LEV Foundation) **[V]** | published mouse/rat lifespan-extension studies (normal-lifespan strains, significant effect on mean or max lifespan) | project page with visualization; periodic updates | analogs, rodent lifespan base rates (note: inclusion criterion = significant effect, so positive-only) |
+| HAGR: GenAge, AnAge, GenDR, LongevityMap, DrugAge, CellAge **[V]** | ageing genes (human >300, model organisms >2,000); animal life-history (>4,000 species); dietary-restriction genes; human longevity variants (LongevityMap: 550 entries in the live check); >1,000 compounds in model organisms (1,046 in the live check, section 12); senescence genes | downloads page; no API mentioned; terms on legal page | analogs, gap detection and gene candidates |
+| **RAID** (Rodent Aging Interventions Database, LEV Foundation) **[V]** | published mouse/rat lifespan-extension studies (normal-lifespan strains, significant effect on mean or max lifespan) | project page with visualization; periodic updates | analogs only, selected for significant effects |
 | **NIA ITP** results **[V partial]** | multi-site (3 sites) UM-HET3 mouse lifespan program, designed to detect 10% change in mean lifespan at 80% power with ≥2 sites; positives include rapamycin, acarbose, 17α-estradiol, NDGA | public portal after publication; JAX aging center lists ITP data and Mouse Phenome Database | `multi_site_program` flag; cleanest backtest labels (spec section 8; [design notes](../../archive/docs/spec/working-notes.md) item A2) |
 | Mouse Phenome Database **[V partial]** | curated mouse phenotype data incl. UM-HET3 | public | phenotype context |
 | Aging Atlas, Tabula Muris Senis, single-cell aging atlases **[K]** | expression across age | public | data for falsification tests (Popper-style) |
@@ -127,8 +127,9 @@
 |---|---|
 | entities, mechanism | normalization + UniProt/GO/Reactome/STRING |
 | hallmarks | Open Genes hallmark links; manual enum mapping fallback |
-| analogs, base rates | DrugAge, RAID, Open Genes interventions, ITP |
-| consensus / counterevidence | literature retrieval (Europe PMC/PubMed/S2) + PubTator relations + citation contexts + retraction filter |
+| analogs | DrugAge, RAID, Open Genes interventions, ITP |
+| base rates | Only eligible cohorts with documented selection, missingness and a defined denominator |
+| consensus / counterevidence | literature retrieval (Europe PMC/PubMed/S2) + PubTator search leads + citation contexts + retraction filter |
 | novelty (delta to closest prior) | card vs own KG (spec 8b); literature and patents as optional extra signals; coverage explicitly reported |
 | evidence profile | epistemic types (section 13); `multi_site_program` labels from ITP/CITP, `robustness` from replication records |
 | falsifiable implications | executable tests on GTEx / GWAS Catalog / GEO / Aging Atlas |
@@ -144,8 +145,8 @@
 
 ### 9.4 Temporal discipline (for backtests)
 
-- Store `entry_date` for every row; DrugAge/RAID/Open Genes entries are filtered by the date of the underlying study.
-- Use source snapshots (dump + retrieval date). For live APIs, record query time; for backtests, restrict by publication date, not retrieval date.
+- Record when the underlying evidence and the specific structured assertion each became available. Both must be known by T in strict replay. Apply the same availability test to mappings and all path dependencies.
+- Pin source snapshots and retrieval dates. A later download of a verifiable historical release is acceptable. Label searches of older literature through a modern index as reconstructions.
 - LLM knowledge cutoff must precede T for the evaluated model, or leakage is possible (checked per HindSight design).
 
 **Outcomes available after candidate T (counted 2026-10-19; PubMed, DrugAge Build 5 dump, ClinicalTrials.gov API v2).** Date = first public date (e-pub or preprint), not the journal issue date (an ITP paper in the Feb 2024 issue was online on 2023-12-02). Unit = one compound tested in one regimen; positives in brackets.
@@ -190,9 +191,9 @@ Direct HTTP calls. Results describe behaviour at that moment from one IP, not gu
 | Source | Result |
 |---|---|
 | **Open Genes API** [L] | Works without key. Swagger at `open-genes.com/api/docs`, OpenAPI at `open-genes.com/api/openapi.json` (title "Open Genes backend API", version 0.4.353; `/version` reports build 353, date 2023-05-03). `GET /api/gene/search` returned 2,405 genes (page size 20 by default, `pageSize` parameter works). Endpoints include `/gene/{id_or_symbol}`, `/gene/by-go-term/{term}`, `/gene/by-selection-criteria/{ids}`, `/gene/increase-lifespan`, `/research/lifespan-change` (2,497 records; fields include model organism, line, sex, diet, intervention result for lifespan, control/experiment cohort sizes, lifespan mean/median/max and change percent), `/research/age-related-changes`, `/research/gene-activity-change-impact`, `/research/associations-with-lifespan`, `/research/association-with-accelerated-aging`, `/research/other-evidence`, `/aging-mechanisms`, `/age-related-processes`, `/criteria`, `/disease`. Code: GitHub org `open-genes`, API repo `open-genes-api` (FastAPI, MPL-2.0); SQL dump downloadable from the project website; publication-search API and hackathon repos exist. License of the data itself: not confirmed. |
-| **HAGR / DrugAge** [L] | `genomics.senescence.info/drugs/dataset.zip` downloads (CSV). **3,423 rows, 1,046 compounds, 664 PubMed IDs, 164 rows flagged ITP, 879 rows with negative average-lifespan change.** Top species by rows: C. elegans 1,586, D. melanogaster 981, M. musculus 372, S. cerevisiae 79, R. norvegicus 60. Columns: compound, species, strain, dosage, age at initiation, treatment duration, avg/max lifespan change % with significance, sex, weight change, `ITP`, `pubmed_id`. **No entry date column**: derive the date via PubMed ID for backtests. Other HAGR files confirmed on the download page (GenAge, AnAge, GenDR, LongevityMap, CellAge; SynergyAge not listed). Legal page: **CC BY 3.0**, free for all purposes including commercial, with attribution; for scientific papers cite de Magalhães et al. 2024 (HAGR update). No API; downloads come from the "latest stable build" without version stamps (older versions on request); the team asks to contact them rather than scrape. |
+| **HAGR / DrugAge** [L] | `genomics.senescence.info/drugs/dataset.zip` downloads (CSV). **3,423 rows, 1,046 compounds, 664 PubMed IDs, 164 rows flagged ITP, 879 rows with negative average-lifespan change.** Top species by rows: C. elegans 1,586, D. melanogaster 981, M. musculus 372, S. cerevisiae 79, R. norvegicus 60. Columns: compound, species, strain, dosage, age at initiation, treatment duration, avg/max lifespan change % with significance, sex, weight change, `ITP`, `pubmed_id`. **No entry date column**. PMID can date the paper only. Strict replay also requires dated release evidence. Other HAGR files confirmed on the download page (GenAge, AnAge, GenDR, LongevityMap, CellAge; SynergyAge not listed). Legal page: **CC BY 3.0**, free for all purposes including commercial, with attribution; for scientific papers cite de Magalhães et al. 2024 (HAGR update). No API; downloads come from the "latest stable build" without version stamps (older versions on request); the team asks to contact them rather than scrape. |
 | **ClinicalTrials.gov API v2** [L] | `GET /api/v2/studies?query.term=...&fields=...` works without key; returns JSON with `protocolSection.statusModule.startDateStruct`, `completionDateStruct`, `designModule.enrollmentInfo` (count + type ACTUAL/ESTIMATED), paged by `nextPageToken`. Note completion dates may be estimated: use the enrollment `type` and status fields to separate planned from actual. |
-| **Europe PMC REST** [L] | `search` works without key (`resultType=lite|core`, `cursorMark` paging, `pageSize`); core results carry `firstPublicationDate`, `isOpenAccess`, `license` (e.g., "cc by"). The **annotations API** (`/europepmc/annotations_api/annotationsByArticleIds`) returned text-mined spans with ontology URIs (e.g., ChEBI). The documentation page itself returned 403 to the fetch tool. Limits not read. |
+| **Europe PMC REST** [L] | `search` works without key (`resultType=lite\|core`, `cursorMark` paging, `pageSize`); core results carry `firstPublicationDate`, `isOpenAccess`, `license` (e.g., "cc by"). The **annotations API** (`/europepmc/annotations_api/annotationsByArticleIds`) returned text-mined spans with ontology URIs (e.g., ChEBI). The documentation page itself returned 403 to the fetch tool. Limits not read. |
 | **PubTator3 API** [L] | `GET /research/pubtator3-api/search/?text=...` works without key and returns PMIDs, DOI, scores and highlighted entity tags (e.g., `@CHEMICAL_MESH:D020123`). The documentation page gave no content to the fetch tool; limits and licence not confirmed. |
 | **NCBI E-utilities** [L] | `esearch` for PubMed works (1,473 hits for "rapamycin lifespan" at the time). Limits not extracted from the docs; NCBI documents key-based higher limits (general knowledge, not re-read). |
 | **NIH RePORTER API v2** [L + docs] | `POST /v2/projects/search` works. Fields returned: `award_amount`, `direct_cost_amt`, `indirect_cost_amt`, start/end dates, activity code (example: R01 award 159,000 with direct 100,000 and indirect 59,000). **`total_cost` is not a field in the official page** (my earlier third-party-based note was wrong). Official guidance: ≤1 request/second, large jobs off-hours; `limit` max 500, project `offset` ≤ 14,999; publications linked by PMID/core project number; the page does not mention patents (my earlier claim about patents in RePORTER is not confirmed). |
@@ -232,7 +233,7 @@ What a source can *assert* matters more than its format. Every adapter maps its 
 | **E. Quality metadata** | Crossref `update-to`, Retraction Watch CSV, OpenCitations counts | no: flags on other records |
 | **F. Plans and money** | ClinicalTrials.gov (dates with ACTUAL/ESTIMATED, enrollment), NIH RePORTER (`award_amount`, `direct_cost_amt`, `indirect_cost_amt`) | no: inputs to cost/time only |
 
-Dates for backtests: PubMed and ClinicalTrials.gov have them; DrugAge/GenAge do not (derive via PMID); Open Genes `timestamp.changed` is the record edit date, not the study date.
+For historical replay see section 9.4. The PMID supplies a publication date for DrugAge and GenAge. Open Genes `timestamp.changed` records an edit. Record the availability of each assertion separately.
 
 ## 14. Article metadata by source (checked on Harrison 2009, PMID 19587680) [L]
 
@@ -338,7 +339,7 @@ Purpose: judge a hypothesis "here and now" by how it survives tests that existin
 |---|---|---|---|---|---|
 | **NIA ITP via Mouse Phenome Database** (project ITP1 + one per cohort, C2004–C2021) | lifespan in days per UM-HET3 mouse, sex, site, group, dose, age at start, censoring; 898 lifespan measures, 62 interventions; some cohorts with body weight, DXA, grip, rotarod, glucose, pathology; nulls included | open JSON API (`/api/pheno/measureinfo/ITP1`, `/api/pheno/animalvals/{measnum}`; needs a browser user agent, default curl gets 403); free reuse with citation | 3 sites, standard protocol, publishes nulls; one stock, drugs in food only; MPD release dates are re-release dates, use `projyear`/PMIDs for "as of T" | effect by sex and site; replication across sites/cohorts; later cohorts as held-out validation. Live check: C2011 metformin vs controls, log-rank p = 0.84 (F, 144 vs 288), p = 0.35 (M, 162 vs 306) | [L]; terms [V] phenome.jax.org/about/termsofuse |
 | **CITP** (citpaging.org portal + Figshare) | death age per worm, censoring, observation date, lab, plate, strain, compound, concentration; summary 478 compound × strain × dose rows, 50 compounds, 11 strains, 3 species, 154 significant / 324 not | open portal JSON; Figshare CC BY 4.0 | 3 labs, shared SOPs, all outcomes published; FUdR in primary assays | does a worm hit hold across strains, species, labs; leave-one-lab-out validation; worm base rates | [L]; design [V] PMC12181528 |
-| **DrugAge** (build 5, 2024-11-29) | 3,423 rows, 1,046 compounds, 664 PMIDs; 2,095 significant, 1,117 not | CC BY 3.0 CSV | curated with PMIDs; scope "anti-ageing", so nulls only inside positive-leaning papers; effect sizes, no curves | priors and translation base rates (worm/fly → mouse); dose and sex consistency | [L] |
+| **DrugAge** (build 5, 2024-11-29) | 3,423 rows, 1,046 compounds, 664 PMIDs; 2,095 significant, 1,117 not | CC BY 3.0 CSV | curated with PMIDs; scope "anti-ageing", so nulls only inside positive-leaning papers; effect sizes, no curves | translation candidates and dose and sex consistency checks | [L] |
 | **MPD JAX aging and diet studies** (Yuan2, Nelson1: DR in 44 ILSX/ILSXISS strains, Roy1: diet in 84 BXD strains) | lifespans across genetic backgrounds | open, same API | single site, standardized | does a claim hold across genotypes ("DR universally extends lifespan" is directly testable) | [L] project list, values not pulled |
 | **Open Genes** (`/api/research/lifespan-change`) | 2,497 records (worm 987, fly 985, mouse 504): 1,309 increase, 756 decrease, 91 no change; cohort sizes, lifespan stats, DOI/PMID | open API; licence not found | curated, gene-focused, no dates | gene/pathway hypotheses across species | [L]; licence [U] |
 | **RAID** | 333 rows (311 mouse, 22 rat), control and treated lifespans, n, p, age at start | open (public sheet → CSV); licence not found | positive-only by design | short-lived controls check: compare control lifespans with ITP and strain norms (section 19) | [L] |
@@ -400,7 +401,7 @@ Already done by others: mvAge drug-target MR; proteome-wide MR on healthspan / p
 |---|---|---|
 | "X extends mouse lifespan" | ITP per-animal data (sex, site, cohort); held-out by cohort year | direct, if X was in ITP |
 | "X extends lifespan in worms (robustly)" | CITP per-worm data across strains, species, labs | direct |
-| "Worm / fly result X will translate to mice" | DrugAge + ITP base rates of translation | indirect (prior) |
+| "Worm / fly result X will translate to mice" | DrugAge analogs and independently defined ITP cohorts with known denominators | indirect (prior) |
 | "X slows aging, not only one disease" | GSE292884 molecular scores vs ITP outcomes; Tabula Muris Senis age direction; clocks via Biolearn | indirect, partly held-out |
 | "X acts like known geroprotectors" | L1000 connectivity with lifespan signatures | indirect, licence check |
 | "Target T matters for human lifespan" | drug-target MR on parental lifespan / mvAge outcomes with pQTL / eQTL instruments | quasi-causal |
