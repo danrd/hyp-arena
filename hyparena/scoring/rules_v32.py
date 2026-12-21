@@ -561,6 +561,109 @@ def _claim_roles(cl: Claim) -> set[str]:
     return roles
 
 
+_SPECIES_TAXON_RULES: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("human", "homo sapiens", "patient", "adult", "elderly", "older adults", "clinical"), "NCBITaxon:9606"),
+    (("mouse", "mice", "mus musculus", "murine", "c57bl", "um-het3"), "NCBITaxon:10090"),
+    (("rat", "rats", "rattus", "wistar", "sprague"), "NCBITaxon:10116"),
+    (("elegans", "worm", "nematode"), "NCBITaxon:6239"),
+    (("drosophila", "fruit fly", "flies"), "NCBITaxon:7227"),
+    (("macaque", "rhesus", "primate", "monkey"), "NCBITaxon:9544"),
+    (("dog", "canine", "beagle"), "NCBITaxon:9615"),
+)
+
+_HUMAN_EVIDENCE_DESIGNS = frozenset({"rct", "non_randomised", "observational", "meta_analysis"})
+_PRECLINICAL_EVIDENCE_DESIGNS = frozenset({"animal", "cells"})
+
+
+def _normalize_species_taxon(raw: Optional[str]) -> Optional[str]:
+    if not raw or not str(raw).strip():
+        return None
+    s = str(raw).strip().lower()
+    for keys, taxon in _SPECIES_TAXON_RULES:
+        if any(k in s for k in keys):
+            return taxon
+    return None
+
+
+def detect_chain_species_seams(
+    card: HypothesisCard,
+    ver_claims: list[ClaimVerification],
+) -> dict:
+    """Strictly diagnostic detector for cross-species transfer boundaries across adjacent claims
+    in a HypothesisCard chain (never modifies P, I, V, gate, adequacy, or ASPID weights).
+
+    Captures two empirical failure modes observed on real cards (30/164 cards on 2026-12-21):
+      1. `internal_species_jump`: claims along the card explicitly span >= 2 distinct species taxa
+         (e.g. c0/c1 mouse -> c2 human), with explicit adjacent `claim_transitions`.
+      2. `evidence_layer_transitions` & `human_claims_with_preclinical_only_support`: adjacent claims
+         whose usable supporting literature comes strictly from different organism layers
+         (`animal_or_cells` vs `human_clinical`), even when claim text omits the species qualifier.
+    """
+    by_id = {cv.id: cv for cv in ver_claims}
+    claim_taxa: list[tuple[str, str, Optional[str]]] = []
+    evidence_layers: list[tuple[str, str]] = []
+    preclin_only_human_claims: list[str] = []
+
+    for cl in card.claims:
+        sp_raw = (cl.qualifiers or {}).get("species")
+        tax = _normalize_species_taxon(sp_raw)
+        if tax:
+            claim_taxa.append((cl.id, str(sp_raw), tax))
+
+        cv = by_id.get(cl.id)
+        if cv is not None:
+            usable_ev = [r for r in cv.evidence if r3.usable(r, "v3")]
+            designs = {str(r3.record_design(r) or "") for r in usable_ev}
+            has_hum = bool(designs & _HUMAN_EVIDENCE_DESIGNS)
+            has_pre = bool(designs & _PRECLINICAL_EVIDENCE_DESIGNS)
+            if has_hum and not has_pre:
+                evidence_layers.append((cl.id, "human_clinical"))
+            elif has_pre and not has_hum:
+                evidence_layers.append((cl.id, "preclinical_only"))
+                if tax == "NCBITaxon:9606":
+                    preclin_only_human_claims.append(cl.id)
+            elif has_hum and has_pre:
+                evidence_layers.append((cl.id, "mixed"))
+
+    distinct_taxa = sorted({t for _, _, t in claim_taxa})
+    claim_transitions: list[dict[str, str]] = []
+    for i in range(1, len(claim_taxa)):
+        prev_id, prev_sp, prev_tax = claim_taxa[i - 1]
+        cur_id, cur_sp, cur_tax = claim_taxa[i]
+        if prev_tax != cur_tax:
+            claim_transitions.append({
+                "from_claim": prev_id,
+                "from_species": prev_sp,
+                "from_taxon": prev_tax,
+                "to_claim": cur_id,
+                "to_species": cur_sp,
+                "to_taxon": cur_tax,
+            })
+
+    ev_transitions: list[dict[str, str]] = []
+    for i in range(1, len(evidence_layers)):
+        prev_id, prev_layer = evidence_layers[i - 1]
+        cur_id, cur_layer = evidence_layers[i]
+        if prev_layer != cur_layer and "mixed" not in (prev_layer, cur_layer):
+            ev_transitions.append({
+                "from_claim": prev_id,
+                "from_layer": prev_layer,
+                "to_claim": cur_id,
+                "to_layer": cur_layer,
+            })
+
+    internal_jump = len(distinct_taxa) >= 2
+    has_seam = bool(internal_jump or ev_transitions or preclin_only_human_claims)
+    return {
+        "has_seam": has_seam,
+        "internal_species_jump": internal_jump,
+        "distinct_taxa": distinct_taxa,
+        "claim_transitions": claim_transitions,
+        "evidence_layer_transitions": ev_transitions,
+        "human_claims_with_preclinical_only_support": preclin_only_human_claims,
+    }
+
+
 def diagnostic_chain_summary(
     card: HypothesisCard,
     ver_claims: list[ClaimVerification],
@@ -639,4 +742,5 @@ def diagnostic_chain_summary(
         "implicit_transitions": implicit_ids,
         "bottleneck_min_S": bottleneck_min_s,
         "contradicted_flag": contradicted_flag,
+        "species_seams": detect_chain_species_seams(card, ver_claims),
     }
