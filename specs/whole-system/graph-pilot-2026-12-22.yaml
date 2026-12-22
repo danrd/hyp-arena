@@ -1,0 +1,31 @@
+id: graph-pilot-20261222
+status: diagnostic
+scope: existing development material, no new holdout or changes to scores
+input:
+  file: extracted-60-papers-469.jsonl.gz
+  sha256: f186e3c7b5762f5a1bfc373ec5c261463fad8aae212eaab71aeac086f3ee24e1
+  select: one quote per PMID, lowest SHA256 of utf8 quote, tie by id, order by numeric PMID
+  restrictions: local CPU, original English quotes only, no judge labels or external requests
+amr:
+  parser: amrlib 0.8.1 parse_xfm_bart_base-v0_1_0
+  archive_sha256: ecaa2d9b6b17d6a86af54a784e9ed1dd1c879a23f79918aa68b53b4a3766cc26
+  tokenizer: facebook/bart-base
+  tokenizer_json_sha256: 847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e
+  beams: 2
+  baseline: spaCy 3.8.21 en_core_web_sm 3.8.0 dependency neg
+  observable: AMR polarity minus anywhere vs syntactic neg anywhere, paired, descriptive only
+  metrics: [parseable_PENMAN, graphs_with_ARG0_and_ARG1_on_same_node, wall_seconds, polarity_contingency]
+  review: Inspect all discordant polarity signals against quote. Distinguish negation of effect from unrelated negation.
+  controls: >
+    Four verbs (inhibit, activate, suppress, increase), active, passive, reversed active and negated active
+    on aspirin and insulin. Test direct ARG0 and ARG1 binding to names including :name / :op paths
+    plus local polarity on the verb. English form controls only, no claims about substances.
+  decision: >
+    Only consider a larger trial if at least 15/16 controls preserve both roles and polarity
+    and at least one valid effect negation is found beyond baseline in real quotes.
+    Never auto-confirm or reject. Record missing anchors and failures.
+ontology:
+  sources: ontology-probe-2026-12-22/sources.sha256
+  tests: [replay_identical, reject_changed_hash, exclude_future, preserve_ambiguous_ids, no_evidence_write]
+  baseline: lexical pilot, counts of unique rows with candidates on 489 card claims and 469 B2 rows
+  decision: search only, zero new scientific assertions, zero future releases at cutoff

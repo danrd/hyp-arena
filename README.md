@@ -2,6 +2,8 @@
 
 A research prototype that evaluates, ranks, and improves biomedical hypotheses. Ageing and healthy lifespan were its first application.
 
+[Knowledge graph progress and decisions](docs/plans/graph-log.md)
+
 ## How it works
 
 1. **Build a hypothesis card.** Turn a registered trial, a written idea, or a generated hypothesis into a card with
