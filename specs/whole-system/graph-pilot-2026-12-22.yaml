@@ -39,3 +39,14 @@ ud_followup:
     Count quotes with a verb with direct active subject and object or passive subject and agent
     (including by-oblique). On controls require correct verb lemma, roles and local Polarity=Neg
     or dependent not. No transfer to scoring. Inspect failures, do not tune.
+ud_domain_followup:
+  reason: General UDPipe EWT mislabeled insulin on the controls. Test a biomedical UD model.
+  scope: exploratory, same examples and exact same frames function as ud_followup, no tuning
+  model: stanfordnlp/stanza-en v1.10.0 CRAFT nocharlm, stanza 1.10.1
+  sha256:
+    resources.json: 3efb2833a67c0184fac2ea9986c04f9585bfb89fb943a4ab1a6bcbed641d6be0
+    en/depparse/craft_nocharlm.pt: 7c40d729c41cc62a7f27facbae73628f14d6c1afb7946676efd66dda4ec206cc
+    en/lemma/craft_nocharlm.pt: 882a44f3c8a55e1571fd2ac4e1e53d5254ebd10754464ffa97cdc1bdf133fa79
+    en/pos/craft_nocharlm.pt: 3abc7dbe4c2f786d3d84b4430ecda146259da04df12e4a8ac4026c20af0cde99
+    en/pretrain/biomed.pt: 158a814d9da6c431d84e8a7a77ed855fcc1bfe31872c6c5b170b4e0a9cc42337
+    en/tokenize/craft.pt: ecd4e6e0dd5d5c9717cafc8e0336578a8b3c0834f964d3b8e007ed2e8d74e522
