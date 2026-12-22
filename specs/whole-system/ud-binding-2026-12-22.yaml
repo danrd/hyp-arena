@@ -41,3 +41,13 @@ decision: >
   No automatic promotion. Consider prospective conflict triage only if CRAFT adds at least
   one evaluation error beyond baseline warnings and more true than false additional alerts.
   Otherwise keep diagnostic. Never equate a syntactic match with evidence of the full claim.
+followup:
+  status: post_hoc_diagnostic
+  reason: >
+    Only 1 of 310 direct matches reproduced versus 164 in the B2 summary. At least one
+    mention unanchored in 438/469 rows, so differences between parsers may reflect alignment.
+  tests:
+    - Compare the baseline flags against checks.check on a minimal full_text container per quote.
+    - Transfer spaCy U02 token coordinates to CRAFT. Count pairs with exactly one matching predicate and two distinct heads overlapping those coordinates, in either direction.
+    - Count unbound participant labels individually and any direct verb pair in CRAFT ignoring labels.
+  restrictions: Keep the primary run unchanged. No credit or alerts for partial matches. No original article replay.
