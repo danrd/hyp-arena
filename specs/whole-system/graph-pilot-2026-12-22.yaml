@@ -50,3 +50,6 @@ ud_domain_followup:
     en/pos/craft_nocharlm.pt: 3abc7dbe4c2f786d3d84b4430ecda146259da04df12e4a8ac4026c20af0cde99
     en/pretrain/biomed.pt: 158a814d9da6c431d84e8a7a77ed855fcc1bfe31872c6c5b170b4e0a9cc42337
     en/tokenize/craft.pt: ecd4e6e0dd5d5c9717cafc8e0336578a8b3c0834f964d3b8e007ed2e8d74e522
+correction:
+  issue: Two active suppress examples used suppresss by mistake. Use suppresses.
+  action: Repeat all 16 controls for each parser. Keep original outputs for sensitivity, same criteria and quotes.
