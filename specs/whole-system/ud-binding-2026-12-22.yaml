@@ -1,0 +1,43 @@
+id: ud-binding-20261222
+status: diagnostic_replay
+date: '2026-12-22'
+input:
+  branch: longevity-kg fe106b1
+  dir: reviews/kg-reading/graph-assurance/b0-mechanistic-60-2026-12-21
+  extracted_gz: f186e3c7b5762f5a1bfc373ec5c261463fad8aae212eaab71aeac086f3ee24e1
+  adjudicated_gz: 354fd518aecaea828b974543d6c4923686641488560cbdc64110f002dfd215d0
+  unit: one row per (pmid,id), strict label join after predictions
+  splits: development 159, evaluation 310 primary, all 469 descriptive
+  caveat: published B2 counts and 60 pilot quotes already seen, no fresh holdout
+  constraints: CPU only, no training, no API or LLM requests, no writes to production graph
+baseline:
+  relation: checks._reported_relation OR checks._supported on relation field in quote
+  warnings: unsupported relation OR either participant missing under checks._supported on its label
+  scope: quote-only approximation of import checks. No source or field support outside the quote.
+  note: also report _reported_relation alone. Compare with archived B2 A0, disclose discrepancies.
+spacy:
+  model: en_core_web_sm 3.8.0, spaCy 3.8.21
+  algorithm: event_witness u_status with default aliases from fe106b1
+  sha256: 92308df48feb823e442e3b62c4d19b553f84ded647655600a8b60fe8b3cb4553
+  conflicts: [error_role_swap, error_polarity, contradicted_or_hedged]
+craft:
+  versions: graph-pilot-2026-12-22.yaml ud_domain_followup
+  scope: >
+    Exact token spans or reviewed aliases. Require unique pair, same predicate with active or
+    passive roles. Keep source offsets. Shared subject on a coordinated predicate only if explicit
+    there or inherited without a competing subject. Check local negation and reverse roles for
+    known directed predicates. Do not infer a null from non-significance. No fuzzy substring matching.
+  conflicts: [error_role_swap, error_polarity]
+metrics:
+  count: >
+    Structural resolution (supported or explicit conflict), unsupported/ambiguous breakdown, raw
+    conflicts on labeled errors and correct rows, unique PMIDs, unflagged wrong supports, elapsed
+    CPU-host wall time including cold starts separately. NLI queue proxy = explicit conflicts only.
+  combined: >
+    Never suppress an import warning. For each parser report union with baseline warnings and
+    incremental errors and false alerts on baseline-clean rows. Report additional structural
+    matches on baseline warnings, split by label. Missing binding alone never adds a warning.
+decision: >
+  No automatic promotion. Consider prospective conflict triage only if CRAFT adds at least
+  one evaluation error beyond baseline warnings and more true than false additional alerts.
+  Otherwise keep diagnostic. Never equate a syntactic match with evidence of the full claim.
