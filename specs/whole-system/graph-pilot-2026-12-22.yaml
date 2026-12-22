@@ -1,0 +1,55 @@
+id: graph-pilot-20261222
+status: diagnostic
+scope: existing development material, no new holdout or changes to scores
+input:
+  file: extracted-60-papers-469.jsonl.gz
+  sha256: f186e3c7b5762f5a1bfc373ec5c261463fad8aae212eaab71aeac086f3ee24e1
+  select: one quote per PMID, lowest SHA256 of utf8 quote, tie by id, order by numeric PMID
+  restrictions: local CPU, original English quotes only, no judge labels or external requests
+amr:
+  parser: amrlib 0.8.1 parse_xfm_bart_base-v0_1_0
+  archive_sha256: ecaa2d9b6b17d6a86af54a784e9ed1dd1c879a23f79918aa68b53b4a3766cc26
+  tokenizer: facebook/bart-base
+  tokenizer_json_sha256: 847bbeab6174d66a88898f729d52fa8d355fafe1bea101cf960dd404581df70e
+  beams: 2
+  baseline: spaCy 3.8.21 en_core_web_sm 3.8.0 dependency neg
+  observable: AMR polarity minus anywhere vs syntactic neg anywhere, paired, descriptive only
+  metrics: [parseable_PENMAN, graphs_with_ARG0_and_ARG1_on_same_node, wall_seconds, polarity_contingency]
+  review: Inspect all discordant polarity signals against quote. Distinguish negation of effect from unrelated negation.
+  controls: >
+    Four verbs (inhibit, activate, suppress, increase), active, passive, reversed active and negated active
+    on aspirin and insulin. Test direct ARG0 and ARG1 binding to names including :name / :op paths
+    plus local polarity on the verb. English form controls only, no claims about substances.
+  decision: >
+    Only consider a larger trial if at least 15/16 controls preserve both roles and polarity
+    and at least one valid effect negation is found beyond baseline in real quotes.
+    Never auto-confirm or reject. Record missing anchors and failures.
+ontology:
+  sources: ontology-probe-2026-12-22/sources.sha256
+  tests: [replay_identical, reject_changed_hash, exclude_future, preserve_ambiguous_ids, no_evidence_write]
+  baseline: lexical pilot, counts of unique rows with candidates on 489 card claims and 469 B2 rows
+  decision: search only, zero new scientific assertions, zero future releases at cutoff
+ud_followup:
+  scope: independent structural check on the same 60 quotes and 16 controls, separate from AMR decision
+  reason: spaCy en_core_web_sm uses different dependency labels from Universal Dependencies v2
+  model: english-ewt-ud-2.5-191206.udpipe
+  sha256: 784bd0fa85e3d831fd02a55290d0acfd05c953159dc38cc33d52e1b28add9957
+  library: ufal.udpipe 1.4.0.1
+  measure: >
+    Count quotes with a verb with direct active subject and object or passive subject and agent
+    (including by-oblique). On controls require correct verb lemma, roles and local Polarity=Neg
+    or dependent not. No transfer to scoring. Inspect failures, do not tune.
+ud_domain_followup:
+  reason: General UDPipe EWT mislabeled insulin on the controls. Test a biomedical UD model.
+  scope: exploratory, same examples and exact same frames function as ud_followup, no tuning
+  model: stanfordnlp/stanza-en v1.10.0 CRAFT nocharlm, stanza 1.10.1
+  sha256:
+    resources.json: 3efb2833a67c0184fac2ea9986c04f9585bfb89fb943a4ab1a6bcbed641d6be0
+    en/depparse/craft_nocharlm.pt: 7c40d729c41cc62a7f27facbae73628f14d6c1afb7946676efd66dda4ec206cc
+    en/lemma/craft_nocharlm.pt: 882a44f3c8a55e1571fd2ac4e1e53d5254ebd10754464ffa97cdc1bdf133fa79
+    en/pos/craft_nocharlm.pt: 3abc7dbe4c2f786d3d84b4430ecda146259da04df12e4a8ac4026c20af0cde99
+    en/pretrain/biomed.pt: 158a814d9da6c431d84e8a7a77ed855fcc1bfe31872c6c5b170b4e0a9cc42337
+    en/tokenize/craft.pt: ecd4e6e0dd5d5c9717cafc8e0336578a8b3c0834f964d3b8e007ed2e8d74e522
+correction:
+  issue: Two active suppress examples used suppresss by mistake. Use suppresses.
+  action: Repeat all 16 controls for each parser. Keep original outputs for sensitivity, same criteria and quotes.

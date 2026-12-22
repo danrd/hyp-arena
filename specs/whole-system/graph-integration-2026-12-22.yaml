@@ -1,0 +1,15 @@
+id: graph-integration-20261222
+status: integration_test
+purpose: Verify operational compatibility, no automatic acceptance based on lexical or mechanistic matches.
+inputs:
+  reference: longevity-kg main 61d5a60
+  archived: 292 replies, reading-packs-answers-2026-12-22/source/SOURCE_SHA256.txt
+  ontology: ontology-probe-2026-12-22/sources.sha256
+  mechanisms: SIGNOR latest downloaded 2026-12-22
+  signor_sha256: 63db6f65e9148e81354f564c3c3cdfc9ee45dc421553bd0926e5fae511ef9d06
+checks:
+  - Count old mechanism rows with both literal labels uniquely located in quote. Do not infer predicate or overwrite old answers.
+  - Run the actual search adapter for archived mechanism fields and count ontology hits and signed network candidates separately.
+  - Reject incorrect source hash. No SIGNOR results before snapshot date, no evidence or scoring changes.
+  - Exercise new package, ingestion, history, sample, audit and read-only lookup on isolated fixtures.
+decision: Preserve existing task IDs and observations. Keep external candidates unscored and explicit conflicts under review. No quality estimate from match counts.
