@@ -1,13 +1,25 @@
-# Project plans
+# Мастер-дашборд проекта (`docs/plans/`)
 
-| Area | Entry point |
-| --- | --- |
-| Normalization and word matching | [Rollout decisions](normalization-rollout-2026-12-17.md) · [Proposed contract](../spec/normalization.md) · [Review routes](../../specs/whole-system/normalization-2026-12-17.yaml) · [Benchmark v2](../validation/normalization-benchmark.md) |
-| Method v5 scoring | [Adequacy, informativeness, and feasibility](adequacy-axis-v5-2026-12-04.md) |
-| Literature search and reading | [Search guide](../method/search.md) · [Reading guide](../method/reading.md) · [Specialized reader](specialized-reader-model-2026-12-11.md) |
-| Full-text annotation | [Annotation plan](kg-fulltext-annotation-plan-2026-12-10.md) · [Biomed registry & queue](biomed-registry-and-queue-2026-12-20.md) · [Exchange format](../spec/paper-exchange.md) |
-| Knowledge graph validation & KBs | [Progress log](graph-log.md) / [Independent verification (v1.3)](../spec/independent-verification.md) · [External KB integration (v1.3)](../spec/external-knowledge-integration.md) · [Data sources](../spec/data-sources.md) |
-| Validation | [Stage benchmark register](../validation/benchmarks/README.md) · [Deferred work](../backlog.md) |
-| Generation | [Generation arena](../validation/generation-arena.md) · [v9](generation-prompt-v9-2026-12-08.md) · [v6–v8 (archive)](../../archive/README.md#реестр-архива) |
+Оперативная сводка по всем 7 направлениям работы. **Главным источником знаний, вариантов и планов по каждой задаче служит её спецификация в [`docs/spec/`](../spec/README.md)** (шаблон — [`_template.md`](../spec/_template.md)). В этой папке лежат только этот дашборд и компактный оперативный журнал хода работы ([`graph-log.md`](graph-log.md)). Завершённые и вытесненные датированные планы перенесены в [`archive/docs/plans/`](../../archive/README.md#реестр-архива).
 
-Dated plans in this directory record proposals and the setup of individual runs. The method configuration, relevant specification and run manifest define what was actually used. Completed investigations and superseded plans moved to the [archive](../../archive/README.md).
+См. также: [Каталог главных спеков](../spec/README.md) · [Боевой метод (`docs/method/`)](../method/README.md) · [Замороженные протоколы (`specs/`)](../../specs/README.md) · [Бенчмарки этапов](../validation/benchmarks/README.md) · [Отложенное (`backlog.md`)](../backlog.md).
+
+---
+
+## Срез по направлениям (на 23 декабря 2026)
+
+| Направление | Главный спек (SSOT) | Сделано | Делается сейчас | Следующий шаг |
+|---|---|---|---|---|
+| **1. Верификация графа** | [`independent-verification.md`](../spec/independent-verification.md) *(v1.3)* | Приёмка `point_admission`, `audit recheck`, опоры `mechanism_rules=2` (`bc2aca5`); пилоты B2, CRAFT/AMR, Level 0 CT.gov, `species_seams` | Разобрано распределение приёмки `import-1` (`0/6 717` результатов `accepted`), выделены классы A–D | Разделить тяжесть A–D в новом профиле приёмки, проверить выборку B/C/D; NLI только в диагностическую очередь механизмов |
+| **2. Внешние БЗ и онтологии** | [`external-knowledge-integration.md`](../spec/external-knowledge-integration.md) *(v1.3)* | `kg-external.db` v1.2 (6 онтологий, SIGNOR/Reactome/ChEMBL, CT.gov v2 × 20 443 NCT, Retraction Watch, DrugAge/ITP/Open Genes) с `as_of(T)` | Разбор покрытия `P2` и сверки `CT.gov ↔ Tier 1` (`8` вторичных статей нейтральных РКИ) | Ввести привязку `study_id` и роли отчёта; разделить в отчёте «нет выпуска на T» и «нет совпадений» |
+| **3. Нормализация** | [`normalization.md`](../spec/normalization.md) *(v1.1)* | `hyparena/normalization/`, `validate.py --evidence`, границы цитат в ридере и графе | Синтетические серии P1 и фразовые грамматики приостановлены; фокус на реальных извлечениях | Проверить происхождение чисел в приоритетном списке и согласовать с классами приёмки `v1.3` |
+| **4. Корпус, Tier 0–3 и разметка** | [`corpus-and-annotation.md`](../spec/corpus-and-annotation.md) *(v1.1)* | Tier 0 (`2,82 млн`, манифест, `SHA-256`, `benchmark_guard` `24 821`, `3 822/3 822` дат `2027`); Tier 1 (`54 721` CC-BY РКИ); `annotation_queue` (`801` PMID); `graph_mcp` | Замер Tier 0 на `pack 18` (`\$0`) закрыт: потолок `+13..+14`, бесплатный RRF не прошёл holdout; размечено `292` полных текста | Размечать Tier 1 по очереди (`P0/P1` → РКИ с результатами CT.gov); Tier 2 — только по запросу; Tier 0 не включать до теста фильтра |
+| **5. Поиск и локальный ридер** | [`search-and-reading.md`](../spec/search-and-reading.md) *(v1.1)* | `unified_medcpt` в `main` (`0,490`, `\$0`); `MedGemma-2-E4B` zero-shot прошла `holdout_v2`; баг `unrelated` закрыт | Проектирование 2-ступенчатого ридера (`v24_lean` → RoB) и набора QLoRA по `P1–P4` | Бесплатный тест `MedCPT-CE` поверх `PubMed ∪ Tier 0` + платный тест фильтра (~0,25 USD); прогон `MedGemma-2-E4B` на Pack 16/25 и QLoRA |
+| **6. Эволюция метода (`v5 → v6`)** | [`method-evolution.md`](../spec/method-evolution.md) *(v6.0)* | Method v5 (оси `I / adequacy / feasibility`) и v6.0 (`B1–B7`, `hype_momentum`, `unposted_trials`, `strong_refutation`) в коде (`907` тестов) | Подготовка большого бенчмарка `v6.0` и проработка открытых развилок `D1–D5` | Прогнать большой бенчмарк `v6.0`; по итогам закрыть `D1–D5` и вывести диагностические флаги в HTML-отчёт |
+| **7. Генерация и судейство** | [`generation-and-evolution.md`](../spec/generation-and-evolution.md) *(v1.0)* | Пилоты `v5–v8`; реализован промпт `v9` (`A9/BS9`); заморожен протокол `Anthropic Conjectures` (`T1–T4`) | Сбор `Tier 1a/1b` Conjectures в `longevity-kg`, проектирование нейтрального переписчика (`T3`) | Прогнать `T1–T3` на Conjectures (`Spearman ≥ 0,70`) и слепой пилот `v5 vs v9` (Sol) |
+
+---
+
+## Оперативные журналы
+
+- **[`graph-log.md`](graph-log.md)** — хронология измерений и решений по графу знаний, верификации, внешним БЗ и корпусу Tier 0–1 (1 строка = 1 завершённый шаг с датой, знаменателем и выводом).

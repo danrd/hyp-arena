@@ -1,5 +1,6 @@
 # Data sources for hypothesis verification and cost/time estimation
 
+> **Catalog Reference.** This document is the reference catalog of external biomedical APIs, databases, and evidence types `A–F`. Active rules, layered data model (`kg-external.db`), `as_of(T)` cutoffs, and staged KB rollout live in [`external-knowledge-integration.md`](external-knowledge-integration.md). See also the [spec catalog](README.md).
 > Companion to [design notes](../../archive/docs/spec/working-notes.md). Survey of knowledge bases, data repositories, literature sources and cost/duration sources, plus how to wire them into the pipeline.
 > Status tags: **[V]** = checked via web search/fetch (summary level, not the official docs unless stated); **[L]** = live API/file call (2026-10-14 unless another date is given; see section 12); **[K]** = from general knowledge, not re-verified now. Access terms, limits and licenses change: re-check the official docs before building on any row. Survey date: 2026-10-19. Proposed graph-use rules updated 2026-12-21.
 

@@ -36,7 +36,7 @@ Code is distributed under the [MIT licence](LICENSE).
 ### Method and workflow
 
 - **Method v6.0 (built on v5).** The working configuration uses separate measures for informativeness, adequacy, feasibility, and 3-pillar hype momentum, plus strict biomedical normalization (`hyparena/normalization/`).
-  [Configuration](configs/runs/v5-flash.yaml) · [v6.0 spec](specs/scoring/v60-method-revision-2026-12-17.yaml) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml) · [Design rationale](docs/plans/adequacy-axis-v5-2026-12-04.md)
+  [Configuration](configs/runs/v5-flash.yaml) · [v6.0 spec](specs/scoring/v60-method-revision-2026-12-17.yaml) · [Method evolution spec](docs/spec/method-evolution.md) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml)
 - **Novelty research.** The working configuration selects `v6_rel_pm`. The dated benchmark and offline v10 experiments track later candidates. [Novelty guide](docs/method/novelty.md) · [Dated benchmark](specs/novelty/novelty-dated-benchmark-2026-12-13.yaml)
 - **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
   [Method index](docs/method/README.md) · [Workflow](docs/method/steps.md) · [Diagrams](docs/method/schemes/) · [Changelog](docs/method/changelog.md)
@@ -67,6 +67,6 @@ DrugAge is maintained by HAGR and distributed under CC BY 3.0 (de Magalhães et 
 
 - **Run the system.** [Commands for tests, runs, and reports](docs/commands.md)
 - **Find the implementation.** [Method code by stage](hyparena/README.md) · [Validation scripts](scripts/README.md) · [Diagram sources](scripts/docs/)
-- **Track project work.** [Project plans and dated proposals](docs/plans/README.md) · [Backlog](docs/backlog.md) · [Archive](archive/README.md)
+- **Track project work.** [Workstream specs (SSOT)](docs/spec/README.md) · [Project master dashboard](docs/plans/README.md) · [Graph log](docs/plans/graph-log.md) · [Backlog](docs/backlog.md) · [Archive](archive/README.md)
 
 Quick start: `pip install -e . pytest && python -m pytest tests/`.

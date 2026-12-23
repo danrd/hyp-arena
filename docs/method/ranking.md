@@ -6,7 +6,7 @@
 Предыдущие этапы — [баланс доказательств](evidence.md), [новизна](novelty.md), эксперимент и альтернативы (сводный мануал,
 раздел 7).
 
-Код: в актуальном **Method v6.0** — профили [`configs/profiles/profiles_v5.yaml`](../../configs/profiles/profiles_v5.yaml) (с осями `adequacy`, `feasibility` и 3-опорным [`hype_momentum`](../../hyparena/scoring/hype_momentum.py); legacy v3/v4 — [`profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)), [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) (показатели и их шкалы, ранжирование),
+Код: в актуальном **Method v6.0** — профили [`configs/profiles/profiles_v5.yaml`](../../configs/profiles/profiles_v5.yaml) (с осями `adequacy`, `feasibility` и 3-опорным [`hype_momentum`](../../hyparena/scoring/trend_genetics.py); legacy v3/v4 — [`profiles_v3.yaml`](../../configs/profiles/profiles_v3.yaml)), [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) (показатели и их шкалы, ранжирование),
 [`hyparena/scoring/aspid.py`](../../hyparena/scoring/aspid.py) (розыгрыш весов),
 [`hyparena/scoring/v3_extra.py`](../../hyparena/scoring/v3_extra.py) (реализуемость, `resource_tier`, лучший дизайн, независимые источники),
 [`hyparena/reading/implementation.py`](../../hyparena/reading/implementation.py) (`implementation_readiness/v2`, покомпонентная проверка `validate_components_v4`),
