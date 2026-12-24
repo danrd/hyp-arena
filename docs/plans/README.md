@@ -6,7 +6,7 @@
 
 ---
 
-## Срез по направлениям (на 23 декабря 2026)
+## Срез по направлениям (на 24 декабря 2026)
 
 | Направление | Главный спек (SSOT) | Сделано | Делается сейчас | Следующий шаг |
 |---|---|---|---|---|
@@ -17,7 +17,7 @@
 | **5. Поиск и локальный ридер** | [`search-and-reading.md`](../spec/search-and-reading.md) *(v1.2)* | `unified_medcpt` + **опциональный Tier 0 (`K=100`) + `Balanced CE+BM25+T0` + GPU DirectML/CUDA** в коде (`0,611` @ 80, holdout `0,660`, `30/30` исп.); `MedGemma-2-E4B` прошла `holdout_v2`; баг `unrelated` закрыт | Проектирование 2-ступенчатого ридера (`v24_lean` → RoB) и набора QLoRA по `P1–P4` | Прогон `MedGemma-2-E4B` на Pack 16/25 и QLoRA по `P1–P4` |
 | **6. Эволюция метода (`v5 → v6`)** | [`method-evolution.md`](../spec/method-evolution.md) *(v6.0)* | Method v5 (оси `I / adequacy / feasibility`) и v6.0 (`B1–B7`, `hype_momentum`, `unposted_trials`, `strong_refutation`) в коде (`907` тестов) | Подготовка большого бенчмарка `v6.0` и проработка открытых развилок `D1–D5` | Прогнать большой бенчмарк `v6.0`; по итогам закрыть `D1–D5` и вывести диагностические флаги в HTML-отчёт |
 | **7. Генерация и судейство** | [`generation-and-evolution.md`](../spec/generation-and-evolution.md) *(v1.0)* | Пилоты `v5–v8`; реализован промпт `v9` (`A9/BS9`); заморожен протокол `Anthropic Conjectures` (`T1–T4`) | Сбор `Tier 1a/1b` Conjectures в `longevity-kg`, проектирование нейтрального переписчика (`T3`) | Прогнать `T1–T3` на Conjectures (`Spearman ≥ 0,70`) и слепой пилот `v5 vs v9` (Sol) |
-| **8. Мониторинг и радар трендов** | [`monitoring-and-trends.md`](../spec/monitoring-and-trends.md) *(v1.0)* | Принята архитектура (локальный ПК + RTX 4060 Ti, вся биомедицина, 3 контура анти-байас отсечения, 4 детектора трендов) | Проектирование инкрементального сборщика и триажа `M0` | Реализовать `M0` (`PubMed + CT.gov + bioRxiv + Retraction Watch` + `benchmark_guard` + очередь) и первый дайджест `digest-YYYY-WW.md` |
+| **8. Мониторинг и радар трендов** | [`monitoring-and-trends.md`](../spec/monitoring-and-trends.md) *(v1.1)* | `M0` готов и проверен на живой неделе `2026-W52` (`\$0`): `983` PubMed + `500` CT.gov + `586` препринтов (авто-fallback на Europe PMC) + `9` совпадений `Retraction Watch`; карантин `benchmark_guard` изолировал `18` записей (`0` утечек, `0` дублей, `5/5` тестов) | Первый живой дайджест `digest-2026-W52.md` | **M1:** локальный GPU дельта-индекс `tier0_delta.faiss` на RTX 4060 Ti и объединённый поиск `main IVF ∪ delta` |
 
 ---
 

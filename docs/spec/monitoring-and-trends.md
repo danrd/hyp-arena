@@ -1,6 +1,6 @@
 # Непрерывный мониторинг литературы, пригодность для графа и радар трендов (`monitoring-and-trends`)
 
-**Спецификация v1.0 от 24 декабря 2026.** Статус: `проект / в работе` (архитектурные решения зафиксированы пользователем 24.12: локальный контур на ПК с RTX 4060 Ti, охват — вся биомедицина; реализация этапа `M0` — следующий шаг).  
+**Спецификация v1.1 от 24 декабря 2026.** Статус: `M0 пройден и верифицирован (24.12)` — локальный контур на ПК с RTX 4060 Ti, охват вся биомедицина; первый живой прогон за неделю `2026-W52` (`\$0`) прошёл все критерии `Go/No-Go`, следующий шаг — **`M1`** (локальный GPU дельта-индекс Tier 0).  
 **Связанные документы:** [Каталог спеков](README.md) · [Мастер-дашборд](../plans/README.md) · [Корпус, Tier 0–3 и разметка](corpus-and-annotation.md) · [Внешние БЗ](external-knowledge-integration.md) · [Независимая проверка](independent-verification.md) · [Поиск и ридер](search-and-reading.md) · [Эволюция метода](method-evolution.md) · [Генерация](generation-and-evolution.md).
 
 ---
@@ -9,9 +9,9 @@
 
 | Статус | Что относится | Артефакт / Код |
 |---|---|---|
-| **Сделано** | Зафиксированы архитектурные решения MVP: (1) отдельный главный спек, (2) **локальное исполнение** на ПК (RTX 4060 Ti + локальные `build/tier0/`, `skeleton.db`, `kg-external.db`), (3) **охват — вся биомедицина** (4 корзины Tier 0 + препринты + реестры). Базовые строительные блоки уже готовы в `longevity-kg` (`tools/tier0/harvest.py`, `embed.py`, `tools/papers/annotation_queue.py`, `benchmark_guard.py`, `tools/external/build_p0_ctgov_v2.py`, `Retraction Watch`). | `longevity-kg/tools/tier0/*`, `longevity-kg/tools/papers/*`, `longevity-kg/tools/external/*`, `hyparena/scoring/trend_genetics.py` |
-| **Делается сейчас** | Проектирование инкрементального локального пайплайна (`M0–M1`): недельный сбор, анти-байас триаж (`P0/P1/P2`), дельта-индекс Tier 0 и формат недельного дайджеста трендов. | Этот документ (`v1.0`) |
-| **Следующий шаг** | Реализовать этап **`M0`** в `longevity-kg/tools/monitor/`: еженедельный сборщик инкрементов (`PubMed edat` + `CT.gov API v2` + `bioRxiv/medRxiv` + `Retraction Watch`) + детерминированный триаж + первый пробный дайджест `digest-YYYY-WW.md` (`\$0`). | [Этапный план (§5)](#plan) |
+| **Сделано** | **Этап `M0` реализован и верифицирован на живом прогоне `2026-W52` (`2026-12-17` — `2026-12-24`, `\$0`):** собрано `983` статьи PubMed (`edat`, 4 корзины Tier 0), `500` интервенционных `CT.gov API v2` (`20` новых результатов, `14` остановок), `586` препринтов `bioRxiv/medRxiv` (автоматический fallback на Europe PMC `SRC:PPR` при сбое `api.biorxiv.org` HTTP 500), `69 728` записей `Retraction Watch` (`9` совпадений с локальным графом/очередью). Карантин `benchmark_guard` изолировал `18` защищённых записей (`11` CT.gov + `7` PubMed), **утечек `0`**, без `pub_date`/`selection_reason` **`0`**, повторный прогон дал **`0` дублей** и идентичные `SHA-256` всех 7 JSONL-файлов. Юнит-тесты `longevity-kg/tests/test_monitor.py` (`5/5`). | `longevity-kg/tools/monitor/{collectors,triage,state,digest,run_weekly}.py`, `longevity-kg/tests/test_monitor.py`, `longevity-kg/reviews/monitor/digest-2026-W52.md` |
+| **Делается сейчас** | Проверка первого живого дайджеста `digest-2026-W52.md` и подготовка перехода к GPU дельта-индексу `M1`. | Этот документ (`v1.1`) |
+| **Следующий шаг** | Реализовать этап **`M1`** (`longevity-kg/tools/tier0/delta.py` + подключение в `tools/tier0/search.py`): доэмбеддинг свежего `pubmed_increment.jsonl` + `preprints_increment.jsonl` на RTX 4060 Ti (`embeddinggemma-biomed@a25d1dc4e8`) в `tier0_delta.faiss` (`FlatIP`) с объединённым поиском `main IVF ∪ delta`. | [Этапный план (§5)](#plan) |
 
 ---
 
@@ -88,8 +88,8 @@ flowchart TD
 
 | Этап | Объём реализации (`longevity-kg/tools/monitor/`) | Критерий перехода (`Go/No-Go`) | Статус |
 |---|---|---|---|
-| **M0. Сборщик инкрементов и триаж (`\$0`)** | Скрипт недельного инкремента `PubMed (edat)` + `CT.gov API v2` + `bioRxiv/medRxiv` + `Retraction Watch`; сохранение снапшота с `SHA-256`; прогон `benchmark_guard`; автоматическое пополнение `annotation_queue.jsonl` (`P0/P1/P2` с `selection_reason`) | Повторный запуск на той же неделе идемпотентен (`0` дублей), `0` утечек `benchmark_guard`, `100%` записей имеют `pub_date` и `selection_reason` | **Следующий шаг** |
-| **M1. Локальный GPU дельта-индекс Tier 0** | Еженедельный доэмбеддинг новых абстрактов на RTX 4060 Ti (`google/embeddinggemma-biomed@a25d1dc4e8`) в `tier0_delta.faiss` (`FlatIP`) + прозрачный объединённый поиск `main IVF ∪ delta` в `tools/tier0/search.py` | Время недельного инкремента `≤ 5 мин` на RTX 4060 Ti, `self-recall@1 = 1,0`, `0` дублей PMID между основным и дельта-индексом | Запланировано |
+| **M0. Сборщик инкрементов и триаж (`\$0`)** | Скрипт недельного инкремента `PubMed (edat)` + `CT.gov API v2` + `bioRxiv/medRxiv` (с авто-fallback на Europe PMC `SRC:PPR`) + `Retraction Watch`; сохранение снапшота с `SHA-256`; прогон `benchmark_guard`; автоматическое пополнение `annotation_queue.jsonl` (`P0/P1/P2` с `selection_reason`) и `digest-YYYY-WW.md` | Повторный запуск на той же неделе идемпотентен (`0` дублей), `0` утечек `benchmark_guard`, `100%` записей имеют `pub_date` и `selection_reason` | **Готово (24.12, `2026-W52` пройден)** |
+| **M1. Локальный GPU дельта-индекс Tier 0** | Еженедельный доэмбеддинг новых абстрактов на RTX 4060 Ti (`google/embeddinggemma-biomed@a25d1dc4e8`) в `tier0_delta.faiss` (`FlatIP`) + прозрачный объединённый поиск `main IVF ∪ delta` в `tools/tier0/search.py` | Время недельного инкремента `≤ 5 мин` на RTX 4060 Ti, `self-recall@1 = 1,0`, `0` дублей PMID между основным и дельта-индексом | **Следующий шаг** |
 | **M2. Радар трендов и еженедельный дайджест** | Подключение `OpenAlex` + `NIH RePORTER` + `HN/Wikimedia`; расчёт 4 детекторов (§4) и генерация `longevity-kg/reviews/monitor/digest-YYYY-WW.md` | Ручная проверка 2 последовательных недельных дайджестов: детекторы ловят реальные свежие РКИ/ретракции/ускорения без потопа шума | Запланировано |
 | **M3. Автоматизм по расписанию и связь с разметкой** | Настройка локального еженедельного запуска (Windows Task Scheduler / `/schedule`) с журналом ошибок и опциональным бесплатным прогоном `MedGemma-2-E4B` по `P0/P1` | 4 подряд успешных автоматических недельных цикла без ручного вмешательства | Запланировано |
 
