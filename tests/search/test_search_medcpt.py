@@ -160,3 +160,86 @@ def test_verifier_unified_medcpt_falls_back_gracefully_when_onnx_missing(monkeyp
     assert seen_modes == ["filtered", "filtered"]
     fb = [e for e in log if e.get("kind") == "search_fallback"]
     assert len(fb) == 1 and fb[0]["from"] == "unified_medcpt" and fb[0]["to"] == "filtered"
+
+
+def test_select_onnx_providers_prefers_gpu_when_available():
+    assert medcpt.select_onnx_providers(["CPUExecutionProvider", "DmlExecutionProvider"]) == [
+        "DmlExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    assert medcpt.select_onnx_providers(["CPUExecutionProvider", "CUDAExecutionProvider", "DmlExecutionProvider"]) == [
+        "CUDAExecutionProvider",
+        "DmlExecutionProvider",
+        "CPUExecutionProvider",
+    ]
+    assert medcpt.select_onnx_providers(["CPUExecutionProvider", "DmlExecutionProvider"], prefer_gpu=False) == [
+        "CPUExecutionProvider",
+    ]
+
+
+def test_medcpt_rejects_broken_quantized_onnx_file():
+    import pytest
+
+    with pytest.raises(ValueError, match="model_quantized.onnx"):
+        medcpt.MedCPTReranker(model_file="onnx/model_quantized.onnx")
+
+
+def test_select_unified_balanced_three_way_rrf_lifts_tier0_candidates():
+    bm25_orders = {"c1": ["101", "102", "103"], "c2": ["101", "104"]}
+    recs = {p: {"title": f"Paper {p}", "abstract": f"Abstract {p}"} for p in ["101", "102", "103", "104", "777", "778"]}
+    # Tier 0 supplies brand-new gold paper 777 at rank 0 and MedCPT scores it highest!
+    score_map = {"Paper 777": 11.0, "Paper 101": 8.0, "Paper 102": 5.0, "Paper 103": 2.0, "Paper 104": 1.0, "Paper 778": -2.0}
+    selected, scores = medcpt.select_unified(
+        bm25_orders,
+        recs,
+        "sirolimus gait speed",
+        tier0_pmids=["777", "778"],
+        top_k=3,
+        score_fn=lambda q, docs: [score_map[d.split(".")[0]] for d in docs],
+    )
+    assert "777" in scores and "778" in scores
+    assert selected[0] == "777"
+    assert "778" not in selected
+
+
+def test_retrieve_unified_medcpt_merges_tier0_candidates_and_routes_to_outcome(monkeypatch):
+    from hyparena.tools import pubmed
+
+    card = _sample_card()
+    monkeypatch.setattr(search, "model_queries", lambda *a, **k: ["sirolimus[tiab]"])
+    monkeypatch.setattr(search, "_dated", lambda ps, as_of: [p for p in ps if p != "99999"])
+    monkeypatch.setattr(search, "_links", lambda p, n: [])
+    monkeypatch.setattr(pubmed, "search", lambda q, retmax=8, as_of=None: ["1001", "1002"][:retmax])
+    monkeypatch.setattr(
+        pubmed,
+        "fetch",
+        lambda ps: {p: {"title": f"sirolimus study {p}", "abstract": "sirolimus gait speed mTOR", "year": "2020"} for p in ps},
+    )
+
+    # Tier 0 returns: 77777 (new gold), 99999 (post-cutoff -> filtered by _dated), 88888 (in avoid -> dropped)
+    def fake_tier0(q, as_of=None, top_k=100):
+        return ["77777", "99999", "88888", "1001"][:top_k]
+
+    log: list = []
+    per_claim = search.retrieve_unified_medcpt(
+        FakeLLMClient(seed=1),
+        "google",
+        frozenset({"88888"}),
+        card.claims,
+        card,
+        "2022-01-01",
+        log=log,
+        top_k=3,
+        tier0_provider=fake_tier0,
+        tier0_top_k=10,
+        score_fn=lambda q, docs: [12.0 if "77777" in d else 1.0 for d in docs],
+    )
+    # 77777 MUST enter outcome claim c1, while post-cutoff 99999 and avoided 88888 MUST be excluded
+    assert "77777" in per_claim["c1"]
+    assert "99999" not in per_claim["c1"]
+    assert "88888" not in per_claim["c1"]
+    u_log = [e for e in log if e.get("kind") == "search_unified_medcpt"][0]
+    assert u_log["tier0_candidates"] == 2  # 77777 + 1001
+    assert u_log["tier0_new_abstracts"] == 1  # only 77777 needed fetching
+    assert set(u_log["tier0_selected"]) == {"77777", "1001"}
+    assert u_log["external_selected"].get("77777") == "tier0"

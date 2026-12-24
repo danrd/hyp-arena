@@ -544,19 +544,23 @@ def retrieve_unified_medcpt(
     sources=None,
     top_k: int = 45,
     score_fn=None,
+    tier0_provider=None,
+    tier0_top_k: int = 100,
 ) -> dict[str, list[str]]:
-    """Hypothesis-level unified pool retrieval with local ONNX `MedCPT-Cross-Encoder + BM25 RRF` ($0).
+    """Hypothesis-level unified pool retrieval with local ONNX `MedCPT-Cross-Encoder` + RRF ($0).
 
-    Validated on Argon Pack 18 (2026-12-12):
-      - Deduplicates ~44.7% overlapping candidates across claims before scoring once against the hypothesis;
-      - `MedCPT-CE + BM25 RRF` (w_medcpt=1.0, w_bm25=0.5, k=30) reaches recall 0.490 (28/30 trials) at top-45
-        and 0.537 (29/30 trials) at top-80, beating paid DeepSeek 0-3 (0.483, 27/30 trials) at $0 cost.
+    Validated on Argon Pack 18:
+      - PubMed only (`2026-12-12`): `MedCPT-CE + BM25 RRF` reaches 0.490 @ top-45 and 0.537 @ top-80 ($0).
+      - PubMed U Tier 0 (`2026-12-24`, `guard=ON`, exact dates <= T): `Balanced CE + best-BM25 + Tier 0 (K=100)`
+        reaches **0.611** (holdout **0.660**, 30/30 trials) @ top-80 and **0.631–0.651** @ top-88 ($0).
 
-    Returns `{claim.id: selected_pmids}` (each claim gets the selected papers from its own pool, plus a
-    light fallback from the unified top if a claim had zero direct overlap; `cross_link` still shares across links).
-    Raises `ImportError` if `score_fn is None` and ONNX dependencies are unavailable so caller can fall back.
+    Optional `tier0_provider` (or `sources.tier0_leads`) supplies pre-guarded Tier 0 candidate PMIDs for the
+    hypothesis query; any missing abstracts are fetched via `pubmed.fetch`, verified against `avoid` and
+    `as_of`, scored alongside PubMed candidates by FP32 `MedCPT-CE`, and routed to outcome claims (shared
+    across links via `cross_link`). Raises `ImportError` if ONNX deps are unavailable so caller can fall back.
     """
     from hyparena.search import medcpt
+    from hyparena.tools import pubmed
 
     if score_fn is None and not medcpt.is_available():
         raise ImportError("MedCPT ONNX dependencies (onnxruntime, tokenizers, huggingface_hub, numpy) not installed")
@@ -585,18 +589,46 @@ def retrieve_unified_medcpt(
                 curated_all.append(p)
 
     q_text = medcpt.hypothesis_query(card)
+
+    # Optional Tier 0 candidate channel (strictly opt-in via tier0_provider or sources.tier0_leads)
+    tier0_pmids: list[str] = []
+    tier0_new = 0
+    t0_fn = tier0_provider or (getattr(sources, "tier0_leads", None) if sources is not None else None)
+    if callable(t0_fn) and tier0_top_k > 0:
+        try:
+            raw_t0 = [str(p) for p in (t0_fn(q_text, as_of=as_of, top_k=tier0_top_k) or []) if p]
+        except Exception:  # noqa: BLE001 - optional Tier 0 failure degrades cleanly to PubMed-only
+            raw_t0 = []
+        avoid_set = set(avoid or ())
+        cand_t0 = [p for p in dict.fromkeys(raw_t0) if p not in avoid_set]
+        if cand_t0:
+            dated_t0 = _dated(cand_t0, as_of) if as_of else cand_t0
+            missing_t0 = [p for p in dated_t0 if p not in all_recs]
+            if missing_t0:
+                fetched_t0 = pubmed.fetch(missing_t0) or {}
+                all_recs.update(fetched_t0)
+                tier0_new = sum(1 for p in missing_t0 if p in fetched_t0)
+            for p in dated_t0:
+                if p in all_recs:
+                    tier0_pmids.append(p)
+                    ext_origin_all.setdefault(p, "tier0")
+
     selected_raw, mc_scores = medcpt.select_unified(
         bm25_orders,
         all_recs,
         q_text,
         curated_pmids=curated_all,
+        tier0_pmids=tier0_pmids or None,
         top_k=max(top_k * 2, top_k + 20),
         score_fn=score_fn,
     )
     from hyparena.search import pool_expand as pe
     selected = pe.select_primary_first_with_review_backfill(selected_raw, all_recs, top_k, min_review_slots=2)
-    selected_set = set(selected)
     rank_pos = {p: i for i, p in enumerate(selected)}
+    tier0_set = set(tier0_pmids)
+    outcome_claim_ids = {cl.id for cl in claims if getattr(cl, "role", None) == "outcome"}
+    if not outcome_claim_ids:
+        outcome_claim_ids = {cl.id for cl in claims}
 
     per_claim: dict[str, list[str]] = {}
     for cl in claims:
@@ -604,6 +636,8 @@ def retrieve_unified_medcpt(
             per_claim[cl.id] = fallback_by_claim[cl.id]
             continue
         own_pool = set(bm25_orders.get(cl.id) or [])
+        if tier0_set and cl.id in outcome_claim_ids:
+            own_pool |= tier0_set
         own_hits = sorted([p for p in selected if p in own_pool], key=lambda p: rank_pos[p])[:CAP]
         if not own_hits and selected:
             # If a secondary/mechanism claim had zero overlap in the global top-K, keep its top-5 by MedCPT/BM25
@@ -622,6 +656,9 @@ def retrieve_unified_medcpt(
             "total_raw": total_raw,
             "unique_candidates": unique_n,
             "dedup_saved": max(0, total_raw - unique_n),
+            "tier0_candidates": len(tier0_pmids),
+            "tier0_new_abstracts": tier0_new,
+            "tier0_selected": [p for p in selected if ext_origin_all.get(p) == "tier0"],
             "top_k": top_k,
             "selected": selected,
             "external_selected": {p: ext_origin_all[p] for p in selected if p in ext_origin_all},
