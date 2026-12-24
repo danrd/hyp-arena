@@ -29,7 +29,7 @@ def _stratum(mouse: int, other: int) -> str:
 
 
 def build(as_of: str, per_stratum: int) -> dict:
-    from hyparena.whole_system.backtest import _pubdates, drugage_rows
+    from hyparena.system.backtest import _pubdates, drugage_rows
     from hyparena.tools import compounds as cp
     rows = [r for r in drugage_rows() if r["pubmed_id"].strip() and r["compound_name"].strip()]
     dates = _pubdates(sorted({r["pubmed_id"].strip() for r in rows}))

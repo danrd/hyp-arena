@@ -11,7 +11,7 @@ from hyparena.alternatives.alternatives_v3 import _content_tokens
 from hyparena.evolution.evolution_rules import _content
 from hyparena.search.search_rank import query_terms, tokens
 
-SPEC = Path(__file__).resolve().parents[2] / "specs/whole-system/wording-token-loss-2026-12-17.yaml"
+SPEC = Path(__file__).resolve().parents[2] / "specs/system/wording-token-loss-2026-12-17.yaml"
 PATHS = {
     "search.search_rank.query_terms": lambda s: query_terms([s]),
     "search.search_rank.tokens": tokens,

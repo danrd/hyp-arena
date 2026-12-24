@@ -14,7 +14,7 @@ from pathlib import Path
 import numpy as np
 from scipy.stats import kendalltau, spearmanr
 
-from hyparena.whole_system.snapshot import places
+from hyparena.system.snapshot import places
 
 
 def _code(spec: dict, v):

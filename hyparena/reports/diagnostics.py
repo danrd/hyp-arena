@@ -15,7 +15,7 @@ LEAD_SHARE = 0.8            # one indicator creating this share of the ordered p
 
 def pairs_ordered(ranking: dict) -> float:
     """Share of pairs not in one group "on equal footing" (the tie rule of the site and the snapshot)."""
-    from hyparena.whole_system.snapshot import places
+    from hyparena.system.snapshot import places
     K = ranking.get("K") or (ranking.get("meta") or {}).get("K") or 10000
     sizes = Counter(places({"expected": ranking["expected"], "std": ranking.get("std") or {}, "K": K,
                             "order": ranking["order"]}).values())
@@ -34,7 +34,7 @@ def leading_indicator(ranked: list[dict], ranking: dict, specs: list[str]) -> di
     shares of the ordered pairs per indicator, the leading one and its share."""
     from itertools import combinations
 
-    from hyparena.whole_system.snapshot import places
+    from hyparena.system.snapshot import places
     K = ranking.get("K") or (ranking.get("meta") or {}).get("K") or 10000
     group = places({"expected": ranking["expected"], "std": ranking.get("std") or {}, "K": K, "order": ranking["order"]})
     vals = {x["id"]: x["indicators"] for x in ranked}

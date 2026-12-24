@@ -5,7 +5,7 @@ import pytest
 
 from hyparena.scoring import v3_levels as lv
 from hyparena.card.models import EvidenceRecord, HypothesisCard, ProposedAlternative
-from tests.whole_system.test_benchmark_run import PILOT_CARD
+from tests.system.test_benchmark_run import PILOT_CARD
 
 
 def test_v2_card_and_record_still_load_with_v3_defaults():

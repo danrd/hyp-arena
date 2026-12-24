@@ -36,7 +36,7 @@ forecast:
 
 report:
   - tied AUC on the calibration (74 trials) of the forecast, of its parts (power alone, pi alone, alpha_eff alone), next to
-    P v3.4 (0.595) and the models' probability (0.761 without remembered trials, specs/whole-system/llm-consensus-2026-11-07.yaml);
+    P v3.4 (0.595) and the models' probability (0.761 without remembered trials, specs/system/llm-consensus-2026-11-07.yaml);
   - the same with the enrollment replaced by the median (the leak check);
   - the share of trials with a numeric expected effect (what full texts should raise, direction 2).
   - exploration only: these samples built the method.

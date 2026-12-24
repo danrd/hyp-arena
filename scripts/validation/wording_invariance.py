@@ -17,7 +17,7 @@ from hyparena.reading.effect_class import effect_class
 from hyparena.scoring import rules_v5
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / "specs/whole-system/wording-invariance-2026-12-17.yaml"
+SPEC = ROOT / "specs/system/wording-invariance-2026-12-17.yaml"
 
 
 def edits(marked):

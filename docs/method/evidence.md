@@ -252,7 +252,7 @@ F = 0.6, то есть подтверждал звено по одной сре�
 
 AUC 0.5 — случайный порядок, 1 — идеальный. Интервалы широкие: около ±0.09 у R2, около ±0.13 у R3, около ±0.2 на 30
 испытаниях. R2 и R3 посчитаны на сохранённых прогонах прежнего поиска и чтения; полный прогон текущего метода на 74
-испытаниях их заменит ([`calibration-current-2026-11-16`](../../specs/whole-system/calibration-current-2026-11-16.yaml)).
+испытаниях их заменит ([`calibration-current-2026-11-16`](../../specs/system/calibration-current-2026-11-16.yaml)).
 
 Спецификации: вес записи — [`record-weight`](../../specs/scoring/record-weight-2026-11-08.yaml),
 [`weight-sources`](../../specs/scoring/weight-sources-2026-11-15.yaml), [`balance-pairs`](../../specs/scoring/balance-pairs-2026-11-15.yaml);

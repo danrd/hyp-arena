@@ -70,7 +70,7 @@ def rows() -> list[dict]:
                 outcome={"label": u.get("label"), "source": "units (registry results / publication)"}, parent=None, mode=None,
                 text=t.get("text"), text_clean=t.get("b2_clean"))
     # Keep the original source-set attribution when a new revision adds a trial.
-    from scripts.whole_system.benchmark_v1 import VERSION
+    from scripts.system.benchmark_v1 import VERSION
     bench = HA / "data" / "benchmark"
     v2_ids = {u["id"] for u in json.loads((bench / "v2_units.json").read_bytes())["units"]}
     b2t = _texts(HS / f"benchmark_{VERSION}_texts.jsonl")

@@ -14,7 +14,7 @@ import json
 import os
 from contextlib import contextmanager
 
-from hyparena.whole_system.backtest import tied_auc
+from hyparena.system.backtest import tied_auc
 from hyparena.scoring import aspid_v3
 from hyparena.novelty import novelty_v34 as nv
 from hyparena.scoring import rules_v3 as r3
@@ -30,7 +30,7 @@ _orig = r32.record_weight
 
 
 
-# the calibration runs read (2026-11-16: "_cur" for the run of specs/whole-system/calibration-current-2026-11-16.yaml)
+# the calibration runs read (2026-11-16: "_cur" for the run of specs/system/calibration-current-2026-11-16.yaml)
 RUN_TAG = os.environ.get("CAL_RUN_TAG", "_v10")
 
 def _weight(drop: set[str]):

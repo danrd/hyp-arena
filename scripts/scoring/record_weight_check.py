@@ -23,7 +23,7 @@ from contextlib import contextmanager
 import numpy as np
 from scipy.stats import spearmanr
 
-from hyparena.whole_system.backtest import tied_auc
+from hyparena.system.backtest import tied_auc
 from hyparena.scoring import rules_v3 as r3
 from hyparena.scoring import rules_v32 as r32
 from scripts.common.ablation import units

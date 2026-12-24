@@ -32,7 +32,7 @@ from hyparena.scoring import rules_v3 as r3
 from hyparena.scoring import rules_v32 as r32
 from hyparena.scoring import rules_v4, rules_v5
 from hyparena.scoring import v3_levels as lv
-from hyparena.whole_system.backtest import tied_auc
+from hyparena.system.backtest import tied_auc
 
 _PMID_RE = re.compile(r"^PMID:(\d+)$")
 TIE_LOG = 0.1

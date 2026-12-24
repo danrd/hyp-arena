@@ -335,7 +335,7 @@ def main() -> None:
     ap.add_argument("--items", default="rewrite", help="'rewrite' (all fixable items) or item ids, e.g. i1,i3")
     ap.add_argument("--config", default="configs/runs/v3-flash-n10.yaml")
     a = ap.parse_args()
-    from scripts.whole_system.prospective import OUT
+    from scripts.system.prospective import OUT
     run = json.loads((OUT / f"run_{a.n}.json").read_text())
     sf = OUT / f"scores_{a.n}_v34.json"
     scores = json.loads((sf if sf.exists() else OUT / f"scores_{a.n}.json").read_text())

@@ -5,8 +5,7 @@
 [Offline wording probes, token loss and source inventory](../docs/validation/wording-invariance.md)
 
 Calculations behind the checks in [`specs/`](../specs/README.md) and the benchmark runs. Run from the repository root as modules,
-e.g. `python -m scripts.search.bench_search score`. Folders follow the stages of the system, as in `specs/` (`whole_system`
-here is `whole-system` there: a Python package name cannot contain a hyphen). Data are in the private `longevity-kg`.
+e.g. `python -m scripts.search.bench_search score`. Folders follow the stages of the system, as in `specs/`. Data are in the private `longevity-kg`.
 A script of a finished check stays: its spec names it as the calculation of its result. Paid scripts need `ALLOW_PAID=1`.
 
 ## [`common/`](common/) — Shared functions imported by many scripts (a library, not checks)
@@ -132,20 +131,20 @@ A script of a finished check stays: its spec names it as the calculation of its 
 | [`evolution_check`](../archive/scripts/evolution/evolution_check.py) *(archive)* | Free: the evolution rules (manual section 11) and the hypothesis / experiment decomposition on saved evolution pairs. |
 | [`generation_compare`](evolution/generation_compare.py) | Level 4 of the checks: generation compared (specs/evolution/generation-comparison-2026-11-14.yaml, manual docs/validation/generation-arena.md). The hypotheses of the arms (A: an outside model in a chat; B: the same model by the manual; C: B ... |
 
-## [`whole_system/`](whole_system/) — Checks of the whole system against outcomes: calibration, benchmark runs, frozen forecasts, ITP backtests, baselines
+## [`system/`](system/) — Checks of the whole system against outcomes: calibration, benchmark runs, frozen forecasts, ITP backtests, baselines
 
 | Script | What it does |
 |---|---|
-| [`benchmark_run`](whole_system/benchmark_run.py) | Benchmark v2 (specs/data/benchmark-v2.yaml), the free part: hypothesis texts, the formal baseline and a dry run with the cost. |
-| [`benchmark_v1`](whole_system/benchmark_v1.py) | Frozen unit list of the benchmark (specs/data/benchmark-v2.yaml; v1 kept in data/benchmark/v1_units.json): human registry hypotheses with decisive outcomes. |
-| [`calibration`](whole_system/calibration.py) | Calibration of method v2 on registry hypotheses outside the benchmark, in growing steps (user decision 2026-11-02). |
-| [`clean_backtest`](whole_system/clean_backtest.py) | L3.3 and L3.9 on the clean ITP + CITP pool (T = 2024-12-31) without an LLM verifier: no model reads the pool. |
+| [`benchmark_run`](system/benchmark_run.py) | Benchmark v2 (specs/data/benchmark-v2.yaml), the free part: hypothesis texts, the formal baseline and a dry run with the cost. |
+| [`benchmark_v1`](system/benchmark_v1.py) | Frozen unit list of the benchmark (specs/data/benchmark-v2.yaml; v1 kept in data/benchmark/v1_units.json): human registry hypotheses with decisive outcomes. |
+| [`calibration`](system/calibration.py) | Calibration of method v2 on registry hypotheses outside the benchmark, in growing steps (user decision 2026-11-02). |
+| [`clean_backtest`](system/clean_backtest.py) | L3.3 and L3.9 on the clean ITP + CITP pool (T = 2024-12-31) without an LLM verifier: no model reads the pool. |
 | [`llm_consensus`](../archive/scripts/whole_system/llm_consensus.py) *(archive)* | Baseline from the Eternal Search Omega preprint (user decision 2026-11-07): ask models "will it be confirmed experimentally?" for each calibration trial and compare with P. Paid (about 146 calls on two cheap families). |
-| [`naive_baseline`](whole_system/naive_baseline.py) | L3.9: our rank against the naive "approved first" order (path_to_human only) on the ITP backtest, paired over compounds. |
-| [`pairwise_calibration`](whole_system/pairwise_calibration.py) | L3.11: calibration of the pairwise probabilities P(A>B) of the profile evidence_first against the ITP 2010 labels. |
-| [`prospective`](whole_system/prospective.py) | The prospective pool: ongoing trials scored before their outcomes exist (the start of the living arena, method-v3.md section 10). |
-| [`trace_page`](whole_system/trace_page.py) | Build a step-by-step page (Russian) from a recorded run: every graph node in order, what it does, which code and prompt template run, every model and search call with its full prompt and reply, and what the node produced. |
-| [`validation_table`](whole_system/validation_table.py) | Render specs/whole-system/validation-criteria.yaml into docs/validation/validation-criteria.md (summary, one table per level, the criteria below). |
+| [`naive_baseline`](system/naive_baseline.py) | L3.9: our rank against the naive "approved first" order (path_to_human only) on the ITP backtest, paired over compounds. |
+| [`pairwise_calibration`](system/pairwise_calibration.py) | L3.11: calibration of the pairwise probabilities P(A>B) of the profile evidence_first against the ITP 2010 labels. |
+| [`prospective`](system/prospective.py) | The prospective pool: ongoing trials scored before their outcomes exist (the start of the living arena, method-v3.md section 10). |
+| [`trace_page`](system/trace_page.py) | Build a step-by-step page (Russian) from a recorded run: every graph node in order, what it does, which code and prompt template run, every model and search call with its full prompt and reply, and what the node produced. |
+| [`validation_table`](system/validation_table.py) | Render specs/system/validation-criteria.yaml into docs/validation/validation-criteria.md (summary, one table per level, the criteria below). |
 
 ## [`argon/`](argon/) — Tasks for the outside reader (Argon): building packs 5-29 and analysing the answers
 

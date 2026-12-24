@@ -151,7 +151,7 @@ def export(v2_path: str, elo_path: Optional[str] = None, pool_path: Optional[str
 
 # ---- the historical ITP check: one ranking at T and what the ITP published later ----
 
-ITP_DROP = ["late_start"]            # as in the backtest's primary metric (hyparena.whole_system.backtest.PRIMARY_DROP)
+ITP_DROP = ["late_start"]            # as in the backtest's primary metric (hyparena.system.backtest.PRIMARY_DROP)
 ITP_TITLE = "Историческая проверка ITP (на конец 2010 г.)"
 ITP_RECORDS = 5                      # records per claim and side kept in the ITP bundle
 LABEL_RU = {"supports": "продлило", "no_effect": "нет эффекта", "harmful": "вред"}
@@ -164,7 +164,7 @@ def _regimen_title(lab: dict) -> str:
 
 def _reaggregate(res: dict, drop: list[str], k_top: int = 3, K: int = 10000, seed: int = 0) -> dict:
     """The ranking of a result's ranked items under every profile without the indicators `drop` (no model calls);
-    the same aggregation as `hyparena.whole_system.backtest.ablate`, with the full output the page needs."""
+    the same aggregation as `hyparena.system.backtest.ablate`, with the full output the page needs."""
     from dataclasses import replace
 
     from hyparena.scoring.aspid import aggregate, load_profiles
@@ -264,11 +264,11 @@ def _itp_examples(bundle: dict, labels: dict) -> list[dict]:
 def export_itp(dev_path: str, test_path: str, labels_path: str, title: str = ITP_TITLE) -> dict:   # the runs after `backtest reapply`
     """The site bundle of the historical ITP check: the dev and test runs of one pool joined into one result (the
     saved cards, verification and indicators), the ranking at T re-aggregated without `late_start` under every
-    profile, the labels of what the ITP published later, a summary computed with `hyparena.whole_system.backtest.primary`
+    profile, the labels of what the ITP published later, a summary computed with `hyparena.system.backtest.primary`
     and `ablate`, and worked examples. No model calls."""
     import tempfile
 
-    from hyparena.whole_system import backtest
+    from hyparena.system import backtest
     labels = json.loads(Path(labels_path).read_text())
     res = _merge_runs([json.loads(Path(p).read_text()) for p in (dev_path, test_path)])
     res["ranking"] = _reaggregate(res, ITP_DROP)

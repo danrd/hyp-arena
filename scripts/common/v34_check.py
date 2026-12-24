@@ -10,7 +10,7 @@ import json
 import os
 from collections import Counter
 
-from hyparena.whole_system.backtest import tied_auc
+from hyparena.system.backtest import tied_auc
 from hyparena.novelty import novelty_v34 as nv
 from hyparena.scoring import rules_v32 as r32
 from hyparena.scoring import v3_extra
@@ -23,7 +23,7 @@ W_ORDER = ("local", "organ", "hallmark")
 
 
 
-# the calibration runs read (2026-11-16: "_cur" for the run of specs/whole-system/calibration-current-2026-11-16.yaml)
+# the calibration runs read (2026-11-16: "_cur" for the run of specs/system/calibration-current-2026-11-16.yaml)
 RUN_TAG = os.environ.get("CAL_RUN_TAG", "_v10")
 
 def parts(it: dict, unit_id: str = ""):

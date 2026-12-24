@@ -231,7 +231,7 @@ def units() -> dict:
     """Calibration units of the fresh sample from the final labels (positive 1; null and negative 0): step 4 the clean part
     (first posted 2023-2026: the fresh set and exp_2023), step 5 the orientation part (exp_2000 and exp_reg). Each unit is
     evaluated as of min(registration, primary completion), as in the calibration."""
-    from scripts.whole_system.calibration import _type
+    from scripts.system.calibration import _type
     cands = {c["source_id"]: c for f in ("ctgov_candidates_2023.yaml",) for c in yaml.safe_load((HS / f).read_text())["items"]}
     cands |= {c["source_id"]: c for c in yaml.safe_load(EXPANDED.read_text())["items"]}
     cands |= {c["source_id"]: c for c in yaml.safe_load(EXPANDED_REG.read_text())["items"]}
