@@ -31,9 +31,16 @@ class KnowledgeError(RuntimeError):
     pass
 
 
+def split(command: str, windows: bool = os.name == "nt") -> list[str]:
+    """Like the shell of the machine: a backslash is part of a Windows path, elsewhere it is an escape."""
+    if not windows:
+        return shlex.split(command)
+    return [x[1:-1] if len(x) > 1 and x[0] == x[-1] and x[0] in "\"'" else x for x in shlex.split(command, posix=False)]
+
+
 class Knowledge:
     def __init__(self, as_of: str | None = None, release: str | None = None, cmd: list[str] | None = None, cwd: str | None = None, log: str | None = None):
-        cmd = cmd or shlex.split(os.environ.get("KNOWLEDGE_CMD", ""))
+        cmd = cmd or split(os.environ.get("KNOWLEDGE_CMD", ""))
         if not cmd:
             raise KnowledgeError("the config asks for `knowledge`, but KNOWLEDGE_CMD is not set")
         self.as_of, self.lock, self.errors = as_of or date.today().isoformat(), threading.Lock(), []
@@ -136,7 +143,8 @@ def shadow_item(item: dict, k: Knowledge) -> dict:
     try:
         if names:
             out["pairs"] = k.call("pair_summary", intervention=names[0], outcome=outcome)["answer"]["pairs"][:10]
-            out["trials"] = [t["trial"] for t in k.call("search_registries", words=f"{names[0]} {(pico.get('population') or {}).get('condition') or ''}", limit=20)["answer"]["trials"]]
+            found = k.call("search_registries", words=f"{names[0]} {(pico.get('population') or {}).get('condition') or ''}", limit=20)["answer"]
+            out["trials"], out["trials_match"] = [t["trial"] for t in found["trials"]], found.get("match")
     except KnowledgeError as e:
         errors.append(str(e))
     return {**out, **({"errors": errors} if errors else {})}
@@ -157,7 +165,7 @@ def summary(value: dict) -> dict:
 
 def hand_over(path: Path) -> str:
     """Give the saved run to KNOWLEDGE_AFTER. The run is already on disk, so a failure is reported and does not lose it."""
-    cmd = shlex.split(os.environ.get("KNOWLEDGE_AFTER", ""))
+    cmd = split(os.environ.get("KNOWLEDGE_AFTER", ""))
     if not cmd:
         return "no: KNOWLEDGE_AFTER is not set"
     try:

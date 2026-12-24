@@ -1,7 +1,7 @@
 # Does the graph and Tier 0 add useful papers to a run? Written before any run; paid, not started. Needs the user's consent.
 id: knowledge-shadow-30
 date: 2026-12-24
-status: prepared, waiting for the first released data pass (K1) with Tier 0 on the user's machine and for consent to the cost
+status: replaced before any run by knowledge-shadow-30-2026-12-25.yaml
 question: how many useful papers do the graph and Tier 0 add to what the current search finds
 hypotheses:
   list: longevity-kg/pool/selections/knowledge-shadow-30-2026-12-24/selection.json

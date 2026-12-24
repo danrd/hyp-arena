@@ -94,3 +94,9 @@ def test_hand_over_reports_and_never_raises(tmp_path, monkeypatch):
     assert knowledge.hand_over(tmp_path / "r.json") == "got r.json"
     monkeypatch.setenv("KNOWLEDGE_AFTER", f"{sys.executable} -c \"raise SystemExit('bad file')\"")
     assert knowledge.hand_over(tmp_path / "r.json") == "no: bad file"
+
+
+def test_windows_paths_keep_their_backslashes():
+    assert knowledge.split(r'"C:\Program Files\py\python.exe" -m tools.kg.access pipe --db build\skeleton.db', windows=True) == [
+        r"C:\Program Files\py\python.exe", "-m", "tools.kg.access", "pipe", "--db", r"build\skeleton.db"]
+    assert knowledge.split("python -m x 'a b'", windows=False) == ["python", "-m", "x", "a b"]
