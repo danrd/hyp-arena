@@ -23,7 +23,7 @@
 | 6 | **Эволюция метода оценки (`v5 → v6 → v6.x`)** | [`method-evolution.md`](method-evolution.md) | `v6.0` · принято в коде, большой бенчмарк и правки `v6.x` в очереди | [`v60-method-revision-2026-12-17.yaml`](../../specs/scoring/v60-method-revision-2026-12-17.yaml) · [`manual.md`](../method/manual.md) |
 | 7 | **Генерация, эволюция гипотез и судейство** | [`generation-and-evolution.md`](generation-and-evolution.md) | `v1.0` · в работе (`v9` реализован, `Conjectures` и нейтральный судья в плане) | [`generation-arena.md`](../validation/generation-arena.md) · [`anthropic-conjectures-2026-12-18.yaml`](../../specs/data/anthropic-conjectures-2026-12-18.yaml) |
 | 8 | **Непрерывный мониторинг и радар трендов** | [`monitoring-and-trends.md`](monitoring-and-trends.md) | `v1.3` · **`M0 + M1 + M2` в коде** (1/2 нед. `M2` проверена на `2026-W52`; `M3` расписание далее) | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/monitor/` · `tools/tier0/delta.py` |
-| 9 | **Связка системы знаний** | [`knowledge-system.md`](knowledge-system.md) | `v0.2` · K1 (единый проход и выпуски) и просмотрщик в коде; первый рабочий проход на ПК далее | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/kg/viewer.py` |
+| 9 | **Связка системы знаний** | [`knowledge-system.md`](knowledge-system.md) | `v0.3` · K1 (единый проход и выпуски), K2 (названия) и просмотрщик в коде; первый рабочий проход на ПК далее | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/kg/viewer.py` |
 
 ---
 
