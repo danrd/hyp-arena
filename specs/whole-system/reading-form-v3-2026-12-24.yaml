@@ -1,0 +1,32 @@
+# Fixed before any sampled row was read.
+id: reading-form-v3-2026-12-24
+question: which classes of import-1 flags mark wrong rows, and may a row be accepted with open fields
+source: {database: skeleton-2026-12-24.db, rows: full-text results with quote_role finding}
+classes:            # the heaviest class of a row wins, order A, B, C, D (docs/spec/independent-verification.md, v1.3)
+  A: [comparison_not_supported, p_values_are_not_effect_sizes, test_in_text_says_otherwise, no_effect_but_significant_test,
+      direction_contradicted_in_quote, direction_negated_in_quote, effect_phrase_not_verbatim]
+  B: [overall_scope_not_established, arm_total_discrepancy_or_incomplete_arm_coverage]
+  C: [no_test_in_quote_or_window, no_effect_not_explicit]
+  D: every other reason
+sample: {seed: reading-form-v3, order: "sha256(seed|extraction_id|row_id)", per_class: {A: 15, B: 20, C: 20, D: 20}, max_rows_per_paper: 1}
+check_against: stored text snapshot of the paper
+core_error: >-
+  the source contradicts the row on the pair of arms, the outcome, the time point, the direction, the significance or a
+  number of effect_reported; direction no_effect for a plain nonsignificant test follows rules v2 and is not an error
+labels: [ok, core_error, cannot_tell]
+decision:
+  open_fields: a class may be accepted with its reasons listed as open fields when core_error plus cannot_tell is at most 1 of 20
+  otherwise: the class stays flagged
+limits: a screen, not an error rate; 1 of 20 leaves an upper 95 percent bound near 25 percent; one reader, not blind to the class
+pilot:
+  papers: 12
+  parts: {registry: 6, demand: 6}
+  registry: papers already read with rules v2 whose trial has posted results; the new reading is blind to the old one and to the registry results
+  demand: unread Tier 1 papers returned for three or more questions
+  success:      # judged on the returned pack
+    core_fields_complete: ">= 0.95 of between-group rows of randomised trials have both arms, time point, estimate or a stated reason, and test"
+    accepted: ">= 0.70 of finding rows accepted (with or without open fields)"
+    core_errors: "<= 2 of 40 randomly drawn accepted rows, at most 4 per paper, checked against the source"
+    planned_primary: "every supplied planned primary outcome has a row or a stated reason"
+    completeness: "rows per paper on the registry part not below 0.8 of the earlier reading, or the missing contrasts explained"
+  on_failure: change the form and repeat on other papers; no mass collection
