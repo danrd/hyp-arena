@@ -1,0 +1,19 @@
+# Fixed before any answer of the third pilot was received. Extends reading-form-v3-pilot-2-2026-12-24; thresholds are unchanged.
+id: reading-form-v3-pilot-3-2026-12-24
+reason: the second pilot had 4 core errors in 40 rows (limit 2); all four come from repeated measures and subgroup interactions
+form_changes:
+  interaction_p: a p value from the "time x group" column does not test the difference between the arms; checked against the table header
+  one_time_point: values of two time points in one row are refused
+  subgroup_interaction: an interaction with sex, site or another subgroup is not a pair of arms and is refused
+papers:
+  n: 12
+  rule: "same parts, seed and order as before; papers of both pilots, benchmark trials, protocol papers and toxins excluded"
+  changed: >-
+    no unread paper was left for the traps interval_not_95 and binary; their places went to the demand part, where a paper with a
+    "time x group" table is preferred. This makes the pilot harder for the error found, not easier
+success: "the five criteria of reading-form-v3-pilot-2-2026-12-24, with the same thresholds and clarifications"
+core_error_also: "p value of another test (time, interaction, all groups) in a row about two arms, also when the verdict would not change"
+sample_seed: form-v3-pilot-3
+on_failure: >-
+  no fourth form. Rows of repeated-measures designs stay flagged for a person, and mass collection is considered only for
+  designs in which all pilots together had no more than 2 core errors per 40 rows; the user decides

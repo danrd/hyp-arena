@@ -119,7 +119,10 @@
 Из корня `longevity-kg` (с пакетом `mcp>=1.12,<2`; для внешнего поиска добавить `--external-db build/kg-external.db`):
 
 ```powershell
-python -m tools.skeleton.graph_mcp --db build/skeleton.db --full-text-dir build/full_text --inbox build/graph-proposals
+# вопросы к графу, реестрам и Tier 0: у каждого инструмента обязательны as_of и release
+python -m tools.skeleton.graph_mcp --db build/skeleton.db
+# рабочее место разметчика: полные тексты, приём чтений и предложений
+python -m tools.skeleton.graph_mcp --desk --db build/skeleton.db --full-text-dir build/full_text --inbox build/graph-proposals
 ```
 
 Сервер обслуживает `search_claim(claim, as_of)`, `point_history(extraction_id, kind, row_id)`, выдачу полных статей и приём проверенных правок/разборов. Инструкция закрытого графа: `longevity-kg/reviews/kg-reading/graph-assurance/working-graph-2026-12-22.md`.

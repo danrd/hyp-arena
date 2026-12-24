@@ -154,6 +154,14 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
         source_http = Client(timeout=8, follow_redirects=True)
         source_root = Path(__file__).resolve().parents[1] / "data" / "cache" / "sources"
         sources = ExternalSources(SourceCache(source_root, source_http), as_of)
+    know = None
+    if (cfg_know := cfg_extra.get("knowledge")) and not fake:          # hyparena/search/knowledge.py: date and data release are pinned here
+        from hyparena.search.knowledge import Knowledge
+        if cfg_know.get("tier0") and sources is None:
+            raise ValueError("knowledge.tier0 needs external_sources: true")
+        know = Knowledge(as_of, cfg_know.get("release"))
+        if cfg_know.get("tier0"):
+            sources.tier0_leads = know.tier0_leads
     search_mode = cfg_extra.get("search", "keywords")                  # `search: model` in the config
     if cfg_extra.get("full_text") == "pmc":                            # sources experiment arm B: read PMC full texts where allowed
         search_mode += "+fulltext"
@@ -189,7 +197,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
     _prev_graded_context = _rules.GRADED_CONTEXT
     _rules.GRADED_CONTEXT = cfg_extra.get("admission") == "graded"     # `admission: graded` in the config
     try:
-        return _run_body(
+        result = _run_body(
             texts=texts, origins=origins, cards=cards, families=families, writer=writer, verifiers=verifiers,
             normalizer_family=normalizer_family, client=client, config=config, cfg_extra=cfg_extra,
             search_mode=search_mode, method=method, v3_like=v3_like, v4_or_v5=v4_or_v5, medcpt_top_k=medcpt_top_k,
@@ -200,7 +208,16 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
             informativeness=informativeness, workers=workers, started=started, spec_entry=spec_entry,
             iset=iset, on_stage=on_stage,
         )
+        if know is not None:                                            # after the ranking: nothing here can move a score
+            from hyparena.search import knowledge as _kn
+            if cfg_know.get("shadow"):
+                result["knowledge_shadow"] = _kn.shadow(result, know)
+            result["meta"]["knowledge"] = {**know.meta(), "tier0": bool(cfg_know.get("tier0")),
+                                           **({"shadow": _kn.summary(result["knowledge_shadow"])} if cfg_know.get("shadow") else {})}
+        return result
     finally:
+        if know is not None:
+            know.close()
         _verifier.READ_BATCH = _prev_read_batch
         _rules.GRADED_CONTEXT = _prev_graded_context
 
@@ -708,6 +725,9 @@ def main() -> None:
               spec=args.spec)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str))
+    if res["meta"].get("knowledge"):
+        from hyparena.search.knowledge import hand_over
+        print("handed over:", hand_over(Path(args.out)), flush=True)
     for x in res["items"]:
         print(f"{x['id']} {x['outcome']:<22} {x['text'][:70]}")
     for name, p in res["ranking"].items():

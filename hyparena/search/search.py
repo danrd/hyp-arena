@@ -593,12 +593,13 @@ def retrieve_unified_medcpt(
     # Optional Tier 0 candidate channel (strictly opt-in via tier0_provider or sources.tier0_leads)
     tier0_pmids: list[str] = []
     tier0_new = 0
+    tier0_error = None
     t0_fn = tier0_provider or (getattr(sources, "tier0_leads", None) if sources is not None else None)
     if callable(t0_fn) and tier0_top_k > 0:
         try:
             raw_t0 = [str(p) for p in (t0_fn(q_text, as_of=as_of, top_k=tier0_top_k) or []) if p]
-        except Exception:  # noqa: BLE001 - optional Tier 0 failure degrades cleanly to PubMed-only
-            raw_t0 = []
+        except Exception as exc:  # noqa: BLE001 - PubMed alone goes on, and the log says that the channel was missing
+            raw_t0, tier0_error = [], f"{type(exc).__name__}: {exc}"
         avoid_set = set(avoid or ())
         cand_t0 = [p for p in dict.fromkeys(raw_t0) if p not in avoid_set]
         if cand_t0:
@@ -658,6 +659,7 @@ def retrieve_unified_medcpt(
             "dedup_saved": max(0, total_raw - unique_n),
             "tier0_candidates": len(tier0_pmids),
             "tier0_new_abstracts": tier0_new,
+            **({"tier0_error": tier0_error} if tier0_error else {}),
             "tier0_selected": [p for p in selected if ext_origin_all.get(p) == "tier0"],
             "top_k": top_k,
             "selected": selected,

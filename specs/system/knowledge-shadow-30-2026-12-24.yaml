@@ -1,0 +1,31 @@
+# Does the graph and Tier 0 add useful papers to a run? Written before any run; paid, not started. Needs the user's consent.
+id: knowledge-shadow-30
+date: 2026-12-24
+status: prepared, waiting for the first released data pass (K1) with Tier 0 on the user's machine and for consent to the cost
+question: how many useful papers do the graph and Tier 0 add to what the current search finds
+hypotheses:
+  list: longevity-kg/pool/selections/knowledge-shadow-30-2026-12-24/selection.json
+  sha256: 08b3ac2d20bcc15944bfb2e80785a4581e914cfe64a63907ac3b8dfa049ef265
+  rule: ongoing randomised CT.gov trials first posted 2026-01-01..2026-12-15, no results, not protected, never asked before; 15 aging-related, 15 other; order by hash, longevity-kg/tools/kg/draw_shadow.py
+  text: the registry text as built by scripts/system/benchmark_run.build_texts
+  replacement: the next number of the reserve of the same group, only when no card can be made; the reason is written down
+pins: {as_of: date of the first arm, release: the same for all arms, config: configs/runs/v5-flash.yaml, cards: made once and reused in all arms}
+arms:
+  A: "knowledge: {shadow: true}"
+  A2: the same as A, repeated; it measures the noise of queries and reader
+  B: "knowledge: {shadow: true, tier0: true}"
+graph_step: papers of graph_never_read of arm A are read by the same reader against the same claim, as an extra batch; the score of A is not touched
+useful_paper: a record accepted by the method as evidence or counterevidence for the claim, after merging papers of one study
+measures:
+  primary: hypotheses with at least one useful paper in B that is in neither A nor A2
+  graph: hypotheses with at least one useful paper from graph_step
+  loss: useful papers of A and A2 both, absent in B
+  report_also: claims known to the graph, opposite directions, errors of the service, cost and seconds per arm
+decision:
+  tier0_on: primary >= 6 of 30, and at least 3 more than the same count for A2 against A, and loss <= half of the gain
+  graph_on_as_leads: graph >= 3 of the 15 aging hypotheses
+  graph_as_evidence: never by this protocol
+  otherwise: stays in shadow mode; the thresholds are not changed after the result
+invalid: any answer for another release or date, any error of Tier 0 in arm B, or a protected trial in an answer; the hypothesis is run again in all arms
+cost: {measured: 15 saved runs of one hypothesis cost 0.05 to 0.12 USD, estimate: about 9 USD for three arms and the graph step, cap: 15 USD}
+limits: 30 hypotheses show a large gain only; the graph is mostly about aging, so the other 15 test Tier 0, not the graph
