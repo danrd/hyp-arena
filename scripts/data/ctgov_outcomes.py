@@ -72,7 +72,7 @@ def papers(c: dict) -> list[dict]:
     """Abstracts published after the primary completion date: listed result papers first, then [si] records; no protocols or reviews."""
     from hyparena.tools import pubmed
     pmids = list(dict.fromkeys(c.get("result_pmids_listed", []) + c.get("result_pmids_si", [])))
-    from hyparena.whole_system.backtest import _pubdates
+    from hyparena.system.backtest import _pubdates
     got = pubmed.fetch(pmids) if pmids else {}
     dates = _pubdates(pmids) if pmids else {}          # earliest public date (e-pub, print, PubMed entry); fetch() has none for cached records
     out = []
@@ -95,7 +95,7 @@ def plan() -> dict:
     cands = yaml.safe_load(CAND.read_text())["items"]
     stats = {"candidates": len(cands), "retrospective": 0, "no_document": 0, "kept": 0, "with_posted_results": 0, "with_papers": 0}
     rows = []
-    allow_retro = os.environ.get("CTGOV_ALLOW_RETRO") == "1"      # calibration set outside the benchmark (scripts/whole_system/calibration.py)
+    allow_retro = os.environ.get("CTGOV_ALLOW_RETRO") == "1"      # calibration set outside the benchmark (scripts/system/calibration.py)
     for c in cands:
         if not prospective(c) and not allow_retro:
             stats["retrospective"] += 1

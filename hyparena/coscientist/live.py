@@ -166,7 +166,7 @@ def run(args) -> None:
 
 
 def _dump(final, ctx, client, path) -> None:
-    """Run result for evaluation outside the pipeline (hyparena.whole_system.backtest evaluate)."""
+    """Run result for evaluation outside the pipeline (hyparena.system.backtest evaluate)."""
     plan, ratings, hyps = final["plan"], final.get("ratings", {}), final["hypotheses"]
     rated = [i for i, x in hyps.items() if x.status == "active" and plan.names and i in ratings.get(plan.names[0], {})]
     agg = (final.get("report") or {}).get("aggregate") or {}
@@ -220,7 +220,7 @@ def main() -> None:
     parser.add_argument("--review-gate", choices=["advisory", "reject"], default="advisory",
                         help="advisory: reviews inform the judges, only safety rejects; reject: review thresholds remove hypotheses")
     parser.add_argument("--max-tokens", type=int, default=None, help="estimated token budget (stops at a cycle boundary)")
-    parser.add_argument("--out", default=None, help="write the run result as JSON (for hyparena.whole_system.backtest evaluate)")
+    parser.add_argument("--out", default=None, help="write the run result as JSON (for hyparena.system.backtest evaluate)")
     parser.add_argument("--checkpoint", default=None, help="SQLite file for the graph state, e.g. runs/state.sqlite")
     parser.add_argument("--thread", default=None, help="run id inside the checkpoint file")
     parser.add_argument("--resume", action="store_true", help="continue the --thread run from its last checkpoint")

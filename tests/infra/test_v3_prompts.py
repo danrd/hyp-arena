@@ -4,7 +4,7 @@ import json
 from hyparena.card.llm import render
 from hyparena.card.models import EvidenceRecord, HypothesisCard
 from hyparena.reading.verifier import v3_fields
-from tests.whole_system.test_benchmark_run import PILOT_CARD
+from tests.system.test_benchmark_run import PILOT_CARD
 
 ABSTRACT = "In this randomized double-blind study, patients were assigned either to treatment (n = 35) or placebo (n = 36). Treatment improved IS (+11.5 ± 17.2; p = 0.041)."
 

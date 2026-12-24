@@ -521,14 +521,14 @@ def _run_file(tmp_path, records, as_of="2010-12-31"):
 
 
 def test_audit_of_a_clean_run(monkeypatch, tmp_path):
-    from hyparena.whole_system import backtest
+    from hyparena.system import backtest
     _dated(monkeypatch, {"1": "2009-05-01"})
     out = backtest.audit(_run_file(tmp_path, [{"record_id": "PMID:1"}]), strict=True)
     assert out["ok"] and out["undated_share"] == 0 and out["after_T"] == {}
 
 
 def test_audit_fails_on_a_late_record_always_and_on_undated_ones_when_final(monkeypatch, tmp_path):
-    from hyparena.whole_system import backtest
+    from hyparena.system import backtest
     _dated(monkeypatch, {"1": "2009-05-01", "2": "2012-01-01"})
     late = backtest.audit(_run_file(tmp_path, [{"record_id": "PMID:2"}]))
     assert not late["ok"] and list(late["after_T"]) == ["2"]

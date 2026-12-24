@@ -29,7 +29,7 @@ from pathlib import Path
 
 import yaml
 
-from scripts.whole_system.benchmark_run import build_texts
+from scripts.system.benchmark_run import build_texts
 from scripts.data.ctgov_outcomes import KG
 
 OUT = KG / "hypotheses" / "sources" / "calibration" / "retrieval"
@@ -67,7 +67,7 @@ def _refs(nct: str) -> list[dict]:
 
 
 def build() -> dict:
-    from hyparena.whole_system.backtest import _pubdates, drugage_rows
+    from hyparena.system.backtest import _pubdates, drugage_rows
     bench = {u["id"] for u in json.loads((Path(__file__).resolve().parents[2] / "data/benchmark/v2_units.json").read_text())["units"]}
     cands = {c["source_id"]: c for c in yaml.safe_load((KG / "hypotheses/sources/ctgov_candidates.yaml").read_text())["items"]}
     cache = json.loads(SCRATCH_REFS.read_text()) if SCRATCH_REFS.is_file() else {}
@@ -191,7 +191,7 @@ def make_queries() -> None:
 
 
 def _dated(pmids: list[str], as_of: str) -> list[str]:
-    from hyparena.whole_system.backtest import _pubdates
+    from hyparena.system.backtest import _pubdates
     d = _pubdates(pmids) if pmids else {}
     return [p for p in pmids if p in d and d[p] <= as_of]
 

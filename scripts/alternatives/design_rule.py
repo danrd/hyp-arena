@@ -63,7 +63,7 @@ def designs60() -> dict:
     f = P6 / "pack_6_design_fields.json"
     if f.exists():
         return json.loads(f.read_text())
-    from scripts.whole_system.benchmark_run import build_texts
+    from scripts.system.benchmark_run import build_texts
     import tempfile
     us = json.loads((HS / "prospective" / "units_60.json").read_text())
     with tempfile.TemporaryDirectory() as d:

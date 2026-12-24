@@ -18,7 +18,7 @@ import yaml
 from scripts.validation import text_joins
 from scripts.validation.lexical_inventory import ROOT, categories, eligible, literal
 
-SPEC = ROOT / "specs/whole-system/normalization-2026-12-17.yaml"
+SPEC = ROOT / "specs/system/normalization-2026-12-17.yaml"
 DIRECT = {"derived_text_membership", "regex_or_match", "literal_membership", "substring", "literal_case",
           "sql_pattern", "ascii_range_candidate", "template_compare", "shell_js_pattern", "text_membership"}
 INDIRECT = {"membership", "lexical_helper", "literal_equality", "other_equality",

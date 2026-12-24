@@ -57,7 +57,7 @@ def _ax(card, cvs, alts, v3, as_of, endpoint):
 
 
 def prospective():
-    from scripts.whole_system.prospective import endpoint_clinical
+    from scripts.system.prospective import endpoint_clinical
     out = {}
     for h, r in json.loads((PROS / "run_60.json").read_text()).items():
         it = r["items"][0]

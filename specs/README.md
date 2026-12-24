@@ -1,8 +1,8 @@
 # Спецификации проверок
 
-[Контракт нормализации и контрольные пары](whole-system/normalization-2026-12-17.yaml) · [Проект спецификации](../docs/spec/normalization.md) · [Бенчмарк нормализации v2](whole-system/normalization-benchmark-2026-12-17.yaml) · [Спорные случаи](whole-system/normalization-disputes-2026-12-17.yaml)
+[Контракт нормализации и контрольные пары](system/normalization-2026-12-17.yaml) · [Проект спецификации](../docs/spec/normalization.md) · [Бенчмарк нормализации v2](system/normalization-benchmark-2026-12-17.yaml) · [Спорные случаи](system/normalization-disputes-2026-12-17.yaml)
 
-[Инвариантность формулировок](whole-system/wording-invariance-2026-12-17.yaml) · [Потеря слов](whole-system/wording-token-loss-2026-12-17.yaml) · [Статус и методика](../docs/validation/wording-invariance.md)
+[Инвариантность формулировок](system/wording-invariance-2026-12-17.yaml) · [Потеря слов](system/wording-token-loss-2026-12-17.yaml) · [Статус и методика](../docs/validation/wording-invariance.md)
 
 Спецификация — файл YAML с определениями проверки: вопрос, набор, меры и правило прохождения, записанные **до** расчёта;
 результат и вывод дописываются в конец. Расчёт — скрипт из [`scripts/`](../scripts/), данные — в приватном `longevity-kg`
@@ -152,26 +152,26 @@
 | [`ctgov-benchmark-status-2026-12-17`](data/ctgov-benchmark-status-2026-12-17.yaml) | статус каждого испытания CT.gov для ретроспективного бенчмарка (готово / перспективно / бесповоротно), версии плана из снимков AACT, черновые оценки из групповых таблиц | реализовано |
 | [`anthropic-conjectures-2026-12-18`](data/anthropic-conjectures-2026-12-18.yaml) | внешний проспективный корпус и стресс-тест на базе Anthropic Claude Conjectures (270 гипотез, скрытые `LIMITATIONS`, Chapter VIII, гранты 100 млн USD); сырые тексты строго в `longevity-kg` | в работе (задание на сбор) |
 
-## [`whole-system/`](whole-system/) — проверки всей системы по исходам
+## [`system/`](system/) — проверки всей системы по исходам
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
-| [`biomedical-events-2026-12-21`](whole-system/biomedical-events-2026-12-21.yaml) | [Проверка механизмов по событиям](../docs/validation/biomedical-events.md). Синтаксис, роли, NLI и сохранность связей при обмене | в работе (план без прогона) |
-| [`normalization-p1-2026-12-17`](whole-system/normalization-p1-2026-12-17.yaml) (+ [`.lock.json`](whole-system/normalization-p1-2026-12-17.lock.json)) | синтетические пробы разработки P1 для бенчмарка нормализации (авторские переводы, с lock-файлом хэшей) | в работе (разработка) |
-| [`calibration-current-2026-11-16`](whole-system/calibration-current-2026-11-16.yaml) | полный калибровочный прогон текущего метода на 74 испытаниях: новые опоры R2 и R3 | сделано (R3 0.578, неясно по правилу) |
-| [`review-gold-2026-11-17`](whole-system/review-gold-2026-11-17.yaml) | эталон звеньев по поздним систематическим обзорам: предсказывает ли сила звена на T сводный результат обзора | в работе (пакет Argon 29 отправлен) |
-| [`prospective-2026-11-06`](whole-system/prospective-2026-11-06.yaml) | оценки 60 идущих испытаний, замороженные до исходов | заморожено |
-| [`prospective-current-2026-11-16`](whole-system/prospective-current-2026-11-16.yaml) | оценки тех же 60 испытаний текущим методом (v3.10) по записям прогона 2026-11-06, замороженные до исходов | заморожено |
-| [`prospective-pilot-2026-11-06`](whole-system/prospective-pilot-2026-11-06.yaml) | пилот той же заморозки | заморожено |
-| [`prospective-llm-consensus-2026-11-07`](whole-system/prospective-llm-consensus-2026-11-07.yaml) | прямой ответ двух LLM на тех же 60 испытаниях, замороженный | заморожено |
-| [`llm-consensus-2026-11-07`](whole-system/llm-consensus-2026-11-07.yaml) | базовая линия: две LLM напрямую предсказывают исход испытания | история |
-| [`calibration-v3-fresh-2026-11-06`](whole-system/calibration-v3-fresh-2026-11-06.yaml) | метод v3 на свежей калибровочной выборке | история |
-| [`calibration-v3-2026-11-05`](whole-system/calibration-v3-2026-11-05.yaml) | первая проверка метода v3 на 30 калибровочных испытаниях | история |
-| [`calibration-step3-2026-11-02`](whole-system/calibration-step3-2026-11-02.yaml) | метод v2 на 46 калибровочных испытаниях | v2 |
-| [`clean-2024-12-31`](whole-system/clean-2024-12-31.yaml) | историческая проверка на свежем пуле ITP и CITP (33 соединения, дата 2024-12-31) | v2, оставлено под v3 |
-| [`itp-backtest-2010`](whole-system/itp-backtest-2010.yaml) | историческая проверка на пуле ITP 2010 года (70 соединений) | v2, оставлено под v3 |
-| [`negatives-2026-10-29`](whole-system/negatives-2026-10-29.yaml) | тест на отрицательных примерах: настоящая находка DrugAge среди подменённых | v2, оставлено под v3 |
-| [`validation-criteria`](whole-system/validation-criteria.yaml) | критерии «пройдено» для проверок метода v2 (уровни L1–L3); на отдельных проверках стоят нынешние решения, например выбор модели карточки (L1.18). Таблица: [`../docs/validation/validation-criteria.md`](../docs/validation/validation-criteria.md) | v2 |
+| [`biomedical-events-2026-12-21`](system/biomedical-events-2026-12-21.yaml) | [Проверка механизмов по событиям](../docs/validation/biomedical-events.md). Синтаксис, роли, NLI и сохранность связей при обмене | в работе (план без прогона) |
+| [`normalization-p1-2026-12-17`](system/normalization-p1-2026-12-17.yaml) (+ [`.lock.json`](system/normalization-p1-2026-12-17.lock.json)) | синтетические пробы разработки P1 для бенчмарка нормализации (авторские переводы, с lock-файлом хэшей) | в работе (разработка) |
+| [`calibration-current-2026-11-16`](system/calibration-current-2026-11-16.yaml) | полный калибровочный прогон текущего метода на 74 испытаниях: новые опоры R2 и R3 | сделано (R3 0.578, неясно по правилу) |
+| [`review-gold-2026-11-17`](system/review-gold-2026-11-17.yaml) | эталон звеньев по поздним систематическим обзорам: предсказывает ли сила звена на T сводный результат обзора | в работе (пакет Argon 29 отправлен) |
+| [`prospective-2026-11-06`](system/prospective-2026-11-06.yaml) | оценки 60 идущих испытаний, замороженные до исходов | заморожено |
+| [`prospective-current-2026-11-16`](system/prospective-current-2026-11-16.yaml) | оценки тех же 60 испытаний текущим методом (v3.10) по записям прогона 2026-11-06, замороженные до исходов | заморожено |
+| [`prospective-pilot-2026-11-06`](system/prospective-pilot-2026-11-06.yaml) | пилот той же заморозки | заморожено |
+| [`prospective-llm-consensus-2026-11-07`](system/prospective-llm-consensus-2026-11-07.yaml) | прямой ответ двух LLM на тех же 60 испытаниях, замороженный | заморожено |
+| [`llm-consensus-2026-11-07`](system/llm-consensus-2026-11-07.yaml) | базовая линия: две LLM напрямую предсказывают исход испытания | история |
+| [`calibration-v3-fresh-2026-11-06`](system/calibration-v3-fresh-2026-11-06.yaml) | метод v3 на свежей калибровочной выборке | история |
+| [`calibration-v3-2026-11-05`](system/calibration-v3-2026-11-05.yaml) | первая проверка метода v3 на 30 калибровочных испытаниях | история |
+| [`calibration-step3-2026-11-02`](system/calibration-step3-2026-11-02.yaml) | метод v2 на 46 калибровочных испытаниях | v2 |
+| [`clean-2024-12-31`](system/clean-2024-12-31.yaml) | историческая проверка на свежем пуле ITP и CITP (33 соединения, дата 2024-12-31) | v2, оставлено под v3 |
+| [`itp-backtest-2010`](system/itp-backtest-2010.yaml) | историческая проверка на пуле ITP 2010 года (70 соединений) | v2, оставлено под v3 |
+| [`negatives-2026-10-29`](system/negatives-2026-10-29.yaml) | тест на отрицательных примерах: настоящая находка DrugAge среди подменённых | v2, оставлено под v3 |
+| [`validation-criteria`](system/validation-criteria.yaml) | критерии «пройдено» для проверок метода v2 (уровни L1–L3); на отдельных проверках стоят нынешние решения, например выбор модели карточки (L1.18). Таблица: [`../docs/validation/validation-criteria.md`](../docs/validation/validation-criteria.md) | v2 |
 
 ## [`conventions/`](conventions/) и [`evaluation/`](evaluation/) — соглашения и схемы аннотации
 
@@ -183,6 +183,6 @@
 ## Известные неполадки
 
 Шесть файлов не читаются как YAML: результат дописан в конец с нарушением отступов (так было и до переноса):
-`evolution/evolution-v3-pilot-2026-11-06`, `whole-system/prospective-pilot-2026-11-06`,
+`evolution/evolution-v3-pilot-2026-11-06`, `system/prospective-pilot-2026-11-06`,
 `scoring/error-analysis-2026-11-06`, `scoring/trend-genetics-2026-11-06`, `scoring/estimand-2026-11-06`,
 `scoring/experiment-forecast-2026-11-07`. Человеку они читаются; код их не загружает.

@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 
 from scipy.stats import kendalltau, spearmanr
 
-from hyparena.whole_system.backtest import tied_auc
+from hyparena.system.backtest import tied_auc
 from hyparena.novelty import novelty_v34 as nv
 from hyparena.scoring import rules_v3 as r3
 from hyparena.scoring import rules_v32 as r32

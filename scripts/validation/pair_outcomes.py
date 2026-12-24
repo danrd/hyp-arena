@@ -1,7 +1,7 @@
 """Pair outcome classes, first divergent stage and certified invariance for the normalization benchmark v2.
 
 Pure functions, no model, network or method import. The protocol is
-specs/whole-system/normalization-benchmark-2026-12-17.yaml (docs/validation/normalization-benchmark.md).
+specs/system/normalization-benchmark-2026-12-17.yaml (docs/validation/normalization-benchmark.md).
 
     python -m scripts.validation.pair_outcomes check
     python -m scripts.validation.pair_outcomes reclassify RUN_V1.json --out OUT.json
@@ -19,8 +19,8 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / "specs/whole-system/normalization-benchmark-2026-12-17.yaml"
-DISPUTES = ROOT / "specs/whole-system/normalization-disputes-2026-12-17.yaml"
+SPEC = ROOT / "specs/system/normalization-benchmark-2026-12-17.yaml"
+DISPUTES = ROOT / "specs/system/normalization-disputes-2026-12-17.yaml"
 RELATIONS = {"same", "equivalent", "distinct", "reject", "conflict", "collision"}
 MISSING = object()   # stage not computed by the implementation under test
 

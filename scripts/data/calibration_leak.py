@@ -2,7 +2,7 @@
 
     python -m scripts.data.calibration_leak     # longevity-kg/hypotheses/sources/calibration/leak_check.json
 
-T of a calibration trial is min(registry first posted, primary completion) (scripts/whole_system/calibration.py `as_of`), while the text
+T of a calibration trial is min(registry first posted, primary completion) (scripts/system/calibration.py `as_of`), while the text
 the pipeline reads is the CURRENT version of the record (the registry's history API refuses automated access). So a text
 can carry knowledge from after T. Two kinds of evidence, both from data we already have or the registry's current record:
 

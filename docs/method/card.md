@@ -194,7 +194,7 @@ PARP1») или объяснительная, цепочку начинает **
 
 ## 4. Как поля реестра попадают в карточку
 
-Код ([`../../scripts/whole_system/benchmark_run.py`](../../scripts/whole_system/benchmark_run.py), функция `build_texts`) собирает текст гипотезы из полей
+Код ([`../../scripts/system/benchmark_run.py`](../../scripts/system/benchmark_run.py), функция `build_texts`) собирает текст гипотезы из полей
 записи ClinicalTrials.gov строками «Поле: значение»; нормализатор читает этот текст, как любой другой. Строки `Design`,
 `Arms`, `Planned enrollment` дополнительно разбирает код — в поля дизайна реестра.
 

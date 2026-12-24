@@ -1,4 +1,4 @@
-# As configs/v3-flash.yaml with normalize_card/v10 (the prospective pool, scripts/whole_system/prospective.py).
+# As configs/v3-flash.yaml with normalize_card/v10 (the prospective pool, scripts/system/prospective.py).
 # Method v3 on the calibration setup of configs/v2-flash-msearch.yaml.
 # Method v2 as configs/v2-flash.yaml, with the model-written literature search (search: model, at the end).
 # Method v2 with DeepSeek V4.1 Flash (snapshot 2026-10-17) as the verifier, through CometAPI (COMET_API_KEY,

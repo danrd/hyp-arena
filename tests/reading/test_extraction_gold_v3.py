@@ -98,7 +98,7 @@ def test_record_for_applies_saved_relevance_answers():
 
 def test_rescore_v3_counts_no_stance_records_only_in_the_sensitivity(monkeypatch):
     from hyparena.scoring import rules_v3
-    from scripts.whole_system.calibration import rescore_v3
+    from scripts.system.calibration import rescore_v3
     seen = []
     monkeypatch.setattr(rules_v3, "evaluate", lambda card, claims, alts, variant="v3": seen.append([len(c.evidence) for c in claims])
                         or type("R", (), {"as_dict": lambda self: {"P": 0.5}})())

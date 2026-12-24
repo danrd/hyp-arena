@@ -7,9 +7,9 @@ from pathlib import Path
 import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
-SPEC = ROOT / "specs/whole-system/normalization-p1-2026-12-17.yaml"
+SPEC = ROOT / "specs/system/normalization-p1-2026-12-17.yaml"
 LOCK = SPEC.with_suffix(".lock.json")
-PROTOCOL = ROOT / "specs/whole-system/normalization-benchmark-2026-12-17.yaml"
+PROTOCOL = ROOT / "specs/system/normalization-benchmark-2026-12-17.yaml"
 
 
 def clean(text):

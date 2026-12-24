@@ -7,7 +7,7 @@
 Prints the commands by default (nothing is spent); --execute runs them one by one, skips results that
 already exist (so an interrupted grid continues), and writes a manifest. Budgets are estimated tokens; a
 run stops at the first cycle boundary past its budget, so compare by the spend recorded in each result.
-Then: python -m hyparena.whole_system.backtest compare --labels ... --a runs/exp/L0_b150000_s*.json --b runs/exp/L4_b150000_s*.json"""
+Then: python -m hyparena.system.backtest compare --labels ... --a runs/exp/L0_b150000_s*.json --b runs/exp/L4_b150000_s*.json"""
 from __future__ import annotations
 
 import argparse

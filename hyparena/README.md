@@ -86,15 +86,15 @@ templates in [`templates/`](templates/). Run modules from the repository root, e
 | [`evolve_v3`](evolution/evolve_v3.py) | Evolution under method v3.3: apply the improvement list of chosen hypotheses (hyparena/evolution/improvements.py) and score the result the same way (user decision 2026-11-06: the analysis names ... |
 | [`improvements`](evolution/improvements.py) | The list of improvements of one hypothesis, computed by code from its v3.3 analysis (user decision 2026-11-06: the analysis names the places to improve explicitly; evolution applies them, nothing ... |
 
-## `whole_system/` — Checks of the whole system: ITP backtests, negatives, snapshot, leakage probe
+## `system/` — Checks of the whole system: ITP backtests, negatives, snapshot, leakage probe
 
 | Module | What it does |
 |---|---|
-| [`backtest`](whole_system/backtest.py) | Backtest harness: build a labelled pool "as of date T" and evaluate a run against hidden labels. |
-| [`leakage`](whole_system/leakage.py) | Leakage probe: which backtest items does each judge model already know the outcome of? |
-| [`negatives`](whole_system/negatives.py) | Negative-sampling test: does the ranking put a confirmed finding above plausible false ones? |
-| [`outcomes`](whole_system/outcomes.py) | Backtest pools from curated program outcomes (Working_Notes A2, decided 2026-10-20). |
-| [`snapshot`](whole_system/snapshot.py) | Golden snapshot of the ITP-2010 backtest: one row per tested regimen (status of the main claim, place under the `evidence_first` profile, expectation, P(top-k)), written from the site bundle that ... |
+| [`backtest`](system/backtest.py) | Backtest harness: build a labelled pool "as of date T" and evaluate a run against hidden labels. |
+| [`leakage`](system/leakage.py) | Leakage probe: which backtest items does each judge model already know the outcome of? |
+| [`negatives`](system/negatives.py) | Negative-sampling test: does the ranking put a confirmed finding above plausible false ones? |
+| [`outcomes`](system/outcomes.py) | Backtest pools from curated program outcomes (Working_Notes A2, decided 2026-10-20). |
+| [`snapshot`](system/snapshot.py) | Golden snapshot of the ITP-2010 backtest: one row per tested regimen (status of the main claim, place under the `evidence_first` profile, expectation, P(top-k)), written from the site bundle that ... |
 
 ## `reports/` — Reports, the site, diagnostics, resources of a run
 
