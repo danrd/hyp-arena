@@ -22,7 +22,7 @@
 | 5 | **Поиск литературы и специализированный ридер** | [`search-and-reading.md`](search-and-reading.md) | `v1.2` · принято частично (опц. Tier 0 + GPU DirectML + `MedCPT-CE` в коде; `MedGemma-2-E4B` готова к QLoRA) | [`benchmark-search-2026-11-12.yaml`](../../specs/search/benchmark-search-2026-11-12.yaml) · [`benchmark-reading-2026-11-12.yaml`](../../specs/reading/benchmark-reading-2026-11-12.yaml) |
 | 6 | **Эволюция метода оценки (`v5 → v6 → v6.x`)** | [`method-evolution.md`](method-evolution.md) | `v6.0` · принято в коде, большой бенчмарк и правки `v6.x` в очереди | [`v60-method-revision-2026-12-17.yaml`](../../specs/scoring/v60-method-revision-2026-12-17.yaml) · [`manual.md`](../method/manual.md) |
 | 7 | **Генерация, эволюция гипотез и судейство** | [`generation-and-evolution.md`](generation-and-evolution.md) | `v1.0` · в работе (`v9` реализован, `Conjectures` и нейтральный судья в плане) | [`generation-arena.md`](../validation/generation-arena.md) · [`anthropic-conjectures-2026-12-18.yaml`](../../specs/data/anthropic-conjectures-2026-12-18.yaml) |
-| 8 | **Непрерывный мониторинг и радар трендов** | [`monitoring-and-trends.md`](monitoring-and-trends.md) | `v1.1` · **`M0` пройден** (`2026-W52` живой прогон, `0` утечек, `0` дублей; `M1` GPU дельта далее) | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/monitor/` |
+| 8 | **Непрерывный мониторинг и радар трендов** | [`monitoring-and-trends.md`](monitoring-and-trends.md) | `v1.2` · **`M0` + `M1` пройдены** (очередь `1 516`, GPU дельта `50,6 с`, `self-recall@1 = 1,0`; `M2` тренды далее) | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/monitor/` · `tools/tier0/delta.py` |
 
 ---
 
