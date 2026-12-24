@@ -1,0 +1,23 @@
+# Fixed before any answer of the second pilot was received. Extends reading-form-v3-2026-12-24; thresholds are unchanged.
+id: reading-form-v3-pilot-2-2026-12-24
+reason: the first pilot missed core_fields_complete under the strict reading and showed two repeated errors
+form_changes:
+  several_groups: a p value over all arms does not belong to a pair
+  unused_estimate: a printed contrast must be copied into estimate
+  interaction: >-
+    a group x time row of two arms is accepted when both arms are printed as before to after, the evidence names the interaction,
+    and the difference of the changes agrees with direction
+  no_test: a missing star is not a printed test, the row is not_tested
+papers: {n: 12, rule: "same parts, traps, seed and order as the first pilot; papers of the first pilot, benchmark trials and protocol papers excluded"}
+success:          # all at once
+  core_fields_complete: ">= 0.95 of between-group and group x time rows of randomised trials have both arms, time point, estimate or a stated reason, and test"
+  accepted: ">= 0.70 of finding rows"
+  core_errors: "<= 2 of 40 randomly drawn accepted rows, at most 4 per paper, checked against the source"
+  planned_primary: "every supplied planned primary outcome has a row or a stated reason"
+  completeness: "rows per paper on the registry part not below 0.8 of the earlier reading, or the missing contrasts explained"
+clarified:        # left open by the first protocol
+  test_field: >-
+    a p value or interval, or not_tested, or a null in the paper's own words with the quote; not_tested counts as complete only if
+    the source prints no test for this pair, and every not_tested row is checked for that up to 40 rows
+sample_seed: form-v3-pilot-2
+on_failure: change the form and repeat on other papers; no mass collection
