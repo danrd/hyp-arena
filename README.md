@@ -1,8 +1,6 @@
 # hyp-arena
 
-A research prototype that evaluates, ranks, and improves biomedical hypotheses. Ageing and healthy lifespan were its first application.
-
-[Knowledge graph progress and decisions](docs/plans/graph-log.md)
+A research prototype that evaluates, ranks, and improves biomedical hypotheses.
 
 ## How it works
 
@@ -35,7 +33,7 @@ Code is distributed under the [MIT licence](LICENSE).
 
 ### Method and workflow
 
-- **Method v6.0 (built on v5).** The working configuration uses separate measures for informativeness, adequacy, feasibility, and 3-pillar hype momentum, plus strict biomedical normalization (`hyparena/normalization/`).
+- **Method v6.0** The working configuration uses separate measures for informativeness, adequacy, feasibility, and 3-pillar hype momentum, plus strict biomedical normalization (`hyparena/normalization/`).
   [Configuration](configs/runs/v5-flash.yaml) · [v6.0 spec](specs/scoring/v60-method-revision-2026-12-17.yaml) · [Method evolution spec](docs/spec/method-evolution.md) · [Scoring rules](hyparena/scoring/rules_v5.py) · [Ranking profiles](configs/profiles/profiles_v5.yaml)
 - **Novelty research.** The working configuration selects `v6_rel_pm`. The dated benchmark and offline v10 experiments track later candidates. [Novelty guide](docs/method/novelty.md) · [Dated benchmark](specs/novelty/novelty-dated-benchmark-2026-12-13.yaml)
 - **Method guides.** Workflow, diagrams, stage-by-stage explanations, and version history.
