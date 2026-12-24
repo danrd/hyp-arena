@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-embed = ["onnxruntime", "tokenizers", "huggingface_hub"]
+embed = ["onnxruntime", "tokenizers<1", "huggingface_hub"]
 site = ["markdown"]
 test = ["pytest", "hypothesis", "markdown"]   # markdown: the site tests build the pages
 
