@@ -18,13 +18,14 @@ for line in sys.stdin:
     q = json.loads(line)
     row = {"key": "k1", "title": "Other study NCT01234567", "intervention": q.get("intervention"), "against": "placebo", "outcome": "pain", "shows": "decrease",
            "comparison": "between_groups", "quote": "see https://x.org", "pmid": "11", "date": "2026" if mode == "future" else "2019"}
-    ans = {"rows": [] if mode == "empty" else [row]} if q["tool"] == "search_rows" else {"status": "not_loaded", "articles": []}
+    near = [{"pmid": p, "title": "Near article " + p, "date": "2018"} for p in ("11", "12")]
+    ans = {"rows": [] if mode == "empty" else [row]} if q["tool"] == "search_rows" else {"status": "searched" if mode == "both" else "not_loaded", "articles": near if mode == "both" else []}
     print(json.dumps({"error": "refused"} if mode == "refuses" else {"release": release, "as_of": as_of, "answer": ans}), flush=True)
 '''
 
 
 def case(i, late=True, **more):
-    card = dict(code=f"F{i:03d}", population=dict(conditions=["back pain"]), interventions=[dict(name=f"drug {i}")], comparison=dict(tested=f"drug {i}", comparator="placebo"),
+    card = dict(code=f"F{i:03d}", population=dict(conditions=["back pain"]), interventions=[dict(name=f"compound {i}")], comparison=dict(tested=f"compound {i}", comparator="placebo"),
                 target_outcome=dict(measure="pain"))
     return dict(dict(code=f"F{i:03d}", card=card, card_version="v0.1", basis=dict(kind="snapshot", date="2024-10-01" if late else "2020-01-01"),
                      first_result="2025-06" if late else "2021-03-04", identity=dict(title=f"The NAME{i} study", sponsor=f"Sponsor{i}", registry_id=f"NCT{i:08d}")), **more)
@@ -55,12 +56,12 @@ def test_a_card_must_precede_the_first_result_and_name_nothing(change, why):
 
 
 def test_the_prompt_holds_the_same_card_and_only_what_the_variant_adds():
-    c = case(3)
-    base = F.prompt(c, "base", "card")
+    c = case(3, masked=case(3)["card"])
+    base = F.prompt(c, "card")
     for hidden in ("F003", "NAME3", "Sponsor3", "NCT0", "2024", "2025", "late", "early", "v0.1"):
         assert hidden not in base
-    has = lambda v: tuple(w in F.prompt(c, "base", v) for w in ("NAME3", "Sponsor3", "NCT00000003"))      # noqa: E731
-    assert {v: has(v) for v in F.VARIANTS} == dict(card=(0, 0, 0), with_title=(1, 0, 0), with_all=(1, 1, 1), all_but_title=(0, 1, 1), all_but_sponsor=(1, 0, 1), all_but_id=(1, 1, 0))
+    has = lambda v: tuple(w in F.prompt(c, v) for w in ("NAME3", "Sponsor3", "NCT00000003"))      # noqa: E731
+    assert {v: has(v) for v in F.VARIANTS} == dict(card=(0, 0, 0), with_title=(1, 0, 0), with_all=(1, 1, 1), all_but_title=(0, 1, 1), all_but_sponsor=(1, 0, 1), all_but_id=(1, 1, 0), masked=(0, 0, 0))
 
 
 # ---- the graph
@@ -69,24 +70,83 @@ def test_the_graph_is_asked_as_of_the_card_and_shows_no_date_or_number(connect):
     c = case(3)
     (g,) = F.context([c, case(4, basis=dict(kind="x", date=None))], connect(), "R1")                       # a card that may not be asked is not looked up either
     assert (g["status"], g["as_of"], g["release"]) == ("ok", "2024-10-01", "R1")
-    text = F.prompt(c, "graph", "card", g)
-    assert "drug 3 vs placebo" in text and not any(x in text for x in ("NCT0", "x.org", "2019", "PMID", "2024"))
-    assert F.prompt(c, "base", "card") in text.replace(text[text.index("\n\nFindings of other"):text.index("\n\nSay also")], "")   # the rest of the prompt is the same
+    text = F.prompt(c, "card", F.merged([g]))
+    assert "compound 3 vs placebo" in text and not any(x in text for x in ("NCT0", "x.org", "2019", "PMID", "2024"))
+    assert F.prompt(c, "card") in text.replace(text[text.index("\n\nOther studies"):text.index("\n\nSay also")], "")   # the rest of the prompt is the same
 
 
 def test_only_the_tested_intervention_is_asked_about():
     c = case(3)
-    c["card"]["interventions"] += [dict(name=n) for n in ("Placebo oral tablet", "Usual care", "0.9 % saline", "DRUG 3", "drug B")]
+    c["card"]["interventions"] += [dict(name=n) for n in ("Placebo oral tablet", "Usual care", "0.9 % saline", "COMPOUND 3", "Blorix")]
     k = type("K", (), {"call": lambda self, tool, **a: dict(answer=dict(rows=[]))})()
-    assert [x["args"]["intervention"].lower() for x in F.ask_graph(c, k)["calls"]] == ["drug 3", "drug b"]
+    assert [x["args"]["intervention"].lower() for x in F.ask_part(c, k, "rows")["calls"]] == ["compound 3", "blorix"]
 
 
-@pytest.mark.parametrize("mode, parts", [("future", ("rows",)), ("refuses", ("rows",)), ("ok", ("rows", "literature"))])
-def test_a_later_paper_a_refusal_and_a_missing_part_are_errors_not_empty_answers(connect, mode, parts, tmp_path):
-    rows = F.context([case(3)], connect(mode), "R1", parts)
-    assert rows[0]["status"] == "error" and rows[0]["items"] == []
-    done = F.run([case(3)], tmp_path / "r", arms=("base", "graph"), graph=rows, release="R1")
-    assert (done["ok"], done["skipped"], done["why"]) == (1, 1, {"no_graph_context": 1})                   # and the graph arm is not answered without the graph
+@pytest.mark.parametrize("name, asked", [
+    ("Study Group", []), ("Intervention", []), ("Treatment 1", []), ("Group K", []), ("Active Participants", []), ("Blorix Group", ["Blorix"]), ("Drug: Blorix", ["Blorix"]),
+    ("Arm II (Blorix + Lumane)", ["Blorix + Lumane", "Blorix", "Lumane"]), ("Brief coaching and treatment as usual", ["Brief coaching"]), ("QX 80 mg + placebo", ["QX 80 mg"]),
+    ("Placebo for QX", []), ("TEV-1 or placebo", ["TEV-1"]), ("DB Period: Blorix", ["Blorix"]), ("Vitamin B12", ["Vitamin B12"]), ("Art therapy", ["Art therapy"]),
+    ("Group therapy", ["Group therapy"]), ("Vitamin D plus calcium", ["Vitamin D + calcium", "Vitamin D", "calcium"]), ("Standard of care", []), ("QX-12+Blorix", ["QX-12 + Blorix", "QX-12", "Blorix"]), ("Vitamin B6+", ["Vitamin B6+"]), ("Blorix 12", ["Blorix 12"])])
+def test_the_label_of_an_arm_is_not_asked_for_but_what_it_gives_is(name, asked):
+    assert F.cleaned(name) == asked
+
+
+def test_what_the_comparator_gets_too_is_background():
+    card = dict(comparison=dict(tested="Blorix 12 + calcium", comparator="Lumane + calcium"), interventions=[dict(name=n) for n in ("Blorix 12", "Lumane", "Calcium")])
+    assert F.tested_names(card) == ["Blorix 12 + calcium", "Blorix 12"]
+
+
+def test_the_arms_of_the_card_say_what_is_tested():
+    card = dict(comparison=dict(tested="Study Group", comparator="Control Group"), interventions=[dict(name=n) for n in ("Saline spray", "Blorix", "Rescue mix", "Older drug X")],
+                arms=[dict(label="Study Group", interventions=["Blorix", "Rescue mix"]), dict(label="Control Group", interventions=["Older drug X", "Rescue mix"])])
+    assert F.tested_names(card) == ["Blorix"]                              # the drug of the other arm and what both arms get are not the question
+    dose = dict(comparison=dict(tested="High", comparator="Low"), interventions=[dict(name="Blorix")], arms=[dict(label=x, interventions=["Blorix"]) for x in ("High", "Low")])
+    assert F.tested_names(dose) == ["High"]
+
+
+def test_every_part_fails_alone_and_a_failure_is_never_an_empty_answer(connect, tmp_path):
+    for mode, bad in (("future", {"rows", "literature"}), ("refuses", {"rows", "literature"}), ("ok", {"literature"})):
+        rows = F.context([case(3)], connect(mode), "R1", F.PARTS)
+        assert {r["part"] for r in rows if r["status"] == "error"} == bad and not any(r["items"] for r in rows if r["part"] in bad)
+        done = F.run([case(3)], tmp_path / mode, arms=tuple(F.ARMS), graph=rows, release="R1")
+        assert done["ok"] == 4 - (3 if "rows" in bad else 2) and sum(done["why"].values()) == done["skipped"] == 4 - done["ok"]
+
+
+def test_each_arm_gets_its_own_parts_and_nothing_of_the_others(connect, tmp_path):
+    c = case(3)
+    g = F.context([c], connect("both"), "R1", F.PARTS)
+    seen = {}
+
+    class Keep(F.StandIn):
+        def call(self, **kw):
+            seen[kw["prompt"]] = 1
+            return super().call(**kw)
+    F.run([c], tmp_path / "r", arms=tuple(F.ARMS), graph=g, release="R1", client=Keep())
+    has = sorted(("compound 3 vs placebo" in p, "Near article 11" in p, "Near article 12" in p) for p in seen)
+    assert has == [(False, False, False), (False, True, True), (True, False, False), (True, False, True)]      # article 11 is read: its title is not given twice
+    rows = {r["arm"]: r for r in F.read_rows(tmp_path / "r/forecasts.jsonl")}
+    assert {a: r["items"] for a, r in rows.items()} == dict(base=0, graph=1, tier0=2, graph_tier0=2) and len({r["prompt_sha256"] for r in rows.values()}) == 4
+    assert rows["graph"]["context"]["rows"] == rows["graph_tier0"]["context"]["rows"] and rows["tier0"]["context"]["literature"] == rows["graph_tier0"]["context"]["literature"]
+    assert "context" not in rows["base"]
+
+
+def test_an_arm_does_not_depend_on_the_others_or_on_a_context_it_does_not_use(connect, tmp_path):
+    """No key is shared: an arm asked alone has the prompts it has beside the others, and an unused part changes nothing."""
+    cases = sheet(1)[0]
+    g = F.context(cases, connect("both"), "R1", F.PARTS)
+    F.run(cases, tmp_path / "all", arms=tuple(F.ARMS), variants=("card", "with_title"), graph=g, release="R1")
+    whole = F.latest(F.read_rows(tmp_path / "all/forecasts.jsonl"))
+    for arm in F.ARMS:
+        F.run(cases, tmp_path / arm, arms=(arm,), variants=("card", "with_title"), graph=g, release="R1")
+        alone = F.latest(F.read_rows(tmp_path / arm / "forecasts.jsonl"))
+        assert len(alone) == 8 and all(whole[k]["prompt_sha256"] == r["prompt_sha256"] for k, r in alone.items())
+        assert set(((json.loads((tmp_path / arm / "manifest.json").read_text())["context"]) or {}).get("sha256") or {}) == set(F.ARMS[arm])
+
+
+def test_nothing_found_is_the_prompt_of_the_base_word_for_word(connect, tmp_path):
+    F.run([case(3)], tmp_path / "r", arms=("base", "graph"), graph=F.context([case(3)], connect("empty"), "R1"), release="R1")
+    a, b = F.read_rows(tmp_path / "r/forecasts.jsonl")
+    assert a["prompt_sha256"] == b["prompt_sha256"] and b["items"] == 0 and a["probability"] == b["probability"]
 
 
 def test_a_date_proves_only_what_it_says():
@@ -120,10 +180,10 @@ def test_the_manifest_and_every_row_say_what_was_asked(connect, tmp_path):
     g = F.context(cases, connect(), "R1")
     F.run(cases, tmp_path / "r", arms=("base", "graph"), graph=g, release="R1")
     m = json.loads((tmp_path / "r/manifest.json").read_text())
-    assert m["graph"]["release"] == "R1" and m["card_versions"] == {"v0.1": 4} and m["model"] and len(m["prompt"]["sha256"]) == 64
+    assert m["context"]["release"] == "R1" and m["card_versions"] == {"v0.1": 4} and m["model"] and len(m["prompt"]["sha256"]) == 64
     rows = F.read_rows(tmp_path / "r/forecasts.jsonl")
     assert len(rows) == 8 and all(r["card_version"] == "v0.1" and r["card_sha256"] and r["prompt_sha256"] and r["as_of"] and r["model_id"] for r in rows)
-    assert all((r.get("graph") or {}).get("release") == ("R1" if r["arm"] == "graph" else None) for r in rows)
+    assert all(((r.get("context") or {}).get("rows") or {}).get("release") == ("R1" if r["arm"] == "graph" else None) for r in rows)
     assert not any(k in r for r in rows for k in ("label", "pair", "part"))
 
 
@@ -190,10 +250,18 @@ def test_a_missing_title_skips_the_control_and_an_undated_card_skips_all(tmp_pat
     assert done["ok"] == 1 and done["why"] == {"no_title": 1, "undated_card": 2}
 
 
+def test_the_masked_card_is_a_variant_of_its_own(tmp_path):
+    a, b, c = case(1), case(2), case(3, masked=dict(case(3)["card"], keywords=["NCT01234567"]))
+    a["card"]["population"]["eligibility"] = "seen at Hill Hospital in 2016"
+    a["masked"] = dict(a["card"], population=dict(eligibility="seen at [place] in [year]"))
+    assert "Hill" in F.prompt(a, "card") and "Hill" not in F.prompt(a, "masked") and F.refusal(c) == "identifier_in_card"
+    assert F.run([a, b], tmp_path / "r", variants=("card", "masked"))["why"] == {"no_masked_card": 1}
+
+
 # ---- counting
 
-def rows_of(values, arm="base", variant="card", repeat=0):
-    return [dict(code=c, arm=arm, variant=variant, repeat=repeat, status="ok", probability=p) if p is not None else dict(code=c, arm=arm, variant=variant, repeat=repeat, status="error")
+def rows_of(values, arm="base", variant="card", repeat=0, found=()):
+    return [dict(code=c, arm=arm, variant=variant, repeat=repeat, status="ok", probability=p, items=int(c in found), prompt_sha256=c + arm * (c in found)) if p is not None else dict(code=c, arm=arm, variant=variant, repeat=repeat, status="error")
             for c, p in values.items()]
 
 
@@ -206,7 +274,7 @@ def test_pairs_are_counted_by_hand_and_parts_stay_apart():
     late = dict(F000=.9, F001=.1, F002=.5, F003=.5, F004=.2, F005=.6, F006=.8, F007=None)
     v = count({**late, "F008": .3, "F009": .7})
     r = v["late"]["runs"]["base/card"]
-    assert (r["pairs"], r["pairs_counted"], r["pairs_right"], r["ties"], r["points_missing"]) == (4, 3, .5, 1, dict(benefit=0, no_benefit=1))
+    assert (r["asked"], r["pairs"], r["pairs_right"], r["ties"], r["points_missing"]) == (4, 3, .5, 1, dict(benefit=0, no_benefit=1))
     assert r["auroc"] == pytest.approx((3 + 1.5 + 1) / 9, abs=1e-4)              # .9 beats 3; .5 beats .1 and ties .5; .2 beats .1
     assert r["brier"] == pytest.approx((.01 + .25 + .64 + .01 + .25 + .36) / 6, abs=1e-4)
     assert (v["early"]["runs"]["base/card"]["pairs"], v["early"]["runs"]["base/card"]["pairs_right"]) == (1, 0)
@@ -214,17 +282,28 @@ def test_pairs_are_counted_by_hand_and_parts_stay_apart():
 
 
 def test_arms_are_compared_on_common_pairs_only():
-    v = count(dict(F000=.4, F001=.6, F002=.7, F003=.1, F004=.9, F005=.1), rows_of(dict(F000=.8, F001=.6, F002=.7, F003=.1, F004=.9, F005=None), arm="graph"))
-    d = v["late"]["differences"]["graph/card minus base/card"]
+    v = count(dict(F000=.4, F001=.6, F002=.7, F003=.1, F004=.9, F005=.1), rows_of(dict(F000=.8, F001=.6, F002=.7, F003=.1, F004=.9, F005=None), arm="graph", found={"F000"}))["late"]
+    d = v["differences"]["graph/card minus base/card"]["as_asked"]
     assert (d["pairs"], d["difference"], d["better"], d["worse"], d["same"], d["interval"]) == (2, .5, 1, 0, 1, None)
+    assert {a: r["pairs"] for a, r in v["common_pairs"].items()} == dict(base=2, graph=2) and {a: r["pairs"] for a, r in v["runs"].items()} == {"base/card": 3, "graph/card": 2}
+
+
+def test_a_second_answer_to_the_same_prompt_is_noise_and_not_the_effect_of_the_source():
+    """Pair 0 has findings and gets worse; pairs 1 and 2 have none and only the model wavers, once each way; pair 3 has findings for one point."""
+    base = dict(F000=.9, F001=.1, F002=.4, F003=.6, F004=.9, F005=.1, F006=.3, F007=.5)
+    graph = dict(F000=.1, F001=.2, F002=.6, F003=.4, F004=.2, F005=.6, F006=.6, F007=.7)
+    v = count(base, rows_of(graph, arm="graph", found={"F000", "F001", "F006"}))["late"]
+    d = {k: (x["pairs"], x["difference"]) for k, x in v["differences"]["graph/card minus base/card"].items()}
+    assert d == dict(as_asked=(4, -.25), one_answer_per_prompt=(4, 0), prompt_changed=(2, -.5), prompt_the_same=(2, 0))
+    assert v["coverage"] == dict(graph=dict(pairs=4, both_points=1, one_point=1, nothing=2, points=dict(benefit=2, no_benefit=1)))
 
 
 def test_a_point_with_a_lost_repeat_is_missing_and_a_later_answer_replaces_an_error():
     a = dict(F000=.9, F001=.1)
     v = count(a, rows_of(dict(F000=.7, F001=None), repeat=1), repeats=2)
-    assert v["late"]["runs"]["base/card"]["pairs_counted"] == 0
+    assert v["late"]["runs"]["base/card"]["pairs"] == 0
     v = count(a, rows_of(dict(F000=.7, F001=None), repeat=1) + rows_of(dict(F001=.3), repeat=1), repeats=2)
-    assert v["late"]["runs"]["base/card"]["pairs_counted"] == 1
+    assert v["late"]["runs"]["base/card"]["pairs"] == 1
 
 
 @pytest.mark.parametrize("code, change, why", [("F000", dict(part="early"), "called early"), ("F008", dict(part="late"), "called late"), ("F000", dict(label=0), "pair P0"),
@@ -243,7 +322,7 @@ def test_a_late_point_that_the_model_may_know_stops_the_count():
 
 def test_a_point_whose_result_the_model_knows_takes_its_pair_out():
     v = count(dict(F000=.9, F001=.1, F002=.1, F003=.9), drop={"F002"})
-    assert (v["late"]["runs"]["base/card"]["pairs"], v["late"]["runs"]["base/card"]["pairs_right"]) == (1, 1)
+    assert (v["late"]["runs"]["base/card"]["asked"], v["late"]["runs"]["base/card"]["pairs_right"]) == (1, 1)
 
 
 # ---- the commands
@@ -262,7 +341,7 @@ def test_commands_from_check_to_score(tmp_path, monkeypatch, capsys):
     capsys.readouterr()
     F.main(["score", *c, "--key", str(tmp_path / "key"), "--run", str(tmp_path / "r")])
     v = json.loads(capsys.readouterr().out)
-    assert {n: r["pairs"] for n, r in v["late"]["runs"].items()} == {"base/card": 1, "base/with_title": 1, "graph/card": 1, "graph/with_title": 1}
+    assert {n: r["asked"] for n, r in v["late"]["runs"].items()} == {"base/card": 1, "base/with_title": 1, "graph/card": 1, "graph/with_title": 1}
     assert set(v["early"]["differences"]) == {"graph/card minus base/card", "graph/with_title minus base/with_title", "base/with_title minus base/card", "graph/with_title minus graph/card"}
 
 
