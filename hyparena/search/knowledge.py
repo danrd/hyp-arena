@@ -12,6 +12,10 @@ In a run config:
 
 The date and the release are pinned when the run starts; an answer for another date or release stops the call.
 
+`forecast` is the code of one card. The service finds the trial behind it in a closed file (its command names the file), hides that trial and
+what is linked to it, and opens the rest of its data as it was known before the day of the card. One process serves one forecast: no call
+can change the code, and the caller never learns which trial it is. Without a code the service hides everything about any benchmark trial.
+
     python -m hyparena.search.knowledge RUN.json --out RUN.shadow.json      # shadow pass over a saved run, no model calls
 """
 from __future__ import annotations
@@ -39,18 +43,21 @@ def split(command: str, windows: bool = os.name == "nt") -> list[str]:
 
 
 class Knowledge:
-    def __init__(self, as_of: str | None = None, release: str | None = None, cmd: list[str] | None = None, cwd: str | None = None, log: str | None = None):
+    def __init__(self, as_of: str | None = None, release: str | None = None, cmd: list[str] | None = None, cwd: str | None = None, log: str | None = None,
+                 forecast: str | None = None):
         cmd = cmd or split(os.environ.get("KNOWLEDGE_CMD", ""))
         if not cmd:
             raise KnowledgeError("the config asks for `knowledge`, but KNOWLEDGE_CMD is not set")
-        self.as_of, self.lock, self.errors = as_of or date.today().isoformat(), threading.Lock(), []
-        cmd = [*cmd, "--as-of", self.as_of, *(["--release", release] if release else []), *(["--log", log] if log else [])]
+        self.as_of, self.forecast, self.lock, self.errors = as_of or date.today().isoformat(), forecast, threading.Lock(), []
+        cmd = [*cmd, "--as-of", self.as_of, *(["--release", release] if release else []), *(["--log", log] if log else []), *(["--forecast", forecast] if forecast else [])]
         self.process = subprocess.Popen(cmd, cwd=cwd or os.environ.get("KNOWLEDGE_ROOT") or None, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         text=True, encoding="utf-8")
         try:
             hello = self._line()
             if hello.get("as_of") != self.as_of or not hello.get("ready") or release not in (None, hello["ready"]):
                 raise KnowledgeError(hello.get("error") or f"the service did not accept {self.as_of} and release {release}")
+            if hello.get("forecast") != forecast:                          # an older service would ignore the code and hide by the common list
+                raise KnowledgeError("the service does not serve this forecast alone")
         except KnowledgeError:
             self.close()
             raise
@@ -94,7 +101,7 @@ class Knowledge:
             raise
 
     def meta(self) -> dict:
-        return {"release": self.release, "as_of": self.as_of, "errors": list(self.errors)}
+        return {"release": self.release, "as_of": self.as_of, "errors": list(self.errors), **({"forecast": self.forecast} if self.forecast else {})}
 
     def close(self):
         for stream in (self.process.stdin, self.process.stdout):

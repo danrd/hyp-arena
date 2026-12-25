@@ -11,7 +11,8 @@ Two files, so that the program that asks never holds the answers:
 
 - The model sees the card, what the arm adds and what the variant adds. No date, code, part or pair is ever in a prompt.
 - `basis.date` is the day of the registry snapshot or protocol that the card was made from. It must be earlier than the first result, and it is the
-  date up to which the graph is asked. A card without that day is not asked.
+  date before which the graph is asked. A card without that day is not asked. Every card gets a service of its own, named by its code:
+  the service hides the trial of this card and what is linked to it (docs/spec/knowledge-system.md, 5.6).
 - The arms are ablations: they differ only in the parts of the context (`ARMS`). Every part is asked once per card, kept as a row of its own and
   handed unchanged to each arm that uses it. An arm whose part failed is not asked; the other arms are.
 - The variants with identity are controls of memorisation, not forecasts. `card` is the forecast. `masked` is the card without calendar years and
@@ -26,7 +27,7 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -180,25 +181,34 @@ def later(day: str | None, as_of: str) -> bool:
 
 
 def context(cases: list[dict], connect, release: str, parts=("rows",)) -> list[dict]:
-    """One row per part and card that may be asked, so that a failure of one part leaves the other whole. `connect(as_of, release)` opens the service pinned to both; one service per date."""
+    """One row per part and card that may be asked, so that a failure of one part leaves the other whole. `connect(code, as_of, release)` opens the
+    service for one card: it hides the trial of this card and what is linked to it, so no card may use the service of another. What it gives
+    must be dated before the day of the card."""
     if not parts or set(parts) - set(PARTS):
         raise Refused(f"parts are {PARTS}")
-    days, out = defaultdict(list), []
-    for c in cases:
-        if not refusal(c):
-            days[c["basis"]["date"]].append(c)
-    for day in sorted(days):
-        with connect(day, release) as k:
-            if (k.as_of, k.release) != (day, release):
-                raise Refused(f"the service answers for {k.release} on {k.as_of}")
-            for c, part in ((c, part) for c in days[day] for part in parts):
+    out = []
+    for c in sorted((c for c in cases if not refusal(c)), key=lambda c: (c["basis"]["date"], c["code"])):
+        day = c["basis"]["date"]
+        eve = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+        put = lambda part, row: out.append(dict(code=c["code"], part=part, as_of=day, release=release, card_sha256=sha(c["card"]), **row))      # noqa: B023, E731
+        failed = lambda e: dict(status="error", error=f"{type(e).__name__}: {e}"[:300], calls=[], items=[])                                    # noqa: E731
+        try:
+            service = connect(c["code"], day, release)
+        except RuntimeError as e:                                          # the service refuses this card: the others go on
+            for part in parts:
+                put(part, failed(e))
+            continue
+        with service as k:
+            if (k.as_of, k.release, k.forecast) != (day, release, c["code"]):
+                raise Refused(f"the service answers for {k.release} on {k.as_of}, forecast {k.forecast}")
+            for part in parts:
                 try:
                     row = dict(status="ok", **ask_part(c, k, part))
                 except (Refused, RuntimeError, KeyError, TypeError) as e:
-                    row = dict(status="error", error=f"{type(e).__name__}: {e}"[:300], calls=[], items=[])
-                if bad := [x.get("pmid") or x.get("doi") for x in row["items"] if later(x["date"], day)]:
+                    row = failed(e)
+                if bad := [x.get("pmid") or x.get("doi") for x in row["items"] if later(x["date"], eve)]:
                     row = dict(status="error", error=f"{len(bad)} items are not proved to be earlier than the card", calls=row["calls"], items=[])
-                out.append(dict(code=c["code"], part=part, as_of=day, release=release, card_sha256=sha(c["card"]), **row))
+                put(part, row)
     return out
 
 
@@ -479,7 +489,7 @@ def main(argv=None):
                      tokens_per_card=sum(estimate_tokens(prompt(c, "card")) for c in cases) // max(1, len(cases)))
     elif a.cmd == "context":
         from hyparena.search.knowledge import Knowledge
-        rows = context(cases, lambda day, release: Knowledge(day, release), a.release, tuple(a.parts.split(",")))
+        rows = context(cases, lambda code, day, release: Knowledge(day, release, forecast=code), a.release, tuple(a.parts.split(",")))
         a.out.write_text("".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), encoding="utf-8", newline="\n")
         value = {p: dict(cards=len(mine), status=dict(Counter(r["status"] for r in mine)), with_findings=sum(bool(r["items"]) for r in mine))
                  for p in a.parts.split(",") for mine in [[r for r in rows if r["part"] == p]]}

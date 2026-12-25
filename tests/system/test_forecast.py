@@ -13,11 +13,14 @@ import json, sys
 a = sys.argv
 get = lambda k, d=None: a[a.index(k) + 1] if k in a else d
 mode, as_of, release = a[1], get("--as-of"), get("--release", "R1")
-print(json.dumps({"ready": release, "as_of": as_of, "tools": []}), flush=True)
+code = get("--forecast")
+if mode == "one" and code != "F003":
+    print(json.dumps({"error": "no such forecast"}), flush=True); sys.exit(2)
+print(json.dumps({"ready": release, "as_of": as_of, "tools": [], **({} if mode == "old" else {"forecast": code})}), flush=True)
 for line in sys.stdin:
     q = json.loads(line)
     row = {"key": "k1", "title": "Other study NCT01234567", "intervention": q.get("intervention"), "against": "placebo", "outcome": "pain", "shows": "decrease",
-           "comparison": "between_groups", "quote": "see https://x.org", "pmid": "11", "date": "2026" if mode == "future" else "2019"}
+           "comparison": "between_groups", "quote": "see https://x.org", "pmid": "11", "date": {"future": "2026", "same_day": as_of}.get(mode, "2019")}
     near = [{"pmid": p, "title": "Near article " + p, "date": "2018"} for p in ("11", "12")]
     ans = {"rows": [] if mode == "empty" else [row]} if q["tool"] == "search_rows" else {"status": "searched" if mode == "both" else "not_loaded", "articles": near if mode == "both" else []}
     print(json.dumps({"error": "refused"} if mode == "refuses" else {"release": release, "as_of": as_of, "answer": ans}), flush=True)
@@ -41,7 +44,7 @@ def sheet(n=4):
 def connect(tmp_path):
     path = tmp_path / "service.py"
     path.write_text(SERVICE)
-    return lambda mode="ok": lambda day, release: knowledge.Knowledge(day, release, cmd=[sys.executable, str(path), mode])
+    return lambda mode="ok": lambda code, day, release: knowledge.Knowledge(day, release, cmd=[sys.executable, str(path), mode], forecast=code)
 
 
 # ---- what may be asked
@@ -73,6 +76,20 @@ def test_the_graph_is_asked_as_of_the_card_and_shows_no_date_or_number(connect):
     text = F.prompt(c, "card", F.merged([g]))
     assert "compound 3 vs placebo" in text and not any(x in text for x in ("NCT0", "x.org", "2019", "PMID", "2024"))
     assert F.prompt(c, "card") in text.replace(text[text.index("\n\nOther studies"):text.index("\n\nSay also")], "")   # the rest of the prompt is the same
+
+
+def test_every_card_has_a_service_of_its_own_and_one_refusal_does_not_stop_the_others(connect):
+    asked, real = [], connect("one")
+    rows = F.context([case(2), case(3)], lambda *a: asked.append(a) or real(*a), "R1", F.PARTS)
+    assert asked == [("F002", "2024-10-01", "R1"), ("F003", "2024-10-01", "R1")]                         # the same day, yet two services
+    assert {(r["code"], r["part"]): r["status"] for r in rows} == {("F002", "rows"): "error", ("F002", "literature"): "error", ("F003", "rows"): "ok", ("F003", "literature"): "error"}
+    (old,) = F.context([case(3)], connect("old"), "R1")                                                   # a service that does not know the code
+    assert old["status"] == "error" and "this forecast alone" in old["error"]
+
+
+def test_what_appeared_on_the_day_of_the_card_is_not_earlier(connect):
+    (g,) = F.context([case(3)], connect("same_day"), "R1")
+    assert g["status"] == "error" and not g["items"]
 
 
 def test_only_the_tested_intervention_is_asked_about():

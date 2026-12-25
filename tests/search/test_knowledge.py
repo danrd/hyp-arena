@@ -15,7 +15,7 @@ get = lambda k, d=None: a[a.index(k) + 1] if k in a else d
 mode, as_of, release = a[1], get("--as-of"), get("--release", "R1")
 if release != "R1":
     print(json.dumps({"error": "this machine holds R1"}), flush=True); sys.exit(2)
-print(json.dumps({"ready": "R1", "as_of": as_of, "tools": ["x"]}), flush=True)
+print(json.dumps({"ready": "R1", "as_of": as_of, "tools": ["x"], **({"forecast": get("--forecast")} if mode == "scoped" else {})}), flush=True)
 for line in sys.stdin:
     q = json.loads(line)
     t, ans = q["tool"], {}
@@ -43,6 +43,15 @@ def test_pins_date_and_release(service):
         assert len(k.meta()["errors"]) == 1
     with pytest.raises(knowledge.KnowledgeError, match="holds R1"):
         service(release="R0")
+
+
+def test_a_forecast_is_served_only_by_a_service_that_says_so(service):
+    with service("scoped", forecast="F001") as k:
+        assert k.meta()["forecast"] == "F001"
+    with pytest.raises(knowledge.KnowledgeError, match="this forecast alone"):
+        service(forecast="F001")
+    with service() as k:
+        assert "forecast" not in k.meta()
 
 
 @pytest.mark.parametrize("mode", ["drifts", "dies", "refuses", "empty"])
