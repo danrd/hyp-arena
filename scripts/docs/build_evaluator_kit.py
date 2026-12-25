@@ -20,13 +20,14 @@ from hyparena import METHOD_V4_VERSION
 
 ROOT = Path(__file__).resolve().parents[2]
 
-CONFIG_FILES = (
-    "compound_aliases.yaml",
-    "disease_models.yaml",
-    "lifespan_medians.yaml",
-    "profiles.yaml",
-    "profiles_v3.yaml",
-    "v4-flash.yaml",
+CONFIG_FILES = (                                   # relative to configs/; a missing file stops the build
+    "profiles/profiles.yaml",
+    "profiles/profiles_v3.yaml",
+    "profiles/profiles_v5.yaml",
+    "reference/compound_aliases.yaml",
+    "reference/disease_models.yaml",
+    "reference/lifespan_medians.yaml",
+    "runs/v4-flash.yaml",
 )
 
 REQUIREMENTS_TXT = """pydantic>=2,<3
@@ -443,7 +444,7 @@ def _readme_md(cutoff: str) -> str:
 ```sh
 python -m pip install -r requirements.txt
 
-# Проверка на встроенном примере (работает полностью автономно):
+# Проверка на встроенном примере (без сети тоже считает, но около двух минут ждёт повторов запросов):
 python calculate.py example_cases.json --as-of {cutoff} > example_results.json
 python make_report.py example_cases.json --as-of {cutoff} --out example_report.html
 
@@ -823,6 +824,12 @@ def _example_cases() -> list[dict]:
     ]
 
 
+def _method_doc(name: str) -> Path:
+    """Superseded method documents live in the archive (moved 2026-12); the kit still carries them."""
+    current = ROOT / "docs" / "method" / name
+    return current if current.exists() else ROOT / "archive" / "docs" / "method" / name
+
+
 def build_kit(out_zip: Path, cutoff: str) -> dict:
     out_zip.parent.mkdir(parents=True, exist_ok=True)
     pkg_root = ROOT / "hyparena"
@@ -840,22 +847,20 @@ def build_kit(out_zip: Path, cutoff: str) -> dict:
 
         _writestr("README.md", _readme_md(cutoff))
         _writefile(ROOT / "docs" / "method" / "manual.md", "manual.md")
-        _writefile(ROOT / "docs" / "method" / "changelog-v4.4.md", "changelog-v4.4.md")
-        _writefile(ROOT / "docs" / "method" / "changelog-v4.3.md", "changelog-v4.3.md")
-        _writefile(ROOT / "docs" / "method" / "changelog-v4.2.md", "changelog-v4.2.md")
-        _writefile(ROOT / "docs" / "method" / "changelog-v4.1.md", "changelog-v4.1.md")
-        _writefile(ROOT / "docs" / "method" / "changelog-v4.0.md", "changelog-v4.0.md")
+        _writefile(_method_doc("changelog-v4.4.md"), "changelog-v4.4.md")
+        _writefile(_method_doc("changelog-v4.3.md"), "changelog-v4.3.md")
+        _writefile(_method_doc("changelog-v4.2.md"), "changelog-v4.2.md")
+        _writefile(_method_doc("changelog-v4.1.md"), "changelog-v4.1.md")
+        _writefile(_method_doc("changelog-v4.0.md"), "changelog-v4.0.md")
         _writefile(ROOT / "docs" / "method" / "judge-instructions-v4.1.md", "judge-instructions-v4.1.md")
-        _writefile(ROOT / "docs" / "method" / "dossier-instructions-draft.md", "dossier-instructions-draft.md")
+        _writefile(_method_doc("dossier-instructions-draft.md"), "dossier-instructions-draft.md")
         _writestr("requirements.txt", REQUIREMENTS_TXT)
         _writestr("calculate.py", CALCULATE_PY)
         _writestr("make_report.py", MAKE_REPORT_PY)
         _writestr("example_cases.json", json.dumps(_example_cases(), ensure_ascii=False, indent=2) + "\n")
 
         for cname in CONFIG_FILES:
-            src = cfg_root / cname
-            if src.exists():
-                _writefile(src, f"configs/{cname}")
+            _writefile(cfg_root / cname, f"configs/{cname}")
 
         for path in sorted(pkg_root.rglob("*")):
             if path.is_dir():
