@@ -16,3 +16,9 @@ success: "at most 2 core errors in the 40 rows; an outcome that is not a main on
 partial_return: packs returned later are drawn as their own sample of the same size and threshold
 on_failure: no row of the failed return enters the graph; the user decides
 writes: a copy of the graph only; the old rows stay. How a new row takes the place of an old one is decided before the release, so that one result is not counted twice
+pilot:                                          # added on 2026-12-25, before any answer
+  packs: [D4, D15]
+  chosen_by: "of all pairs with a paper whose registry list is too long, the one whose make-up is nearest to that of the 179 papers"
+  sample: "the 40 rows above; when fewer rows are accepted, all of them, and at least 25 are needed for a decision"
+  go: "success as above: the other 16 packs may be read, unchanged"
+  no_go: "the instruction is corrected first; the papers of the pilot are not used again to measure it"
