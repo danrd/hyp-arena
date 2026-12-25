@@ -1,0 +1,13 @@
+# Fixed before the converted rows were drawn or read. Follows reading-form-v3-pilot-3-2026-12-24, which passed on 2026-12-25.
+id: readings-292-to-form-v3-2026-12-25
+question: which rows of the 292 earlier full-text readings can be moved to reading form v3 without a new reading
+rule: >-
+  A field of form v3 is filled only from what the stored quote and the stored text print: the p value, the values of the two arms of a table row
+  whose columns name the arms, the contrast of such a row, and the direction that follows from those values. The old direction no_effect of a
+  nonsignificant test is replaced by the direction of the printed values, as form v3 asks. Nothing is computed, no field is guessed.
+  What cannot be filled leaves the row in form v2, flagged, and goes to the list for a supplementary reading.
+decision_rule: the unchanged admission rule reading-3
+success: "at most 2 core errors in 40 randomly drawn accepted rows, at most 4 per paper, checked against the stored source"
+sample_seed: readings-292-form-v3-1
+on_failure: no converted row is used; the class of rows that failed is dropped from the converter and an independent sample is drawn once
+writes: a copy of the graph only; the working graph changes after the user has seen the numbers
