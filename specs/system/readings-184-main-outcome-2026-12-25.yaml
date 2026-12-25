@@ -1,0 +1,18 @@
+# Fixed before any pack was given to a reader. Follows readings-292-to-form-v3-2026-12-25: the list for a supplementary reading.
+id: readings-184-main-outcome-2026-12-25
+question: can the main outcomes of the listed full texts be read in form v3 when only they are asked for
+form: reading form v3, unchanged; the admission rule reading-3, unchanged
+scope: >-
+  rows of the main outcomes only: planned outcomes of the task, then what the paper calls primary, and only without both the outcome of the
+  stated aim. Each outcome quotes the passage that names it or carries the id of the planned one; the checker refuses others.
+papers:
+  listed: 184
+  given: 179
+  left_out: 3 read in form v3 before, 2 about a toxin
+  packs: 18, about equal in length, each for one session, any order
+sample: 40 accepted rows, at most 4 per paper, drawn by hash after all returned packs passed the checker
+sample_seed: readings-184-main-1
+success: "at most 2 core errors in the 40 rows; an outcome that is not a main one counts as a core error"
+partial_return: packs returned later are drawn as their own sample of the same size and threshold
+on_failure: no row of the failed return enters the graph; the user decides
+writes: a copy of the graph only; the old rows stay. How a new row takes the place of an old one is decided before the release, so that one result is not counted twice
