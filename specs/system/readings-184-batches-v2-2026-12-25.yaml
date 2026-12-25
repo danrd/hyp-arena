@@ -1,0 +1,27 @@
+# Fixed after the pilot (packs D4 and D15) and before any paper of these packs was read. Follows readings-184-main-outcome-2026-12-25.
+id: readings-184-batches-v2-2026-12-25
+question: do the corrected instruction and checker hold on papers that nobody used to correct them
+pilot_result:
+  read_by: one reader of the project; the same reader checked the 40 rows, so the check is not independent
+  core_errors: 2 of 40, both of one kind (an arm of training plus placebo labelled "placebo"); the threshold was 2
+  decision: formally passed at the limit. Because the check was not independent and the cause is systematic, the instruction was corrected and is measured again
+changes:                                        # recognition only; no threshold moved
+  - an index arm labelled placebo, sham or no treatment is asked about while reading and flagged at import
+  - amounts printed as a loss are compared as losses
+  - a one-sided interval may have one end when its level says so
+  - inside one arm no reference arm turns the sign
+  - "no apparent effect" counts as an explicit null statement
+effect_on_older_rows: the 915 rows accepted before keep their decision; of the third form pilot two rows are flagged by a rule of 2026-12-25 that is older than this change
+packs: D1-D3, D5-D14, D16-D18 rebuilt as version 2 with the new checker; the papers are the same
+order: [D14, D16]                               # the pair pilot.py puts next to the make-up of the whole list; then the others in number order
+batch: 2 packs
+per_batch:
+  sample: 40 accepted rows, at most 4 per paper; all of them when fewer, and at least 25 for a decision
+  seed: "readings-184-batch-<number of the batch>"
+  threshold: at most 2 core errors
+  check: >-
+    by a reader of another model family than the one that read the pack, blind, with spoiled control rows (tools/kg/row_check.py); at least three
+    quarters of the controls must be found. A check inside the same family is written down as such and opens the next batch for reading only
+  goes_into_the_graph: nothing before the independent check of its batch; then a trial copy first
+on_failure: stop, correct the instruction, measure on the next unread pack
+writes: a copy of the graph only
