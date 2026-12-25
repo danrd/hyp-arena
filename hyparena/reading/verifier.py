@@ -780,7 +780,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
     mark_subgroup(cv.evidence, cv.counterevidence)
     if check_subgroups:
         check_subgroup(client, family, avoid, claim, card, cv, log=log, fallback=fallback,
-                       include_registry=sources is None)
+                       include_registry=sources is None, as_of=as_of)
     if rejected:
         cv.notes = (cv.notes + "; " if cv.notes else "") + f"quotes not found verbatim, dropped: {', '.join(rejected)}"
     if (value or {}).get("truncated"):
@@ -792,12 +792,14 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
 
 def check_subgroup(client, family: str, avoid: frozenset, claim, card: HypothesisCard, cv: ClaimVerification,
                    log: Optional[list] = None, fallback: Optional[str] = None,
-                   include_registry: bool = True) -> None:
+                   include_registry: bool = True, as_of: Optional[str] = None) -> None:
     """Spec 7, "Subgroup-only support" (2026-10-21): when all the support is subgroup-only and no null or negative
     finding was found, one targeted query asks the same papers' abstracts, and the ClinicalTrials.gov record of a
     registered trial, for the whole-sample result on the primary outcome. Null or negative → counterevidence
     (the claim becomes contested), positive → evidence (supported); nothing → the rules leave it unverified with
-    flag `subgroup_unchecked`. The subgroup records stay in evidence."""
+    flag `subgroup_unchecked`. The subgroup records stay in evidence. With `as_of` the registry is not read here: the record
+    is today's one and holds results posted after that date."""
+    include_registry = include_registry and not as_of
     support = [r for r in cv.evidence if admissible(r, claim)]
     if not subgroup_only(support) or any(admissible(r, claim) for r in cv.counterevidence):
         return

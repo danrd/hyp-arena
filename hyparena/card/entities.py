@@ -72,7 +72,7 @@ def human_safety(card: HypothesisCard, as_of: Optional[str] = None) -> Optional[
             if not c.chembl or (c.max_phase or 0) < 1:
                 return False
             continue
-        if c.first_approval is not None and c.first_approval <= int(as_of[:4]):
+        if c.first_approval is not None and c.first_approval < int(as_of[:4]) + as_of.endswith("-12-31"):     # only the year is known
             continue
         starts = [d for d in (trials.first_trial_start(n) for n in dict.fromkeys([c.name, i.label]) if n) if d is not None]
         if not starts:

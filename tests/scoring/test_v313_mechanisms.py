@@ -106,7 +106,7 @@ def test_channel_b_implementation_validation_and_v3_extra_integration():
 
 
 def test_saved_readiness_requires_reproducible_evidence(monkeypatch):
-    from hyparena.tools import pubmed
+    from hyparena.tools import pubdates, pubmed
 
     c = card([claim("c1", "x", "improves_healthspan_in", "human", "outcome", "outcome")])
     c.pico.intervention = [Intervention(type="device", label="Test device")]
@@ -121,7 +121,7 @@ def test_saved_readiness_requires_reproducible_evidence(monkeypatch):
         assert vx.readiness_assessment(c, implementation={**assessment, **invalid}) == (0.0, "impl_missing")
 
     impl._pre_cutoff_source.cache_clear()
-    monkeypatch.setattr(pubmed, "search", lambda query, retmax, as_of: ["123"] if as_of == "2026-11-22" else [])
+    monkeypatch.setattr(pubdates, "pubdates", lambda ids: {"123": "2026-11-22"})
     monkeypatch.setattr(pubmed, "fetch", lambda ids: {"123": {"abstract": assessment["evidence_quote"]}})
     try:
         checked = impl.revalidate_saved(assessment, "2026-11-22")

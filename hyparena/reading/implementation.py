@@ -110,11 +110,8 @@ def has_checked_quote(implementation: dict) -> bool:
 
 @lru_cache(maxsize=256)
 def _pre_cutoff_source(pmid: str, as_of: str) -> dict[str, dict]:
-    from hyparena.tools import pubmed
-
-    if pmid not in pubmed.search(f"{pmid}[UID]", retmax=1, as_of=as_of):
-        return {}
-    return pubmed.fetch([pmid])
+    """By the date guard of the run, not by the date filter of the PubMed search: that one takes a bare "2016" for 1 January."""
+    return pre_cutoff_sources_batch([pmid], as_of)
 
 
 def pre_cutoff_sources_batch(pmids: list[str], as_of: str) -> dict[str, dict]:

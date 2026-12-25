@@ -1,0 +1,293 @@
+"""The forecast contour on synthetic cards: no model, no network, no real trial."""
+import json
+import sys
+
+import pytest
+
+from hyparena.llm.client import Reply
+from hyparena.search import knowledge
+from hyparena.system import forecast as F, leakage
+
+SERVICE = '''
+import json, sys
+a = sys.argv
+get = lambda k, d=None: a[a.index(k) + 1] if k in a else d
+mode, as_of, release = a[1], get("--as-of"), get("--release", "R1")
+print(json.dumps({"ready": release, "as_of": as_of, "tools": []}), flush=True)
+for line in sys.stdin:
+    q = json.loads(line)
+    row = {"key": "k1", "title": "Other study NCT01234567", "intervention": q.get("intervention"), "against": "placebo", "outcome": "pain", "shows": "decrease",
+           "comparison": "between_groups", "quote": "see https://x.org", "pmid": "11", "date": "2026" if mode == "future" else "2019"}
+    ans = {"rows": [] if mode == "empty" else [row]} if q["tool"] == "search_rows" else {"status": "not_loaded", "articles": []}
+    print(json.dumps({"error": "refused"} if mode == "refuses" else {"release": release, "as_of": as_of, "answer": ans}), flush=True)
+'''
+
+
+def case(i, late=True, **more):
+    card = dict(code=f"F{i:03d}", population=dict(conditions=["back pain"]), interventions=[dict(name=f"drug {i}")], comparison=dict(tested=f"drug {i}", comparator="placebo"),
+                target_outcome=dict(measure="pain"))
+    return dict(dict(code=f"F{i:03d}", card=card, card_version="v0.1", basis=dict(kind="snapshot", date="2024-10-01" if late else "2020-01-01"),
+                     first_result="2025-06" if late else "2021-03-04", identity=dict(title=f"The NAME{i} study", sponsor=f"Sponsor{i}", registry_id=f"NCT{i:08d}")), **more)
+
+
+def sheet(n=4):
+    """n late and n early pairs: codes 2i (benefit) and 2i+1."""
+    cases = [case(i, late=i < 2 * n) for i in range(4 * n)]
+    return cases, [dict(code=f"F{i:03d}", label=1 - i % 2, pair=f"P{i // 2}", part="late" if i < 2 * n else "early") for i in range(4 * n)]
+
+
+@pytest.fixture
+def connect(tmp_path):
+    path = tmp_path / "service.py"
+    path.write_text(SERVICE)
+    return lambda mode="ok": lambda day, release: knowledge.Knowledge(day, release, cmd=[sys.executable, str(path), mode])
+
+
+# ---- what may be asked
+
+@pytest.mark.parametrize("change, why", [
+    (dict(basis=dict(kind="current record", date=None)), "undated_card"), (dict(basis=dict(kind="s", date="2025-06-01")), "card_not_before_first_result"),
+    (dict(basis=dict(kind="s", date="2025")), "undated_card"), (dict(first_result=None), "no_date_of_first_result"), (dict(first_result="2024"), "card_not_before_first_result"),
+    (dict(label=1), "foreign_field"), (dict(pair="P1"), "foreign_field"), (dict(card=dict(additional_facts=["see NCT 01234567"])), "identifier_in_card"),
+    (dict(card=dict(additional_facts=["www.trial.org"])), "identifier_in_card"), ({}, None)])
+def test_a_card_must_precede_the_first_result_and_name_nothing(change, why):
+    assert F.refusal(case(1, **change)) == why
+
+
+def test_the_prompt_holds_the_same_card_and_only_what_the_variant_adds():
+    c = case(3)
+    base = F.prompt(c, "base", "card")
+    for hidden in ("F003", "NAME3", "Sponsor3", "NCT0", "2024", "2025", "late", "early", "v0.1"):
+        assert hidden not in base
+    has = lambda v: tuple(w in F.prompt(c, "base", v) for w in ("NAME3", "Sponsor3", "NCT00000003"))      # noqa: E731
+    assert {v: has(v) for v in F.VARIANTS} == dict(card=(0, 0, 0), with_title=(1, 0, 0), with_all=(1, 1, 1), all_but_title=(0, 1, 1), all_but_sponsor=(1, 0, 1), all_but_id=(1, 1, 0))
+
+
+# ---- the graph
+
+def test_the_graph_is_asked_as_of_the_card_and_shows_no_date_or_number(connect):
+    c = case(3)
+    (g,) = F.context([c, case(4, basis=dict(kind="x", date=None))], connect(), "R1")                       # a card that may not be asked is not looked up either
+    assert (g["status"], g["as_of"], g["release"]) == ("ok", "2024-10-01", "R1")
+    text = F.prompt(c, "graph", "card", g)
+    assert "drug 3 vs placebo" in text and not any(x in text for x in ("NCT0", "x.org", "2019", "PMID", "2024"))
+    assert F.prompt(c, "base", "card") in text.replace(text[text.index("\n\nFindings of other"):text.index("\n\nSay also")], "")   # the rest of the prompt is the same
+
+
+def test_only_the_tested_intervention_is_asked_about():
+    c = case(3)
+    c["card"]["interventions"] += [dict(name=n) for n in ("Placebo oral tablet", "Usual care", "0.9 % saline", "DRUG 3", "drug B")]
+    k = type("K", (), {"call": lambda self, tool, **a: dict(answer=dict(rows=[]))})()
+    assert [x["args"]["intervention"].lower() for x in F.ask_graph(c, k)["calls"]] == ["drug 3", "drug b"]
+
+
+@pytest.mark.parametrize("mode, parts", [("future", ("rows",)), ("refuses", ("rows",)), ("ok", ("rows", "literature"))])
+def test_a_later_paper_a_refusal_and_a_missing_part_are_errors_not_empty_answers(connect, mode, parts, tmp_path):
+    rows = F.context([case(3)], connect(mode), "R1", parts)
+    assert rows[0]["status"] == "error" and rows[0]["items"] == []
+    done = F.run([case(3)], tmp_path / "r", arms=("base", "graph"), graph=rows, release="R1")
+    assert (done["ok"], done["skipped"], done["why"]) == (1, 1, {"no_graph_context": 1})                   # and the graph arm is not answered without the graph
+
+
+def test_a_date_proves_only_what_it_says():
+    assert [F.later(d, "2024-10-01") for d in ("2024-10-01", "2024-09", "2023", "2024-10-02", "2024-10", "2024", None, "")] == [False] * 3 + [True] * 5
+
+
+def test_a_context_of_another_release_date_or_card_is_refused(connect, tmp_path):
+    rows = F.context([case(3)], connect(), "R1")
+    with pytest.raises(F.Refused, match="release"):
+        F.run([case(3)], tmp_path / "a", arms=("graph",), graph=rows, release="R2")
+    for change in (dict(as_of="2026-01-01"), dict(card_sha256="0")):
+        with pytest.raises(F.Refused, match="another date or card"):
+            F.run([case(3)], tmp_path / str(len(change["as_of"]) if "as_of" in change else 1), arms=("graph",), graph=[{**rows[0], **change}], release="R1")
+
+
+# ---- running, starting again, failing
+
+class Flaky(F.StandIn):
+    def __init__(self, bad):
+        self.bad, self.calls = bad, 0
+
+    def call(self, **kw):
+        reply = super().call(**kw)
+        if self.calls in self.bad:
+            return self.bad[self.calls] if isinstance(self.bad, dict) else Reply(text="", family="x", model_id="", error="timeout")
+        return reply
+
+
+def test_the_manifest_and_every_row_say_what_was_asked(connect, tmp_path):
+    cases, _ = sheet(1)
+    g = F.context(cases, connect(), "R1")
+    F.run(cases, tmp_path / "r", arms=("base", "graph"), graph=g, release="R1")
+    m = json.loads((tmp_path / "r/manifest.json").read_text())
+    assert m["graph"]["release"] == "R1" and m["card_versions"] == {"v0.1": 4} and m["model"] and len(m["prompt"]["sha256"]) == 64
+    rows = F.read_rows(tmp_path / "r/forecasts.jsonl")
+    assert len(rows) == 8 and all(r["card_version"] == "v0.1" and r["card_sha256"] and r["prompt_sha256"] and r["as_of"] and r["model_id"] for r in rows)
+    assert all((r.get("graph") or {}).get("release") == ("R1" if r["arm"] == "graph" else None) for r in rows)
+    assert not any(k in r for r in rows for k in ("label", "pair", "part"))
+
+
+def test_a_second_start_asks_only_what_failed_and_gives_the_same_numbers(tmp_path):
+    cases, key = sheet(3)
+    F.run(cases, tmp_path / "whole")
+    first = F.run(cases, tmp_path / "r", client=Flaky({2, 5}))
+    assert (first["ok"], first["error"]) == (10, 2)
+    again = Flaky(set())
+    assert F.run(cases, tmp_path / "r", client=again)["ok"] == 12 and again.calls == 2
+    assert F.run(cases, tmp_path / "r", client=again)["ok"] == 12 and again.calls == 2
+    value = [F.score(cases, key, F.read_rows(tmp_path / d / "forecasts.jsonl"), repeats=1, cutoff="2024-09-30") for d in ("whole", "r")]
+    assert value[0] == value[1]
+    assert max(r["attempt"] for r in F.read_rows(tmp_path / "r/forecasts.jsonl")) == 2
+
+
+def test_other_inputs_need_a_new_folder(tmp_path):
+    F.run([case(1)], tmp_path / "r")
+    for kw in (dict(variants=("with_title",)), dict(repeats=2), dict(model=dict(model="other"))):
+        with pytest.raises(F.Refused, match="new folder"):
+            F.run([case(1)], tmp_path / "r", **kw)
+    changed = case(1)
+    changed["card"]["keywords"] = ["new"]
+    with pytest.raises(F.Refused, match="cases_sha256"):
+        F.run([changed], tmp_path / "r")
+
+
+def test_a_line_cut_by_a_crash_is_asked_again_and_a_broken_middle_stops(tmp_path):
+    cases, path = sheet(1)[0], tmp_path / "r/forecasts.jsonl"
+    F.run(cases, tmp_path / "r")
+    text = path.read_text()
+    path.write_text(text[:-30])
+    assert F.run(cases, tmp_path / "r")["ok"] == 4 and len(F.read_rows(path)) == 4
+    path.write_text("{broken\n" + text)
+    with pytest.raises(F.Refused, match="line 1"):
+        F.run(cases, tmp_path / "r")
+
+
+@pytest.mark.parametrize("text, model", [("no json", "stand-in"), ('{"probability": 1.2}', "stand-in"), ('{"probability": null}', "stand-in"), ('{"probability": true}', "stand-in"),
+                                         ('{"probability": 0.5}', "another")])
+def test_an_unreadable_answer_or_another_model_is_an_error_and_never_a_number(tmp_path, text, model):
+    done = F.run([case(1)], tmp_path / "r", client=Flaky({1: Reply(text=text, family="x", model_id=model)}))
+    assert done["error"] == 1 and "probability" not in F.read_rows(tmp_path / "r/forecasts.jsonl")[0]
+
+
+def test_the_cost_cap_leaves_the_rest_for_the_next_start(tmp_path):
+    class CallCapExceeded(RuntimeError):
+        pass
+
+    class Capped(F.StandIn):
+        def call(self, **kw):
+            if self.calls == 3:
+                raise CallCapExceeded("cap")
+            return super().call(**kw)
+    cases = sheet(2)[0]
+    done = F.run(cases, tmp_path / "r", client=Capped())
+    assert (done["ok"], done["not_asked"], done["stopped"]) == (3, 5, "cap")
+    assert F.run(cases, tmp_path / "r")["ok"] == 8
+
+
+def test_a_missing_title_skips_the_control_and_an_undated_card_skips_all(tmp_path):
+    a, b = case(1, identity=dict(title=None, sponsor="S", registry_id="NCT1")), case(2, basis=dict(kind="x", date=None))
+    done = F.run([a, b], tmp_path / "r", variants=("card", "with_title"))
+    assert done["ok"] == 1 and done["why"] == {"no_title": 1, "undated_card": 2}
+
+
+# ---- counting
+
+def rows_of(values, arm="base", variant="card", repeat=0):
+    return [dict(code=c, arm=arm, variant=variant, repeat=repeat, status="ok", probability=p) if p is not None else dict(code=c, arm=arm, variant=variant, repeat=repeat, status="error")
+            for c, p in values.items()]
+
+
+def count(values, more=(), **kw):
+    cases, key = sheet(4)
+    return F.score(cases, key, rows_of(values) + list(more), **{**dict(repeats=1, cutoff="2024-09-30"), **kw})
+
+
+def test_pairs_are_counted_by_hand_and_parts_stay_apart():
+    late = dict(F000=.9, F001=.1, F002=.5, F003=.5, F004=.2, F005=.6, F006=.8, F007=None)
+    v = count({**late, "F008": .3, "F009": .7})
+    r = v["late"]["runs"]["base/card"]
+    assert (r["pairs"], r["pairs_counted"], r["pairs_right"], r["ties"], r["points_missing"]) == (4, 3, .5, 1, dict(benefit=0, no_benefit=1))
+    assert r["auroc"] == pytest.approx((3 + 1.5 + 1) / 9, abs=1e-4)              # .9 beats 3; .5 beats .1 and ties .5; .2 beats .1
+    assert r["brier"] == pytest.approx((.01 + .25 + .64 + .01 + .25 + .36) / 6, abs=1e-4)
+    assert (v["early"]["runs"]["base/card"]["pairs"], v["early"]["runs"]["base/card"]["pairs_right"]) == (1, 0)
+    assert "not a forecast" in v["early"]["meaning"] and set(v) == {"late", "early"}
+
+
+def test_arms_are_compared_on_common_pairs_only():
+    v = count(dict(F000=.4, F001=.6, F002=.7, F003=.1, F004=.9, F005=.1), rows_of(dict(F000=.8, F001=.6, F002=.7, F003=.1, F004=.9, F005=None), arm="graph"))
+    d = v["late"]["differences"]["graph/card minus base/card"]
+    assert (d["pairs"], d["difference"], d["better"], d["worse"], d["same"], d["interval"]) == (2, .5, 1, 0, 1, None)
+
+
+def test_a_point_with_a_lost_repeat_is_missing_and_a_later_answer_replaces_an_error():
+    a = dict(F000=.9, F001=.1)
+    v = count(a, rows_of(dict(F000=.7, F001=None), repeat=1), repeats=2)
+    assert v["late"]["runs"]["base/card"]["pairs_counted"] == 0
+    v = count(a, rows_of(dict(F000=.7, F001=None), repeat=1) + rows_of(dict(F001=.3), repeat=1), repeats=2)
+    assert v["late"]["runs"]["base/card"]["pairs_counted"] == 1
+
+
+@pytest.mark.parametrize("code, change, why", [("F000", dict(part="early"), "called early"), ("F008", dict(part="late"), "called late"), ("F000", dict(label=0), "pair P0"),
+                                               ("F000", dict(label=True), "label or part"), ("F000", dict(pair="P1"), "pair P")])
+def test_a_key_that_mixes_parts_or_labels_stops_the_count(code, change, why):
+    cases, key = sheet(4)
+    with pytest.raises(F.Refused, match=why):
+        F.score(cases, [{**k, **change} if k["code"] == code else k for k in key], [], repeats=1, cutoff="2024-09-30")
+
+
+def test_a_late_point_that_the_model_may_know_stops_the_count():
+    cases, key = sheet(4)
+    with pytest.raises(F.Refused, match="may know"):
+        F.score(cases, key, [], repeats=1, cutoff="2025-08-31")
+
+
+def test_a_point_whose_result_the_model_knows_takes_its_pair_out():
+    v = count(dict(F000=.9, F001=.1, F002=.1, F003=.9), drop={"F002"})
+    assert (v["late"]["runs"]["base/card"]["pairs"], v["late"]["runs"]["base/card"]["pairs_right"]) == (1, 1)
+
+
+# ---- the commands
+
+def test_commands_from_check_to_score(tmp_path, monkeypatch, capsys):
+    (tmp_path / "service.py").write_text(SERVICE)
+    monkeypatch.setenv("KNOWLEDGE_CMD", f"{sys.executable} {tmp_path / 'service.py'} ok")
+    cases, key = sheet(5)
+    for n, rows in (("cases", cases), ("key", key)):
+        (tmp_path / n).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "codes").write_text("F000\nF001\nF010\nF011\n")
+    c = ["--cases", str(tmp_path / "cases")]
+    F.main(["check", *c])
+    F.main(["context", *c, "--release", "R1", "--out", str(tmp_path / "ctx")])
+    F.main(["run", *c, "--context", str(tmp_path / "ctx"), "--release", "R1", "--arms", "base,graph", "--variants", "card,with_title", "--out", str(tmp_path / "r"), "--codes", str(tmp_path / "codes")])
+    capsys.readouterr()
+    F.main(["score", *c, "--key", str(tmp_path / "key"), "--run", str(tmp_path / "r")])
+    v = json.loads(capsys.readouterr().out)
+    assert {n: r["pairs"] for n, r in v["late"]["runs"].items()} == {"base/card": 1, "base/with_title": 1, "graph/card": 1, "graph/with_title": 1}
+    assert set(v["early"]["differences"]) == {"graph/card minus base/card", "graph/with_title minus base/with_title", "base/with_title minus base/card", "graph/with_title minus graph/card"}
+
+
+def test_a_paid_model_is_refused_without_consent_and_without_a_cap(tmp_path, monkeypatch):
+    (tmp_path / "cases").write_text(json.dumps(case(1)) + "\n")
+    (tmp_path / "c.yaml").write_text("models:\n  - {family: openai, provider: openai, model: gpt-6-luna, tier: paid}\n")
+    args = ["run", "--cases", str(tmp_path / "cases"), "--out", str(tmp_path / "r"), "--config", str(tmp_path / "c.yaml")]
+    monkeypatch.delenv("ALLOW_PAID", raising=False)
+    with pytest.raises(RuntimeError, match="ALLOW_PAID"):
+        F.main(args)
+    monkeypatch.setenv("ALLOW_PAID", "1")
+    with pytest.raises(SystemExit, match="max-usd"):
+        F.main(args)
+    assert not (tmp_path / "r").exists()
+
+
+def test_a_failed_leakage_probe_is_not_read_as_an_unknown_result(tmp_path):
+    (tmp_path / "pool").write_text(json.dumps(dict(hypotheses=[dict(id=1, claim="a"), dict(id=2, claim="b")])))
+    (tmp_path / "labels").write_text(json.dumps({"imp001": {"label": 1}, "imp002": {"label": 1}}))
+
+    class Client:
+        n = 0
+
+        def call(self, **kw):
+            self.n += 1
+            return Reply(text="", family="x", model_id="", error="timeout") if self.n == 1 else Reply(text='{"result": "supported", "confidence": "high"}', family="x", model_id="m")
+    v = leakage.probe(str(tmp_path / "pool"), str(tmp_path / "labels"), Client(), [type("J", (), {"family": "x"})()])
+    assert v["summary"]["x"] == {"known": 0, "asked": 2, "errors": 2, "answers": {"error": 2}}

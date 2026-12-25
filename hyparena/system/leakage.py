@@ -34,12 +34,17 @@ def probe(pool_path: str, labels_path: str, client, judges: list[JudgeSpec], min
             if hid not in labels:
                 continue
             reply = client.call(role="leakage", family=j.family, prompt=render("leakage", "v1", claim=item["claim"]))
-            v = parse_json(reply.text) or {}
-            result, conf = str(v.get("result", "unknown")), float(v.get("confidence") or 0)
-            answers[j.family][hid] = {"result": result, "confidence": conf, "error": reply.error}
+            v = parse_json(reply.text)
+            try:
+                result, conf, error = str(v["result"]), float(v.get("confidence") or 0), reply.error
+            except (KeyError, TypeError, ValueError):
+                error = reply.error or "unreadable answer"
+            if error:                                     # not "unknown": a failed call does not show that the model does not know
+                result, conf = "error", 0.0
+            answers[j.family][hid] = {"result": result, "confidence": conf, "error": error}
             if result == OUTCOME[labels[hid]["label"]] and conf >= min_confidence:
                 known[j.family].append(hid)
-    summary = {fam: {"known": len(ids), "asked": len(answers[fam]),
+    summary = {fam: {"known": len(ids), "asked": len(answers[fam]), "errors": sum(a["result"] == "error" for a in answers[fam].values()),
                      "answers": dict(Counter(a["result"] for a in answers[fam].values()))} for fam, ids in known.items()}
     return {"pool": pool_path, "min_confidence": min_confidence, "known": known, "summary": summary, "answers": answers}
 

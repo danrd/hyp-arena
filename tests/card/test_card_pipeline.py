@@ -400,7 +400,7 @@ PEARL = {**ABSTRACT, "pmid": "40188830", "title": "Rapamycin in healthy older ad
                      "ClinicalTrials.gov: NCT04488601."}
 
 
-def _subgroup_cv(monkeypatch, results, registry="Primary outcome (registered): visceral fat by DXA."):
+def _subgroup_cv(monkeypatch, results, registry="Primary outcome (registered): visceral fat by DXA.", **kw):
     from hyparena.card.models import ClaimVerification, EvidenceRecord
     from hyparena.tools import trials
     card = _fixture_card("ex1_rapamycin_healthspan")
@@ -413,7 +413,7 @@ def _subgroup_cv(monkeypatch, results, registry="Primary outcome (registered): v
     monkeypatch.setattr(pubmed, "fetch", lambda ids: {"40188830": PEARL})
     monkeypatch.setattr(trials, "registry_text", lambda nct: registry)
     monkeypatch.setattr(verifier, "ask", lambda *a, **k: (asked.append(k["variables"]), ({"results": results}, "fake"))[1])
-    verifier.check_subgroup(None, "google", frozenset(), c4, card, cv)
+    verifier.check_subgroup(None, "google", frozenset(), c4, card, cv, **kw)
     return cv, asked
 
 
@@ -433,6 +433,11 @@ def test_subgroup_check_reads_the_registry(monkeypatch):
     r = cv.evidence[1]
     assert (r.source, r.record_id, r.linked_pmid, r.lab_or_cohort) == ("ClinicalTrials.gov", "NCT04488601", "40188830",
                                                                        "PMID:40188830")
+
+
+def test_subgroup_check_of_a_dated_run_does_not_read_todays_registry_record(monkeypatch):
+    _, asked = _subgroup_cv(monkeypatch, [], registry="Primary outcome result: posted years later", as_of="2015-01-01")
+    assert [s["id"] for s in asked[0]["sources"]] == ["PMID:40188830"]
 
 
 def test_subgroup_check_with_nothing_found_adds_nothing(monkeypatch):

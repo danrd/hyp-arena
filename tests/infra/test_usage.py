@@ -2,7 +2,7 @@
 import pytest
 
 from hyparena.llm.client import Reply
-from hyparena.llm.providers import CallCapExceeded, GuardedClient
+from hyparena.llm.providers import build_client, CallCapExceeded, GuardedClient
 from hyparena.reports.usage import cost, estimate_tokens, stage_of, summarize
 
 
@@ -44,3 +44,19 @@ def test_usd_cap_stops_the_run():
             n += 1
     # 0.24 USD a call; the cap is checked before a call, so the call that crosses it finishes and the next is refused
     assert n == 3 and g.usd == pytest.approx(0.72) and g.tokens_in == 300_000
+
+
+def test_a_cost_cap_without_a_price_stops_instead_of_counting_zero(tmp_path, monkeypatch):
+    class Unpriced(_Inner):
+        def call(self, **kw):
+            return Reply(text="{}", family=kw["family"], model_id="x-unpriced", tokens_in=100_000, tokens_out=10_000)
+    g = GuardedClient(Unpriced(), rpm=0, max_usd=0.5, sleep=lambda s: None)
+    g.call(role="r", family="openai", prompt="x")
+    with pytest.raises(CallCapExceeded, match="no price for x-unpriced"):
+        g.call(role="r", family="openai", prompt="x")
+    free = GuardedClient(Unpriced(), rpm=0, max_usd=0.5, sleep=lambda s: None, free_families=frozenset({"openai"}))
+    assert all(free.call(role="r", family="openai", prompt="x").text for _ in range(3))
+    config = tmp_path / "c.yaml"
+    config.write_text("models:\n  - {family: openai, provider: openai, model: x-unpriced, tier: paid}\n")
+    with pytest.raises(ValueError, match="no price"):
+        build_client(config, allow_paid=True, max_usd=1)

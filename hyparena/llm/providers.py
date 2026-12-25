@@ -154,7 +154,7 @@ class GuardedClient:
 
     def __init__(self, inner: LLMClient, *, rpm: float = 15, max_calls: Optional[int] = None, max_usd: Optional[float] = None,
                  retries: int = 2, backoff: float = 5.0, fallback_families: Optional[list[str]] = None,
-                 deadline: Optional[float] = None, concurrency: int = 4,
+                 deadline: Optional[float] = None, concurrency: int = 4, free_families: frozenset[str] = frozenset(),
                  sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic):
         self.inner, self.max_calls, self.retries, self.backoff = inner, max_calls, retries, backoff
         self.fallback_families = list(fallback_families or [])
@@ -168,6 +168,7 @@ class GuardedClient:
         self.failures = 0
         self.max_usd = max_usd                    # a cost cap in USD, priced by hyparena.reports.usage from the tokens the API returned
         self.usd = 0.0
+        self.free_families, self.unpriced = frozenset(free_families), ""
         self.tokens_in = self.tokens_out = 0
         self.by_family: dict[str, int] = {}
 
@@ -176,6 +177,8 @@ class GuardedClient:
         with self._lock:
             if self.max_calls is not None and self.calls >= self.max_calls:
                 raise CallCapExceeded(f"call cap of {self.max_calls} reached")
+            if self.max_usd is not None and self.unpriced:
+                raise CallCapExceeded(f"no price for {self.unpriced} in configs/runs/prices.yaml: the cost cap cannot be kept")
             if self.max_usd is not None and self.usd >= self.max_usd:
                 raise CallCapExceeded(f"cost cap of {self.max_usd} USD reached ({self.usd:.3f} USD spent)")
             self.calls += 1
@@ -192,11 +195,13 @@ class GuardedClient:
         from hyparena.reports.usage import cost
         ti, to = int(getattr(reply, "tokens_in", 0) or 0), int(getattr(reply, "tokens_out", 0) or 0)
         usd = cost(getattr(reply, "model_id", "") or "", ti, to, getattr(reply, "family", "") or family,
-                   datetime.now(timezone.utc).isoformat()) or 0.0
+                   datetime.now(timezone.utc).isoformat())
         with self._lock:
+            if usd is None and family not in self.free_families:      # counted as 0 it would let a paid run go on without end
+                self.unpriced = getattr(reply, "model_id", "") or family
             self.tokens_in += ti
             self.tokens_out += to
-            self.usd += usd
+            self.usd += usd or 0.0
 
     def _failed(self) -> None:
         with self._lock:
@@ -293,8 +298,12 @@ def build_client(config_path: str | Path = DEFAULT_CONFIG, *, max_calls: Optiona
     specs = active_specs(cfg, allow_paid)
     if families:
         specs = [s for s in specs if s.family in families]
+    if max_usd is not None:
+        from hyparena.reports.usage import cost
+        if lost := [s.model for s in specs if s.tier == "paid" and cost(s.model, 1, 1, s.family) is None]:
+            raise ValueError(f"no price in configs/runs/prices.yaml for {', '.join(lost)}: the cap of {max_usd} USD cannot be kept")
     inner = RunnerLLMClient(build_runners(specs, cfg))
     client = GuardedClient(inner, rpm=cfg.rpm, max_calls=max_calls, max_usd=max_usd, deadline=cfg.deadline,
-                           concurrency=cfg.concurrency,
+                           concurrency=cfg.concurrency, free_families=frozenset(s.family for s in specs if s.tier == "free"),
                            fallback_families=[s.family for s in specs])
     return client, [JudgeSpec(s.family, s.model) for s in specs], cfg
