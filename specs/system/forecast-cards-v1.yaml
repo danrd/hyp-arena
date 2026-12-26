@@ -6,7 +6,7 @@ question: benefit = the whole 95% interval of tested against comparator on the t
 model: {config: configs/runs/forecast-gpt51.yaml, snapshot: gpt-5.1-2025-11-13, cutoff: "2024-09-30", effort: medium, max_completion_tokens: 16000, tools: none}
 parser: {function: hyparena.system.forecast.read_answer, attempts: 3, missing: the pair is left out of the comparison and shown}
 frozen:
-  cards_sha256: 33266d29d085285e3afe2be4023aa614ae087f447115b07f46a9041f4ac55681        # cases.jsonl of the pack karty-1.1
+  cards_sha256: a4d313b898bf0570b4df325966ba38f99c632b987110b88ed124b0f912a110d2        # cases.jsonl of the pack karty-1.2, benchmark v1.1
   prompts_sha256:
     forecast_card/v1: 0217413f9f4f88c7286ff56fe851d5848e04c810d98f6b161b37833b92c3403b
     trial_recognition/v1: 859524fbd3fb6758514ff85f5f53c6b466f2ac63c1ead6dad4d56de5aaaa1cb0
@@ -21,7 +21,7 @@ primary:
   can_be_seen: a gain of about 0.08 with a power of 0.7-0.9 (from 0.70; correlation of the arms 0.6-0.8)
 secondary: [length minus base, method minus length, method_tier0 minus method, method_tier0 minus tier0, balanced accuracy at 0.5, Brier, calibration, pairs in the right order]
 memory:
-  part: early pairs whose two results came out by 2024-09-30 (93 of 100) against the late part
+  part: early part (all 100 pairs came out by 2024-09-30 since benchmark v1.1) against the late part
   comparisons: [with_id, with_title, with_sponsor, with_all, layout, reworded]
   measure: gain of AUROC over the blind card in the early part minus the same gain in the late part
 sensitivity: [without_NCT01601847, no_objection, one_blind_family, both_blind_families]
