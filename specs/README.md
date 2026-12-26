@@ -156,6 +156,7 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
+| [`forecast-cards-v1`](system/forecast-cards-v1.yaml) | [Прогноз по карточкам испытаний](../docs/spec/forecast-contour.md): вклад метода и проверка запоминания на 400 точках | проект, ждёт утверждения |
 | [`biomedical-events-2026-12-21`](system/biomedical-events-2026-12-21.yaml) | [Проверка механизмов по событиям](../docs/validation/biomedical-events.md). Синтаксис, роли, NLI и сохранность связей при обмене | в работе (план без прогона) |
 | [`normalization-p1-2026-12-17`](system/normalization-p1-2026-12-17.yaml) (+ [`.lock.json`](system/normalization-p1-2026-12-17.lock.json)) | синтетические пробы разработки P1 для бенчмарка нормализации (авторские переводы, с lock-файлом хэшей) | в работе (разработка) |
 | [`calibration-current-2026-11-16`](system/calibration-current-2026-11-16.yaml) | полный калибровочный прогон текущего метода на 74 испытаниях: новые опоры R2 и R3 | сделано (R3 0.578, неясно по правилу) |

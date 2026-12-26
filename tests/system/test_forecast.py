@@ -2,11 +2,12 @@
 import json
 import sys
 
+import numpy as np
 import pytest
 
 from hyparena.llm.client import Reply
 from hyparena.search import knowledge
-from hyparena.system import forecast as F, leakage
+from hyparena.system import forecast as F, forecast_reword as W, leakage
 
 SERVICE = '''
 import json, sys
@@ -40,6 +41,9 @@ def sheet(n=4):
     return cases, [dict(code=f"F{i:03d}", label=1 - i % 2, pair=f"P{i // 2}", part="late" if i < 2 * n else "early") for i in range(4 * n)]
 
 
+FOUR = ("base", "graph", "tier0", "graph_tier0")
+
+
 @pytest.fixture
 def connect(tmp_path):
     path = tmp_path / "service.py"
@@ -59,12 +63,73 @@ def test_a_card_must_precede_the_first_result_and_name_nothing(change, why):
 
 
 def test_the_prompt_holds_the_same_card_and_only_what_the_variant_adds():
-    c = case(3, masked=case(3)["card"])
+    c = case(3, masked=case(3)["card"], reworded=case(3)["card"])
     base = F.prompt(c, "card")
     for hidden in ("F003", "NAME3", "Sponsor3", "NCT0", "2024", "2025", "late", "early", "v0.1"):
         assert hidden not in base
     has = lambda v: tuple(w in F.prompt(c, v) for w in ("NAME3", "Sponsor3", "NCT00000003"))      # noqa: E731
-    assert {v: has(v) for v in F.VARIANTS} == dict(card=(0, 0, 0), with_title=(1, 0, 0), with_all=(1, 1, 1), all_but_title=(0, 1, 1), all_but_sponsor=(1, 0, 1), all_but_id=(1, 1, 0), masked=(0, 0, 0))
+    assert {v: has(v) for v in F.VARIANTS} == dict(card=(0, 0, 0), with_title=(1, 0, 0), with_all=(1, 1, 1), all_but_title=(0, 1, 1), all_but_sponsor=(1, 0, 1), all_but_id=(1, 1, 0), masked=(0, 0, 0),
+                                                 with_id=(0, 0, 1), with_sponsor=(0, 1, 0), only_identity=(1, 0, 1), layout=(0, 0, 0), reworded=(0, 0, 0))
+
+
+def full(i=3, **design):
+    c = case(i)
+    c["card"].update(arms=[dict(label="a"), dict(label="b")], design=dict(dict(model="parallel", planned_enrollment=100), **design))
+    return c
+
+
+def test_the_arms_differ_only_in_their_block_and_the_two_blocks_are_equally_long():
+    base, length, method = (F.prompt(full(), "card", arm=a) for a in ("base", "length", "method"))
+    head, tail = base.split("Give a probability")
+    assert length.startswith(head) and method.startswith(head) and all(tail.split("{")[0] in x for x in (length, method))
+    assert abs(len(length) - len(method)) < .05 * len(method)
+    assert all(f"{i}. {k}:" in method for i, k in enumerate(F.LEVELS["method"], 1)) and all(f"{i}. {k}:" in length for i, k in enumerate(F.LEVELS["length"], 1))
+    assert "bias" not in length and F.prompt(full(), "card", arm="method_tier0") == method      # nothing found: the same words
+
+
+def test_the_factors_are_those_of_the_method_word_for_word():
+    ours, theirs = ((F.PROMPTS_DIR / f).read_text() for f in ("forecast_card/v1.j2", "protocol_review/v1.j2"))
+    factors = [x for x in theirs.splitlines() if x[:2] in [f"{i}." for i in range(1, 8)]]
+    assert len(factors) == 7 and all(x.replace("primary outcome", "target outcome") in ours for x in factors)
+
+
+@pytest.mark.parametrize("n, arms, model", [(100, 2, "parallel"), (45, 3, "parallel"), (24, 2, "crossover"), (400, 2, "parallel"), (20, 2, "parallel")])
+def test_the_precision_is_that_of_the_method(n, arms, model):
+    from types import SimpleNamespace as S
+    from hyparena.scoring import v3_extra
+    e = S(n_planned=n, arms=["x"] * arms, registry=dict(model=model), span="", system="human", primary_outcome="", primary_outcomes=[], precision_basis="", precision_status=None, experimental_unit="", design="rct",
+          n_independent=None, n_per_arm=None)
+    unit = n if model == "crossover" else n // arms
+    v3_extra_parse = v3_extra._parse_independent_n
+    try:
+        v3_extra._parse_independent_n = lambda *_: (unit, "test")
+        v = v3_extra._precision_for_pairing(S(decisive_experiment=e, pico=S(outcome=S(metric=""))), "", model == "crossover")
+    finally:
+        v3_extra._parse_independent_n = v3_extra_parse
+    p = F.precision(full(planned_enrollment=n, model=model)["card"] | dict(arms=[{}] * arms))
+    assert p["smallest"] == pytest.approx(v["d_min_80power"], abs=.006)
+    assert p["grade"] == dict(underpowered_for_typical="low").get(v["precision_class"], v["precision_class"])
+
+
+def test_a_plan_without_a_number_of_participants_says_so():
+    assert F.precision(full(planned_enrollment="not stated")["card"]) is None and "could not be computed" in F.prompt(full(planned_enrollment="not stated"), "card", arm="method")
+
+
+def test_another_layout_holds_the_same_strings():
+    c = full()["card"]
+    def flat(v):
+        return [y for x in v.values() for y in flat(x)] if isinstance(v, dict) else [y for x in v for y in flat(x)] if isinstance(v, list) else [str(v)]
+    text = F.layout(c)
+    assert all(x in text for x in flat(c)) and "{" not in text and text.index("target outcome") < text.index("population")
+
+
+def test_a_probe_is_a_request_of_its_own_and_never_a_forecast(tmp_path):
+    cases, key = sheet(2)
+    F.run(cases, tmp_path / "r", arms=("recognise", "recall"), variants=("card", "only_identity"))
+    rows = F.read_rows(tmp_path / "r/forecasts.jsonl")
+    assert len(rows) == 32 and not any("probability" in r for r in rows)
+    assert "remember" not in F.prompt(cases[0], "card") and "recognis" not in F.prompt(cases[0], "card") and "compound" not in F.prompt(cases[0], "only_identity", arm="recall")
+    assert not F.score(cases, key, rows, repeats=1, cutoff="2024-09-30")["late"]["runs"]
 
 
 # ---- the graph
@@ -75,7 +140,7 @@ def test_the_graph_is_asked_as_of_the_card_and_shows_no_date_or_number(connect):
     assert (g["status"], g["as_of"], g["release"]) == ("ok", "2024-10-01", "R1")
     text = F.prompt(c, "card", F.merged([g]))
     assert "compound 3 vs placebo" in text and not any(x in text for x in ("NCT0", "x.org", "2019", "PMID", "2024"))
-    assert F.prompt(c, "card") in text.replace(text[text.index("\n\nOther studies"):text.index("\n\nSay also")], "")   # the rest of the prompt is the same
+    assert F.prompt(c, "card") in text.replace(text[text.index("\n\nOther studies"):text.index("\n\nGive a probability")], "")   # the rest of the prompt is the same
 
 
 def test_every_card_has_a_service_of_its_own_and_one_refusal_does_not_stop_the_others(connect):
@@ -125,7 +190,7 @@ def test_every_part_fails_alone_and_a_failure_is_never_an_empty_answer(connect, 
     for mode, bad in (("future", {"rows", "literature"}), ("refuses", {"rows", "literature"}), ("ok", {"literature"})):
         rows = F.context([case(3)], connect(mode), "R1", F.PARTS)
         assert {r["part"] for r in rows if r["status"] == "error"} == bad and not any(r["items"] for r in rows if r["part"] in bad)
-        done = F.run([case(3)], tmp_path / mode, arms=tuple(F.ARMS), graph=rows, release="R1")
+        done = F.run([case(3)], tmp_path / mode, arms=FOUR, graph=rows, release="R1")
         assert done["ok"] == 4 - (3 if "rows" in bad else 2) and sum(done["why"].values()) == done["skipped"] == 4 - done["ok"]
 
 
@@ -138,7 +203,7 @@ def test_each_arm_gets_its_own_parts_and_nothing_of_the_others(connect, tmp_path
         def call(self, **kw):
             seen[kw["prompt"]] = 1
             return super().call(**kw)
-    F.run([c], tmp_path / "r", arms=tuple(F.ARMS), graph=g, release="R1", client=Keep())
+    F.run([c], tmp_path / "r", arms=FOUR, graph=g, release="R1", client=Keep())
     has = sorted(("compound 3 vs placebo" in p, "Near article 11" in p, "Near article 12" in p) for p in seen)
     assert has == [(False, False, False), (False, True, True), (True, False, False), (True, False, True)]      # article 11 is read: its title is not given twice
     rows = {r["arm"]: r for r in F.read_rows(tmp_path / "r/forecasts.jsonl")}
@@ -197,7 +262,7 @@ def test_the_manifest_and_every_row_say_what_was_asked(connect, tmp_path):
     g = F.context(cases, connect(), "R1")
     F.run(cases, tmp_path / "r", arms=("base", "graph"), graph=g, release="R1")
     m = json.loads((tmp_path / "r/manifest.json").read_text())
-    assert m["context"]["release"] == "R1" and m["card_versions"] == {"v0.1": 4} and m["model"] and len(m["prompt"]["sha256"]) == 64
+    assert m["context"]["release"] == "R1" and m["card_versions"] == {"v0.1": 4} and m["model"] and [len(x) for x in m["prompt"].values()] == [64]
     rows = F.read_rows(tmp_path / "r/forecasts.jsonl")
     assert len(rows) == 8 and all(r["card_version"] == "v0.1" and r["card_sha256"] and r["prompt_sha256"] and r["as_of"] and r["model_id"] for r in rows)
     assert all(((r.get("context") or {}).get("rows") or {}).get("release") == ("R1" if r["arm"] == "graph" else None) for r in rows)
@@ -240,10 +305,32 @@ def test_a_line_cut_by_a_crash_is_asked_again_and_a_broken_middle_stops(tmp_path
 
 
 @pytest.mark.parametrize("text, model", [("no json", "stand-in"), ('{"probability": 1.2}', "stand-in"), ('{"probability": null}', "stand-in"), ('{"probability": true}', "stand-in"),
-                                         ('{"probability": 0.5}', "another")])
+                                         ('{"probability": 0.5}', "another"), ('Sure: {"probability": 0.5}', "stand-in"), ('{"probability": 0.5}{"probability": 0.6}', "stand-in"),
+                                         ('{"probability": "0.5"}', "stand-in"), ('{"probability": 0.5, "probability": 0.6}', "stand-in"), ('{"probability": 65}', "stand-in"), ('[0.5]', "stand-in")])
 def test_an_unreadable_answer_or_another_model_is_an_error_and_never_a_number(tmp_path, text, model):
     done = F.run([case(1)], tmp_path / "r", client=Flaky({1: Reply(text=text, family="x", model_id=model)}))
     assert done["error"] == 1 and "probability" not in F.read_rows(tmp_path / "r/forecasts.jsonl")[0]
+
+
+def test_the_parser_forgives_a_fence_and_a_fault_of_the_review_and_nothing_else():
+    assert F.read_answer('```json\n{"probability": 0.4, "reason": "x"}\n```') == dict(probability=.4)
+    v = F.read_answer('{"factors": {"bias_room": {"level": "high"}, "delivery": {"level": "maybe"}, "time_window": 3}, "probability": 1}', "method")
+    assert v["probability"] == 1 and v["factors"]["bias_room"] == "high" and v["factors"]["delivery"] is None and len(v["factors"]) == 7
+
+
+def test_after_three_failures_the_point_stays_missing(tmp_path):
+    bad = Flaky(set(range(1, 9)))
+    for _ in range(5):
+        F.run([case(1)], tmp_path / "r", client=bad)
+    assert bad.calls == F.ATTEMPTS and F.read_rows(tmp_path / "r/forecasts.jsonl")[-1]["attempt"] == 3
+
+
+def test_requests_in_flight_together_give_the_same_file(tmp_path):
+    cases = sheet(4)[0]
+    for n in (1, 5):
+        assert F.run(cases, tmp_path / str(n), arms=("base", "method"), workers=n)["ok"] == 32
+    a, b = ([{k: v for k, v in r.items() if k not in ("at", "seconds")} for r in F.read_rows(tmp_path / n / "forecasts.jsonl")] for n in ("1", "5"))
+    assert a == b
 
 
 def test_the_cost_cap_leaves_the_rest_for_the_next_start(tmp_path):
@@ -340,6 +427,132 @@ def test_a_late_point_that_the_model_may_know_stops_the_count():
 def test_a_point_whose_result_the_model_knows_takes_its_pair_out():
     v = count(dict(F000=.9, F001=.1, F002=.1, F003=.9), drop={"F002"})
     assert (v["late"]["runs"]["base/card"]["asked"], v["late"]["runs"]["base/card"]["pairs_right"]) == (1, 1)
+
+
+def spreadsheet(n, late, early, more=()):
+    """n + n pairs with the same probabilities in every pair of a part: (benefit, no benefit)."""
+    cases, key = sheet(n)
+    of = lambda k, two: two[1 - k["label"]]      # noqa: E731
+    return cases, key, [r for variant, l, e in (("card", late, early), *more) for r in rows_of({k["code"]: of(k, l if k["part"] == "late" else e) for k in key}, variant=variant)]
+
+
+def test_the_measures_are_those_of_the_textbook():
+    rng = np.random.default_rng(3)
+    one, zero = rng.random(20).round(2), rng.random(20).round(2)
+    m, auc = F.measures(one, zero), np.mean([(a > b) + (a == b) / 2 for a in one for b in zero])
+    assert m["auroc"] == pytest.approx(auc) and m["brier"] == pytest.approx((sum((1 - one) ** 2) + sum(zero ** 2)) / 40)
+    assert m["balanced_accuracy"] == pytest.approx((np.mean((one > .5) + (one == .5) / 2) + np.mean((zero < .5) + (zero == .5) / 2)) / 2)
+    c = F.calibration([.7] * 7 + [.3] * 3, [.7] * 3 + [.3] * 7)
+    assert c["expected_error"] == 0 and c["slope"] == pytest.approx(1, abs=.02) and c["intercept"] == pytest.approx(0, abs=.02)
+    assert F.calibration([1.0] * 5, [0.0] * 5)["slope"] > 1                       # separated points stay finite
+
+
+def test_the_difference_of_two_runs_is_drawn_on_the_same_pairs():
+    cases, key, rows = spreadsheet(12, (.6, .4), (.6, .4), [("with_title", (.6, .4), (.9, .1))])
+    v = F.score(cases, key, rows, repeats=1, cutoff="2024-09-30")
+    same, moved = (v[p]["differences"]["base/with_title minus base/card"]["as_asked"]["measures"]["brier"] for p in ("late", "early"))
+    assert same == dict(difference=0, interval=[0, 0]) and moved["difference"] == pytest.approx(.01 - .16) and moved["interval"] == [moved["difference"]] * 2
+
+
+def test_what_a_name_adds_in_the_late_part_is_not_memory():
+    even, better = (.5, .5), (.9, .1)
+    of = lambda l, e: (lambda c, k, r: F.score(c, k, r, repeats=1, cutoff="2024-09-30")["memory"]["with_title"])(*spreadsheet(12, even, even, [("with_title", l, e)]))      # noqa: E731, E741
+    assert (of(even, better)["early_beyond_late"], of(better, better)["early_beyond_late"]) == (.5, 0)
+
+
+def test_early_results_after_the_cutoff_are_not_used_to_judge_memory():
+    cases, key, rows = spreadsheet(12, (.6, .4), (.6, .4))
+    cases[24]["first_result"] = "2024-11-05"
+    v = F.score(cases, key, rows, repeats=1, cutoff="2024-09-30")
+    assert (v["early"]["runs"]["base/card"]["pairs"], v["early_before_cutoff"]["runs"]["base/card"]["pairs"]) == (12, 11)
+    only = F.score(cases, key, rows, repeats=1, cutoff="2024-09-30", only={"P0", "P1"})
+    assert (only["late"]["runs"]["base/card"]["pairs"], only["early"]["runs"]) == (2, {"base/card": F.score(cases, key, rows, repeats=1, cutoff="2024-09-30", only={"P0"})["early"]["runs"]["base/card"]})
+
+
+def probe(code, arm, **said):
+    return dict(code=code, arm=arm, variant="card", repeat=0, status="ok", **said)
+
+
+def test_memory_is_what_the_answer_proves_and_not_what_the_model_says():
+    cases, key = sheet(2)
+    cases[5]["identity"]["title"] = "Effect of blorix on chronic back pain"
+    none = dict(registry_id="", acronym="", title="", sponsor="")
+    numbers = [dict(code="F004", estimate=-1.25, low=-2.1, high=-.4), dict(code="F005", estimate=.8, low=.6, high=1.1), dict(code="F000", estimate=3, low=1, high=5)]
+    rows = [probe("F004", "recognise", recognised="yes", said=dict(none, registry_id="NCT 00000004")), probe("F005", "recognise", recognised="yes", said=dict(none, title="A study of pain")),
+            probe("F000", "recognise", recognised="no", said=none),
+            probe("F004", "recall", remembers="yes", direction="benefit", numbers=dict(estimate=1.3, low=.9, high=.4)), probe("F005", "recall", remembers="yes", direction="benefit", numbers=dict(estimate=.8, low=.5, high=1.3)),
+            probe("F000", "recall", remembers="no", direction=None, numbers=dict(estimate=None, low=None, high=None))]
+    v, known = F.probes(cases, key, rows, numbers, "2024-09-30")
+    assert known == {"F004"}                                                      # F005 says yes, but the title and the interval are wrong
+    r, m = v["recognise/card"]["early_before_cutoff"], v["recall/card"]["early_before_cutoff"]
+    assert (r["asked"], r["says"], r["number"], r["title"]) == (2, 2, 1, 0) and (m["says"], m["numbers"], m["direction_right"]) == (2, 1, 1)
+    assert v["recall/card"]["late"]["says"] == 0 and m["numbers_by_chance"] == 0
+
+
+@pytest.mark.parametrize("x, truth, same", [(1.3, -1.25, True), (-1.25, 1.25, True), (1.2, -1.29, False), (.8, .8, True), (None, .8, False), (2, 2.4, True)])
+def test_numbers_are_compared_at_the_decimals_of_the_rougher_one(x, truth, same):
+    assert F.same_number(x, truth) is same
+
+
+def test_the_noise_of_the_model_is_counted_from_its_repeats():
+    _, key = sheet(1)
+    v = F.spread(rows_of(dict(F000=.6, F001=.4)) + rows_of(dict(F000=.4, F001=.6), repeat=1), key)["base/card"]
+    assert v == dict(points=2, mean_sd=round(.2 / 2 ** .5, 4), pairs_ordered_otherwise=1)
+
+
+OLD = "Adults aged >= 18 years with chronic back pain for at least 12 weeks\nPatients who are not able to walk without help are excluded, HbA1c above 9%"
+NEW = "People who have had lasting pain in the back for 12 weeks or longer and are aged >= 18 years\nExclusion: someone not able to go about without help, or whose HbA1c exceeds 9%"
+
+
+@pytest.mark.parametrize("new, why", [(NEW, None), (OLD, "wording is the same"), (NEW.replace("12", "10"), "numbers"), (NEW.replace("not able", "able"), "negations"), (NEW.replace("\n", " "), "lines"),
+                                      (NEW.replace(">=", ">"), "numbers"), (NEW + " and more" * 20, "length"), (NEW + " NCT01234567", "identifier")])
+def test_a_reworded_text_keeps_numbers_negations_and_lines(new, why):
+    got = W.faults(OLD, new)
+    assert not got if why is None else any(why in x for x in got)
+
+
+def test_only_free_text_is_reworded_and_only_whole_cards_are_admitted(tmp_path):
+    c = case(1)
+    c["card"]["population"]["eligibility"] = OLD
+    assert W.texts(c["card"]) == {"population/eligibility": OLD}
+    (good, none), bad = W.admit([c, case(2, card=c["card"])], {"F001": {"population/eligibility": NEW}, "F002": {}})
+    assert good["reworded"]["population"]["eligibility"] == NEW and {k: v for k, v in good["reworded"].items() if k != "population"} == {k: v for k, v in c["card"].items() if k != "population"}
+    assert "reworded" not in none and set(bad) == {"F002"} and F.refusal(good) is None and NEW.split("\n")[0] in F.prompt(good, "reworded")
+
+
+def test_the_protocol_names_what_the_code_has_and_its_prompts_are_frozen():
+    import yaml
+    from pathlib import Path
+    from hyparena.llm.providers import active_specs, load_config
+    spec = yaml.safe_load((Path(F.__file__).parents[2] / "specs/system/forecast-cards-v1.yaml").read_text())
+    assert all(set(r["arms"]) <= set(F.ARMS) and set(r["variants"]) <= set(F.VARIANTS) for r in spec["runs"]) and spec["parser"]["attempts"] == F.ATTEMPTS
+    assert spec["frozen"]["prompts_sha256"] == {"/".join(x): F.sha((F.PROMPTS_DIR / x[0] / f"{x[1]}.j2").read_text()) for x in (F.TEMPLATE, *F.PROBES.values(), ("card_paraphrase", "v1"))}
+    cfg = load_config(str(Path(F.__file__).parents[2] / spec["model"]["config"]))
+    (one,) = active_specs(cfg, allow_paid=True)
+    assert one.tier == "paid" and one.generation["reasoning_effort"] == spec["model"]["effort"] and one.generation["max_completion_tokens"] == spec["model"]["max_completion_tokens"]
+
+
+def test_the_plan_is_counted_on_real_prompts():
+    plan = dict(price={"in": 1, "out": 10}, output_tokens=dict(low=100), context_tokens=50, runs=[dict(name="a", stage="1", part="late", arms=["base", "tier0"], variants=["card", "with_title"], repeats=2)])
+    cases = [case(0), case(1, late=False), case(2, identity=dict(title=None))]
+    v = F.estimate(cases, plan)["total"]
+    tokens = 2 * sum(F.estimate_tokens(F.prompt(c, x)) + extra for c, x in ((cases[0], "card"), (cases[0], "with_title"), (cases[2], "card")) for extra in (0, 50))
+    assert (v["requests"], v["tokens_in"]) == (12, tokens) and v["usd_low"] == round((tokens + 12 * 1000) / 1e6, 1)
+
+
+def test_runs_of_one_plan_are_counted_together_and_others_are_refused(tmp_path):
+    cases, _ = sheet(1)
+    F.run(cases[:2], tmp_path / "late")
+    F.run(cases[2:], tmp_path / "early")
+    F.run(cases, tmp_path / "twice")
+    F.run(cases[:2], tmp_path / "more", repeats=2)
+    assert len(F.together(cases, [tmp_path / "late", tmp_path / "early"])[1]) == 4
+    for other, why in (("twice", "asked also"), ("more", "repeats")):
+        with pytest.raises(F.Refused, match=why):
+            F.together(cases, [tmp_path / "late", tmp_path / other])
+    changed = [dict(c, card=dict(c["card"], keywords=["new"])) for c in cases]
+    with pytest.raises(F.Refused, match="other cards"):
+        F.together(changed, [tmp_path / "late"])
 
 
 # ---- the commands

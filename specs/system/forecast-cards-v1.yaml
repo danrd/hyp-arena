@@ -1,0 +1,42 @@
+# The protocol of the forecast on cards, for approval. Nothing has been asked of a model. Text and reasons: docs/spec/forecast-contour.md.
+# After approval the hashes of `frozen` are checked before the first request; a change needs a new version of this file.
+version: forecast-cards-v1
+status: draft for approval (2026-12-26)
+question: benefit = the whole 95% interval of tested against comparator on the target outcome lies on the side of benefit; everything else is 0
+model: {config: configs/runs/forecast-gpt51.yaml, snapshot: gpt-5.1-2025-11-13, cutoff: "2024-09-30", effort: medium, max_completion_tokens: 16000, tools: none}
+parser: {function: hyparena.system.forecast.read_answer, attempts: 3, missing: the pair is left out of the comparison and shown}
+frozen:
+  cards_sha256: 7d24830cfe0cf29a5a09b9be4b1b751f303585c586833ea516bea96ccff0e205        # cases.jsonl of the pack karty-1.0
+  prompts_sha256:
+    forecast_card/v1: 0217413f9f4f88c7286ff56fe851d5848e04c810d98f6b161b37833b92c3403b
+    trial_recognition/v1: 859524fbd3fb6758514ff85f5f53c6b466f2ac63c1ead6dad4d56de5aaaa1cb0
+    trial_recall/v1: a47af51bea6978175f758a4ab3624aaeb29ad73f6a1f146b3bfd23cccf11dae5
+    card_paraphrase/v1: aee27faf09bdb57809cbb2cec76a10a0114eb73836896d1b24eb8a86ba4eb82a
+primary:
+  part: late (100 pairs)
+  measure: AUROC
+  comparison: method minus base
+  interval: 95% by drawing whole pairs, 2000 draws, the same pairs for both arms
+  decision: the method helps if the interval lies above 0 on 200 points of the late part; the same count on the 88 late pairs without any objection is printed beside it
+  can_be_seen: a gain of about 0.08 with a power of 0.7-0.9 (from 0.70; correlation of the arms 0.6-0.8)
+secondary: [length minus base, method minus length, method_tier0 minus method, method_tier0 minus tier0, balanced accuracy at 0.5, Brier, calibration, pairs in the right order]
+memory:
+  part: early pairs whose two results came out by 2024-09-30 (93 of 100) against the late part
+  comparisons: [with_id, with_title, with_sponsor, with_all, masked, layout, reworded]
+  measure: gain of AUROC over the blind card in the early part minus the same gain in the late part
+sensitivity: [without_NCT01601847, no_objection, one_blind_family, both_blind_families]
+# ---- the plan that `forecast estimate` counts
+price: {in: 1.25, out: 10.0, source: "openrouter.ai/api/v1/models, openai/gpt-5.1-20251113, read 2026-12-26", unit: USD per million tokens}
+output_tokens: {low: 700, middle: 2000, high: 5000}      # an assumption with the reasoning; the technical check measures it
+context_tokens: 350                                      # ten titles of Tier 0, an assumption
+runs:
+  - {name: technical check on reserve cards, stage: "0", part: all, cards: 20, arms: [base, length, method, recognise, recall], variants: [card], repeats: 1}
+  - {name: forecast on the late part, stage: "1", part: late, arms: [base, length, method], variants: [card], repeats: 3}
+  - {name: the same blind card in the early part, stage: "2", part: early, arms: [base], variants: [card], repeats: 3}
+  - {name: names added, stage: "2", part: all, arms: [base], variants: [with_id, with_title], repeats: 3}
+  - {name: recognition by the blind card, stage: "2", part: all, arms: [recognise], variants: [card], repeats: 1}
+  - {name: recall by the blind card and by the name, stage: "2", part: all, arms: [recall], variants: [card, only_identity], repeats: 1}
+  - {name: strict card and other layout, stage: "3", part: all, arms: [base], variants: [masked, layout], repeats: 3}
+  - {name: reworded card, stage: "3", part: all, arms: [base], variants: [reworded], repeats: 3}
+  - {name: sponsor and all names, stage: "3", part: all, arms: [base], variants: [with_sponsor, with_all], repeats: 3}
+  - {name: Tier 0, stage: "4", part: late, arms: [tier0, method_tier0], variants: [card], repeats: 3}

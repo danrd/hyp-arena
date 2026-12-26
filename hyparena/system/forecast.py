@@ -1,9 +1,10 @@
-"""Forecasts of registered trials from cards: the same card alone, with the graph, with Tier 0, with both, and with identifying fields added.
+"""Forecasts of registered trials from cards: the same card alone, with the graph, with Tier 0, with both, with the review of the plan that our method makes, and with identifying fields added.
 
     python -m hyparena.system.forecast check    --cases CASES                                        # what may be asked, and why the rest may not
     python -m hyparena.system.forecast context  --cases CASES --release ID --parts rows,literature --out CONTEXT      # what the graph and Tier 0 give for each card; KNOWLEDGE_CMD
     python -m hyparena.system.forecast run      --cases CASES --context CONTEXT --out DIR --arms base,graph,tier0,graph_tier0 --variants card,with_title [--config C]
-    python -m hyparena.system.forecast score    --cases CASES --key KEY --run DIR
+    python -m hyparena.system.forecast score    --cases CASES --key KEY --run DIR [--sets SETS] [--numbers NUMBERS]
+    python -m hyparena.system.forecast estimate --cases CASES --plan PLAN                            # requests, tokens and money of a plan, without a model
 
 Two files, so that the program that asks never holds the answers:
     CASES  {code, card, card_version, basis: {kind, date}, first_result, identity: {title, sponsor, registry_id}, masked}
@@ -15,37 +16,55 @@ Two files, so that the program that asks never holds the answers:
   the service hides the trial of this card and what is linked to it (docs/spec/knowledge-system.md, 5.6).
 - The arms are ablations: they differ only in the parts of the context (`ARMS`). Every part is asked once per card, kept as a row of its own and
   handed unchanged to each arm that uses it. An arm whose part failed is not asked; the other arms are.
+- `method` adds the review of the plan (the seven factors of `protocol_review/v1` and the precision that code computes from the planned enrolment) and no
+  outside knowledge. `length` asks for as much text about seven neutral items: it separates the criteria from the longer task.
+- `recognise` and `recall` are not forecasts. Each is a request of its own, so that no forecast is asked together with "do you know this trial".
 - The variants with identity are controls of memorisation, not forecasts. `card` is the forecast. `masked` is the card without calendar years and
-  places (`masked` of CASES); a card that has none there is asked in the same words.
+  places (`masked` of CASES); a card that has none there is asked in the same words. `layout` holds the same strings in another order and without JSON;
+  `reworded` is the same content in other words (`reworded` of CASES, admitted by `hyparena/system/forecast_reword.py`).
 - Finding nothing leaves the prompt of `base` word for word. The count shows such points apart: they say nothing of the source.
-- A failed or unreadable answer is an error. It is asked again by a second start and is never a probability.
+- A failed or unreadable answer is an error. It is asked again by a second start and is never a probability. After `ATTEMPTS` failures it stays missing.
 - Late and early points are never pooled. A pair counts only when both of its points are answered.
 
-Without --config the answers come from a stand-in that calls no model. The prompt and the way the context enters are drafts (docs/spec/forecast-contour.md).
+Without --config the answers come from a stand-in that calls no model. The protocol is docs/spec/forecast-contour.md.
 """
 from __future__ import annotations
 
 import argparse
 from collections import Counter, defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import random
 import re
 
+import numpy as np
+
 from hyparena.llm.client import Reply, estimate_tokens
 from hyparena.llm.prompts import PROMPTS_DIR, render
-from hyparena.llm.structured import parse_json
-from hyparena.system.backtest import auc
 
-TEMPLATE = ("forecast_card", "v0")
-ARMS = {"base": (), "graph": ("rows",), "tier0": ("literature",), "graph_tier0": ("rows", "literature")}
+TEMPLATE = ("forecast_card", "v1")
+ARMS = {"base": (), "graph": ("rows",), "tier0": ("literature",), "graph_tier0": ("rows", "literature"), "length": (), "method": (), "method_tier0": ("literature",),
+        "method_graph": ("rows",), "recognise": (), "recall": ()}
+BLOCK = {"length": "length", "method": "method", "method_tier0": "method", "method_graph": "method"}
+PROBES = {"recognise": ("trial_recognition", "v1"), "recall": ("trial_recall", "v1")}      # not forecasts: asked and counted apart
 PARTS = ("rows", "literature")
-ABLATIONS = (("base", "graph"), ("base", "tier0"), ("base", "graph_tier0"), ("graph", "graph_tier0"), ("tier0", "graph_tier0"))
+ABLATIONS = (("base", "graph"), ("base", "tier0"), ("base", "graph_tier0"), ("graph", "graph_tier0"), ("tier0", "graph_tier0"),
+             ("base", "length"), ("base", "method"), ("length", "method"), ("method", "method_tier0"), ("tier0", "method_tier0"), ("base", "method_tier0"), ("method", "method_graph"))
 IDENTITY = ("title", "sponsor", "registry_id")
 VARIANTS = {"card": (), "with_title": ("title",), "with_all": IDENTITY, "all_but_title": ("sponsor", "registry_id"),
-            "all_but_sponsor": ("title", "registry_id"), "all_but_id": ("title", "sponsor"), "masked": ()}
+            "all_but_sponsor": ("title", "registry_id"), "all_but_id": ("title", "sponsor"), "masked": (),
+            "with_id": ("registry_id",), "with_sponsor": ("sponsor",), "only_identity": ("title", "registry_id"), "layout": (), "reworded": ()}
+LEVELS = {"method": {"endpoint_snr": ("low", "medium", "high"), "add_on_ceiling": ("yes", "unclear", "no"), "time_window": ("short", "unclear", "adequate"),
+                     "power_realism": ("underpowered", "unclear", "adequate"), "population_enrichment": ("heterogeneous", "unclear", "enriched"),
+                     "delivery": ("doubtful", "unclear", "likely", "not_applicable"), "bias_room": ("low", "some", "high")},
+          "length": {"outcome_type": ("measurement", "event", "report"), "comparator_type": ("inactive", "active", "care", "unclear"), "time_unit": ("hours_or_days", "weeks", "months_or_years", "unclear"),
+                     "enrollment_size": ("below_100", "100_to_499", "500_or_more", "unclear"), "age_group": ("children", "adults", "both", "unclear"),
+                     "intervention_kind": ("drug", "device_or_procedure", "behaviour", "other"), "masking_level": ("none", "single", "double_or_more")}}
+ATTEMPTS = 3
 LATE_FROM = "2025-01-01"
 NUMBER = re.compile(r"\bNCT\W{0,3}\d{6,}|\bISRCTN\W?\d{6,}|\b(?:ChiCTR|DRKS|ACTRN|jRCT|UMIN|KCT|CTRI|IRCT|NTR)[\w/-]*\d{4,}|\b20\d\d-\d{6}-\d\d\b|\b20\d\d-5\d{5}-\d\d\b|\bU1111-\d+", re.I)
 LINK = re.compile(r"https?:|www\.|\w@\w+\.\w", re.I)
@@ -87,7 +106,7 @@ def first_day(value) -> str | None:
 
 def refusal(case: dict) -> str | None:
     """Why the card may not be asked, or None. The reason is written down; the point is not dropped in silence."""
-    if set(case) - {"code", "card", "card_version", "basis", "first_result", "identity", "masked"}:
+    if set(case) - {"code", "card", "card_version", "basis", "first_result", "identity", "masked", "reworded"}:
         return "foreign_field"                                            # a label or a pair does not belong in this file
     seen, result = full_day((case.get("basis") or {}).get("date")), first_day(case.get("first_result"))
     if not seen:
@@ -96,7 +115,7 @@ def refusal(case: dict) -> str | None:
         return "no_date_of_first_result"
     if not seen < result:
         return "card_not_before_first_result"
-    text = json.dumps([case["card"], case.get("masked")], ensure_ascii=False)
+    text = json.dumps([case["card"], case.get("masked"), case.get("reworded")], ensure_ascii=False)
     if NUMBER.search(text) or LINK.search(text):
         return "identifier_in_card"
     return None
@@ -229,12 +248,52 @@ def context_text(items: list[dict]) -> str:
     return re.sub(r"(?:https?:|www\.)\S+|\S+@\S+\.\w+", "[link]", NUMBER.sub("[number]", "\n".join(out)))
 
 
-def prompt(case: dict, variant: str, items: list[dict] = ()) -> str:
-    card = case["masked"] if variant == "masked" else case["card"]
-    plan = {k: v for k, v in card.items() if k != "code"}
+def precision(card: dict) -> dict | None:
+    """What the planned enrolment can show, by the formula and the classes of the method (`precision_diagnostic`, hyparena/scoring/v3_extra.py)."""
+    d, arms = card.get("design") or {}, max(2, len(card.get("arms") or []))
+    n = d.get("planned_enrollment")
+    if type(n) is not int or n < 4:
+        return None
+    paired = "crossover" in str(d.get("model")).lower()
+    unit = n if paired else n // arms
+    smallest = round(2.80 * (1 / math.sqrt(unit) if paired else math.sqrt(2 / unit)), 2)
+    return dict(n=n, arms=arms, paired=paired, unit=unit, smallest=smallest, grade="high" if smallest <= .35 else "moderate" if smallest <= .65 else "coarse" if smallest <= 1 else "low")
+
+
+def computed(card: dict, block: str) -> str:
+    """The line that code adds to the task. For the neutral task it says as much and holds no judgement."""
+    if block == "length":
+        lines = [len(x) for x in (str((card.get("population") or {}).get("eligibility") or "").split("\n"), card.get("interventions") or [], card.get("secondary_outcomes") or [])]
+        return (f"Computed from the plan by a program: {lines[0]} lines of eligibility, {lines[1]} interventions, {max(2, len(card.get('arms') or []))} groups and {lines[2]} secondary outcomes are listed. "
+                "The numbers count what is written in the plan and nothing else: a long plan is not a better or a worse one, and a list may be shorter than the full protocol.")
+    p = precision(card)
+    if not p:
+        return "Planned precision could not be computed: the plan does not state the number of participants."
+    who = f"{p['n']} participants, each in every group" if p["paired"] else f"{p['n']} participants in {p['arms']} groups, equal groups assumed, about {p['unit']} in each"
+    return (f"Planned precision, computed from the plan by a program: {who}; a true standardised difference of {p['smallest']:.2f} would be found with 80% power (precision: {p['grade']}). "
+            "This does not hold for groups randomised as clusters, and for a time to an event the number of events decides.")
+
+
+def layout(value, name: str = "", level: int = 0) -> str:
+    """The same strings without JSON: fields in the opposite order, lists in their own."""
+    pad, title = "  " * level, name.replace("_", " ")
+    if isinstance(value, dict):
+        return "\n".join([*([f"{pad}{title}:"] if name else []), *(layout(v, k, level + bool(name)) for k, v in reversed(list(value.items())))])
+    if isinstance(value, list):
+        return "\n".join([f"{pad}{title}:", *(layout(v, f"{title} {i}" if isinstance(v, dict) else "", level + 1) for i, v in enumerate(value, 1))])
+    return f"{pad}{title + ': ' if name else '- '}{value}"
+
+
+def prompt(case: dict, variant: str, items: list[dict] = (), arm: str = "base") -> str:
+    card = case[variant] if variant in ("masked", "reworded") else case["card"]
+    plan = {} if variant == "only_identity" else {k: v for k, v in card.items() if k != "code"}
     if extra := {f: (case.get("identity") or {}).get(f) for f in VARIANTS[variant]}:
         plan = {"trial": extra, **plan}
-    return render(*TEMPLATE, plan=json.dumps(plan, ensure_ascii=False, indent=1), context=context_text(items))
+    text = layout(plan) if variant == "layout" else json.dumps(plan, ensure_ascii=False, indent=1)
+    if arm in PROBES:
+        return render(*PROBES[arm], plan=text)
+    block = BLOCK.get(arm)
+    return render(*TEMPLATE, plan=text, context=context_text(items), block=block, computed=computed(card, block) if block else "")
 
 
 # ---- asking
@@ -247,17 +306,51 @@ class StandIn:
     def call(self, *, role, family, prompt, avoid=frozenset()):
         self.calls += 1
         p = int(sha(prompt)[:4], 16) / 0xFFFF
-        text = json.dumps(dict(probability=round(p, 3), recognised="no", knows_result="no", reason="stand-in"))
+        if '"remembers"' in prompt:
+            said = dict(remembers="no", direction=None, measure=None, estimate=None, low=None, high=None)
+        elif '"recognised"' in prompt:
+            said = dict(recognised="no", registry_id="", acronym="", title="", sponsor="")
+        else:
+            block = next((b for b, levels in LEVELS.items() if f'"{next(iter(levels))}"' in prompt), None)
+            said = {**(dict(factors={k: dict(level=v[0], quote="") for k, v in LEVELS[block].items()}) if block else {}), "probability": round(p, 2), "reason": "stand-in"}
+        text = json.dumps(said)
         return Reply(text=text, family=family, model_id="stand-in", tokens_in=estimate_tokens(prompt), tokens_out=estimate_tokens(text))
 
 
-def read_answer(text: str) -> dict:
-    v = parse_json(text) or {}
+def one_object(text: str) -> dict:
+    """The reply must be one JSON object. Only a code fence around it is forgiven; text around it, a second object or a repeated key is not."""
+    def once(pairs):
+        if len({k for k, _ in pairs}) != len(pairs):
+            raise ValueError("a key is given twice")
+        return dict(pairs)
+    value = json.loads(re.sub(r"^```(?:json)?\s*\n(.*)\n```$", r"\1", text.strip(), flags=re.S), object_pairs_hook=once)
+    if not isinstance(value, dict):
+        raise ValueError("not an object")
+    return value
+
+
+def read_answer(text: str, arm: str = "base") -> dict:
+    """The fixed parser, one for all arms. Only the probability decides whether a forecast is read: faults of the review are written down and lose nothing,
+    or the arms with more to write would lose more points."""
+    v = one_object(text)
+    if arm == "recognise":
+        if v.get("recognised") not in ("yes", "no"):
+            raise ValueError("recognised: yes or no")
+        return dict(recognised=v["recognised"], said={k: str(v.get(k) or "") for k in ("registry_id", "acronym", "title", "sponsor")})
+    if arm == "recall":
+        if v.get("remembers") not in ("yes", "no"):
+            raise ValueError("remembers: yes or no")
+        number = lambda x: float(x) if type(x) in (int, float) and math.isfinite(x) else None      # noqa: E731
+        return dict(remembers=v["remembers"], direction=v.get("direction") if v.get("direction") in ("benefit", "no_benefit") else None, numbers={k: number(v.get(k)) for k in ("estimate", "low", "high")})
     p = v.get("probability")
-    if isinstance(p, bool) or not isinstance(p, (int, float)) or not 0 <= p <= 1:
+    if type(p) not in (int, float) or not 0 <= p <= 1:
         raise ValueError(f"no probability in the answer: {str(p)[:40]}")
-    said = {k: v.get(k) if v.get(k) in ("yes", "no") else None for k in ("recognised", "knows_result")}
-    return dict(probability=float(p), **said)
+    out = dict(probability=float(p))
+    if block := BLOCK.get(arm):
+        said = v.get("factors") if isinstance(v.get("factors"), dict) else {}
+        level = lambda k: said[k].get("level") if isinstance(said.get(k), dict) else None      # noqa: E731
+        out["factors"] = {k: level(k) if level(k) in allowed else None for k, allowed in LEVELS[block].items()}
+    return out
 
 
 def tasks(cases, arms, variants, repeats):
@@ -288,7 +381,7 @@ def latest(rows: list[dict]) -> dict[tuple, dict]:
 
 
 def run(cases: list[dict], out: Path, *, arms=("base",), variants=("card",), repeats: int = 1, graph: list[dict] | None = None, release: str | None = None,
-        client=None, model: dict | None = None, accept: tuple[str, ...] = ("stand-in",)) -> dict:
+        client=None, model: dict | None = None, accept: tuple[str, ...] = ("stand-in",), workers: int = 1) -> dict:
     """Ask everything that has no answer yet. The manifest is fixed by the first start; a start with other inputs is refused."""
     if bad := [x for x in (*arms, *variants) if x not in (*ARMS, *VARIANTS)]:
         raise Refused(f"unknown: {bad}")
@@ -299,8 +392,8 @@ def run(cases: list[dict], out: Path, *, arms=("base",), variants=("card",), rep
     if need and (not release or {g["release"] for g in given.values()} != {release} or {p for _, p in given} != set(need)):
         raise Refused(f"these arms need a context with {need}, made on the release that is named")
     manifest = dict(
-        contour="forecast-1", model=model or {"model": "stand-in"}, accept=sorted(accept), arms=list(arms), variants=list(variants), repeats=repeats,
-        prompt=dict(template="/".join(TEMPLATE), sha256=sha((PROMPTS_DIR / TEMPLATE[0] / f"{TEMPLATE[1]}.j2").read_text(encoding="utf-8"))),
+        contour="forecast-2", model=model or {"model": "stand-in"}, accept=sorted(accept), arms=list(arms), variants=list(variants), repeats=repeats,
+        prompt={"/".join(x): sha((PROMPTS_DIR / x[0] / f"{x[1]}.j2").read_text(encoding="utf-8")) for x in sorted({PROBES.get(a, TEMPLATE) for a in arms})},
         code_sha256=sha(Path(__file__).read_text(encoding="utf-8")), cases=len(cases), cases_sha256=sha(sorted(cases, key=lambda c: c["code"])),
         card_versions=dict(sorted(Counter(c["card_version"] for c in cases).items())),
         context=dict(release=release, sha256={p: sha([g for k, g in sorted(given.items()) if k[1] == p]) for p in need}) if need else None)
@@ -316,46 +409,60 @@ def run(cases: list[dict], out: Path, *, arms=("base",), variants=("card",), rep
         place.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     have, by = latest(read_rows(path)), {c["code"]: c for c in cases}
     why, stopped = {c["code"]: refusal(c) for c in cases}, None
-    with path.open("a", encoding="utf-8", newline="\n") as f:
-        for key in tasks(cases, arms, variants, repeats):
-            if key in have and have[key]["status"] != "error":
-                continue
-            code, arm, variant, repeat = key
-            case, found = by[code], [given.get((code, p)) for p in ARMS[arm]]
-            row = dict(code=code, arm=arm, variant=variant, repeat=repeat, attempt=have[key]["attempt"] + 1 if key in have else 1, card_version=case["card_version"],
-                       card_sha256=sha(case["card"]), as_of=(case.get("basis") or {}).get("date"), at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
-            skip = why[code] or next((f"no_{x}" for x in VARIANTS[variant] if not (case.get("identity") or {}).get(x)), None)
-            if variant == "masked" and not skip and not case.get("masked"):
-                skip = "no_masked_card"
-            if found and not skip:
-                row["context"] = {p: dict(release=release, sha256=sha(g), status=g["status"], items=len(g["items"])) if g else None for p, g in zip(ARMS[arm], found)}
-                if lost := [p for p, g in zip(ARMS[arm], found) if not g or g["status"] != "ok"]:
-                    skip = "no_context_" + "_".join(lost)                  # never a silent forecast without a part of the arm
-                elif any((g["as_of"], g["card_sha256"]) != (row["as_of"], row["card_sha256"]) for g in found):
-                    raise Refused(f"{code}: the context was asked for another date or card")
-            if skip:
-                row.update(status="skipped", why=skip)
-            else:
-                items = merged(found)
-                text = prompt(case, variant, items)
-                row.update(prompt_sha256=sha(text), items=len(items))
-                try:
-                    reply = client.call(role="forecast", family=(model or {}).get("family", "stand-in"), prompt=text)
-                    row.update(model_id=reply.model_id, tokens_in=reply.tokens_in, tokens_out=reply.tokens_out, seconds=round(reply.seconds, 1))
-                    if reply.error or not reply.text.strip():
-                        raise ValueError(reply.error or "empty answer")
-                    row["answer"] = reply.text
-                    if reply.model_id not in accept:
-                        raise ValueError(f"answered by another model: {reply.model_id}")
-                    row.update(status="ok", **read_answer(reply.text))
-                except Exception as e:  # noqa: BLE001 - every failure is written down as a failure
-                    row.update(status="error", why=f"{type(e).__name__}: {e}"[:300])
-                    if type(e).__name__ == "CallCapExceeded":
-                        stopped = str(e)
-                        break                                              # the point was not asked: it is left for the next start
-            f.write(json.dumps(row, ensure_ascii=False) + "\n")
-            f.flush()
-            have[key] = row
+
+    def prepared(key) -> tuple[dict, str | None]:
+        """The row of a task and its prompt, or None when it is not to be asked."""
+        code, arm, variant, repeat = key
+        case, found = by[code], [given.get((code, p)) for p in ARMS[arm]]
+        row = dict(code=code, arm=arm, variant=variant, repeat=repeat, attempt=have[key]["attempt"] + 1 if key in have else 1, card_version=case["card_version"],
+                   card_sha256=sha(case["card"]), as_of=(case.get("basis") or {}).get("date"), at=datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        skip = why[code] or next((f"no_{x}" for x in VARIANTS[variant] if not (case.get("identity") or {}).get(x)), None)
+        if variant in ("masked", "reworded") and not skip and not case.get(variant):
+            skip = f"no_{variant}_card"
+        if found and not skip:
+            row["context"] = {p: dict(release=release, sha256=sha(g), status=g["status"], items=len(g["items"])) if g else None for p, g in zip(ARMS[arm], found)}
+            if lost := [p for p, g in zip(ARMS[arm], found) if not g or g["status"] != "ok"]:
+                skip = "no_context_" + "_".join(lost)                      # never a silent forecast without a part of the arm
+            elif any((g["as_of"], g["card_sha256"]) != (row["as_of"], row["card_sha256"]) for g in found):
+                raise Refused(f"{code}: the context was asked for another date or card")
+        if skip:
+            return dict(row, status="skipped", why=skip), None
+        items = merged(found)
+        text = prompt(case, variant, items, arm)
+        return dict(row, prompt_sha256=sha(text), items=len(items)), text
+
+    def asked(task) -> tuple[dict, str | None]:
+        """(row, why the run must stop). Every failure is written down as a failure."""
+        row, text = task
+        if text is None:
+            return row, None
+        try:
+            reply = client.call(role=row["arm"] if row["arm"] in PROBES else "forecast", family=(model or {}).get("family", "stand-in"), prompt=text)
+            row.update(model_id=reply.model_id, tokens_in=reply.tokens_in, tokens_out=reply.tokens_out, seconds=round(reply.seconds, 1))
+            if reply.error or not reply.text.strip():
+                raise ValueError(reply.error or "empty answer")
+            row["answer"] = reply.text
+            if reply.model_id not in accept:
+                raise ValueError(f"answered by another model: {reply.model_id}")
+            row.update(status="ok", **read_answer(reply.text, row["arm"]))
+        except Exception as e:  # noqa: BLE001
+            row.update(status="error", why=f"{type(e).__name__}: {e}"[:300])
+            if type(e).__name__ == "CallCapExceeded":
+                return row, str(e)
+        return row, None
+    left = [k for k in tasks(cases, arms, variants, repeats) if k not in have or have[k]["status"] == "error" and have[k]["attempt"] < ATTEMPTS]
+    with path.open("a", encoding="utf-8", newline="\n") as f, ThreadPoolExecutor(workers) as pool:
+        for i in range(0, len(left), workers):
+            keys = left[i:i + workers]
+            for key, (row, stop) in zip(keys, pool.map(asked, [prepared(k) for k in keys])):
+                if stop:
+                    stopped = stop                                         # the point was not asked: it is left for the next start
+                    continue
+                f.write(json.dumps(row, ensure_ascii=False) + "\n")
+                f.flush()
+                have[key] = row
+            if stopped:
+                break
     every = tasks(cases, arms, variants, repeats)
     state = Counter(have[t]["status"] if t in have else "not_asked" for t in every)
     return dict(tasks=len(every), **state, why=dict(Counter(have[t]["why"] for t in every if t in have and have[t]["status"] == "skipped")), stopped=stopped)
@@ -400,19 +507,81 @@ def verdict(value: dict, two: dict) -> float:
     return 1.0 if one > zero else .5 if one == zero else 0.0
 
 
+def measures(one, zero) -> dict:
+    """AUROC, balanced accuracy at one half and Brier score of the points with benefit (`one`) and without (`zero`); the last axis holds the points."""
+    one, zero = np.asarray(one, float), np.asarray(zero, float)
+    a, b = one[..., :, None], zero[..., None, :]
+    right = lambda x, up: (x > .5 if up else x < .5).mean(-1) + (x == .5).mean(-1) / 2      # noqa: E731
+    return dict(auroc=(a > b).mean((-1, -2)) + (a == b).mean((-1, -2)) / 2, balanced_accuracy=(right(one, True) + right(zero, False)) / 2, brier=(((1 - one) ** 2).mean(-1) + (zero ** 2).mean(-1)) / 2)
+
+
+def resampled(value: dict, pairs: dict, draws: int) -> dict:
+    """The measures on `draws` samples of whole pairs. The same seed gives the same pairs to every run, so two runs on the same pairs may be subtracted."""
+    pick = np.random.default_rng(0).integers(0, len(pairs), (draws, len(pairs)))
+    one, zero = (np.array([value[t[i]] for t in pairs.values()]) for i in (1, 0))
+    parts = [measures(one[p], zero[p]) for p in np.array_split(pick, max(1, draws // 250))]
+    return {k: np.concatenate([p[k] for p in parts]) for k in parts[0]}
+
+
+def middle(sample) -> list[float]:
+    return [round(float(x), 4) for x in np.quantile(sample, [.025, .975])]
+
+
+def calibration(one: list[float], zero: list[float]) -> dict:
+    """Said against seen. Half of the points have benefit by the design of the benchmark, so the level says how the model stands to this half, not to real trials."""
+    p, y = np.array([*one, *zero], float), np.array([1] * len(one) + [0] * len(zero))
+    box = np.minimum((p * 5).astype(int), 4)
+    bins = [dict(said=f"{i / 5:.1f}-{(i + 1) / 5:.1f}", points=int((box == i).sum()), mean_said=round(float(p[box == i].mean()), 3), seen=round(float(y[box == i].mean()), 3)) for i in range(5) if (box == i).any()]
+    x, w = np.log(np.clip(p, .01, .99) / (1 - np.clip(p, .01, .99))), np.zeros(2)
+    X = np.stack([np.ones_like(x), x], 1)
+    for _ in range(50):                                                   # logistic fit; a small ridge keeps it finite when the points are separated
+        q = 1 / (1 + np.exp(-X @ w))
+        w = w + np.linalg.solve((X * (q * (1 - q))[:, None]).T @ X + 1e-3 * np.eye(2), X.T @ (y - q) - 1e-3 * w)
+    return dict(mean_said=round(float(p.mean()), 4), seen=round(float(y.mean()), 4), expected_error=round(sum(b["points"] * abs(b["mean_said"] - b["seen"]) for b in bins) / len(p), 4),
+                intercept=round(float(w[0]), 3), slope=round(float(w[1]), 3), bins=bins)
+
+
 def accuracy(value: dict, pairs: dict, draws: int) -> dict:
     won, one, zero = [verdict(value, t) for t in pairs.values()], [value[t[1]] for t in pairs.values()], [value[t[0]] for t in pairs.values()]
-    return dict(pairs=len(won), pairs_right=round(sum(won) / len(won), 4) if won else None, interval=interval(won, draws), ties=won.count(.5), auroc=round(auc(one, zero), 4) if won else None,
-                brier=round(sum([(1 - a) ** 2 for a in one] + [b ** 2 for b in zero]) / (2 * len(won)), 4) if won else None)
+    if not won:
+        return dict(pairs=0, pairs_right=None, interval=None, ties=0, auroc=None, balanced_accuracy=None, brier=None, intervals=None, calibration=None)
+    return dict(pairs=len(won), pairs_right=round(sum(won) / len(won), 4), interval=interval(won, draws), ties=won.count(.5), **{k: round(float(v), 4) for k, v in measures(one, zero).items()},
+                intervals={k: middle(v) for k, v in resampled(value, pairs, draws).items()} if len(won) >= 10 else None, calibration=calibration(one, zero))
 
 
 def difference(x: dict, y: dict, pairs: dict, draws: int) -> dict:
     d = [verdict(y, t) - verdict(x, t) for t in pairs.values()]
-    return dict(pairs=len(d), difference=round(sum(d) / len(d), 4) if d else None, interval=interval(d, draws), better=sum(v > 0 for v in d), worse=sum(v < 0 for v in d), same=sum(v == 0 for v in d))
+    out = dict(pairs=len(d), difference=round(sum(d) / len(d), 4) if d else None, interval=interval(d, draws), better=sum(v > 0 for v in d), worse=sum(v < 0 for v in d), same=sum(v == 0 for v in d))
+    if d:
+        a, b = (measures([v[t[1]] for t in pairs.values()], [v[t[0]] for t in pairs.values()]) for v in (x, y))
+        many = [resampled(v, pairs, draws) for v in (x, y)] if len(d) >= 10 else None
+        out["measures"] = {k: dict(difference=round(float(b[k] - a[k]), 4), interval=middle(many[1][k] - many[0][k]) if many else None) for k in a}
+    return out
 
 
-def score(cases: list[dict], key: list[dict], rows: list[dict], *, repeats: int, cutoff: str, draws: int = 2000, drop=frozenset()) -> dict:
-    """Pairs with a point in the run. Late and early apart. A point answered in only some of its repeats is missing.
+def memory(value: dict, early: dict, late: dict, draws: int) -> dict:
+    """What an added name changes in the early points beyond what it changes in the late ones. In the late points it cannot bring back a result, only
+    knowledge about the field and the sponsor. The two parts hold other trials, so a rest is a sign of memory and not its measure."""
+    out = {}
+    for x in value:
+        if x[0] != "base" or x[1] == "card" or ("base", "card") not in value:
+            continue
+        gain, many = {}, {}
+        for part, pairs in (("early", early), ("late", late)):
+            both = {p: t for p, t in pairs.items() if all(c in value[r] for c in t.values() for r in (x, ("base", "card")))}
+            if len(both) < 10:
+                break
+            of = lambda r: measures([value[r][t[1]] for t in both.values()], [value[r][t[0]] for t in both.values()])["auroc"]      # noqa: B023, E731
+            gain[part], many[part] = float(of(x) - of(("base", "card"))), resampled(value[x], both, draws)["auroc"] - resampled(value["base", "card"], both, draws)["auroc"]
+        if len(gain) == 2:
+            late_too = np.random.default_rng(1).permutation(many["late"])      # the parts are drawn independently
+            out[x[1]] = dict(auroc_gain_early=round(gain["early"], 4), auroc_gain_late=round(gain["late"], 4), early_beyond_late=round(gain["early"] - gain["late"], 4), interval=middle(many["early"] - late_too))
+    return out
+
+
+def score(cases: list[dict], key: list[dict], rows: list[dict], *, repeats: int, cutoff: str, draws: int = 2000, drop=frozenset(), only=None) -> dict:
+    """Pairs with a point in the run, or only those named in `only`. Late and early apart. A point answered in only some of its repeats is missing.
+    Some early results came out after the cutoff of the model: `early_before_cutoff` is the early part without their pairs, and memory is judged on it.
 
     `runs`          every run on its own pairs, with what is missing; runs with other pairs are not to be compared here
     `common_pairs`  the arms of the forecast on the pairs that all of them have: the table of the ablation
@@ -421,6 +590,7 @@ def score(cases: list[dict], key: list[dict], rows: list[dict], *, repeats: int,
                     pairs whose prompt changed (the effect of the source) and did not (the noise of the model)
     """
     point, answers, prompts, items = check_key(cases, key, cutoff), defaultdict(dict), defaultdict(dict), defaultdict(dict)
+    rows = [r for r in rows if r["arm"] not in PROBES]
     for (code, arm, variant, repeat), r in latest(rows).items():
         if r["status"] == "ok":
             answers[arm, variant][code, repeat] = r["probability"]
@@ -430,11 +600,14 @@ def score(cases: list[dict], key: list[dict], rows: list[dict], *, repeats: int,
     pairs, asked = defaultdict(dict), {r["code"] for r in rows}
     for k in point.values():
         pairs[k["part"], k["pair"]][k["label"]] = k["code"]
-    pairs = {p: two for p, two in pairs.items() if asked & set(two.values()) and not drop & set(two.values())}
+    pairs = {p: two for p, two in pairs.items() if asked & set(two.values()) and not drop & set(two.values()) and (only is None or p[1] in only)}
     compared = [(x, y) for x in runs for y in runs if (x[0], y[0]) in ABLATIONS and x[1] == y[1] or x[1] == "card" != y[1] and x[0] == y[0]]
-    out = {}
-    for part in ("late", "early"):
-        mine = {p: two for (q, p), two in sorted(pairs.items(), key=str) if q == part}
+    out, first = {}, {c["code"]: first_day(c.get("first_result")) or "" for c in cases}
+    parts = {part: {p: two for (q, p), two in sorted(pairs.items(), key=str) if q == part} for part in ("late", "early")}
+    before = {p: t for p, t in parts["early"].items() if all(first.get(c, "") <= cutoff for c in t.values())}
+    if len(before) != len(parts["early"]):
+        parts["early_before_cutoff"] = before
+    for part, mine in parts.items():
         full = {x: {p: t for p, t in mine.items() if t[0] in value[x] and t[1] in value[x]} for x in runs}
         about, differ, cover = {}, {}, {}
         for x in runs:
@@ -457,13 +630,130 @@ def score(cases: list[dict], key: list[dict], rows: list[dict], *, repeats: int,
                 prompt_the_same=difference(value[x], value[y], {p: t for p, t in both.items() if not moved[p]}, draws))
         out[part] = dict(meaning="forecast" if part == "late" else "control of memorisation, not a forecast", runs=about,
                          common_pairs={x[0]: accuracy(value[x], common, draws) for x in arms}, coverage=cover, differences=differ)
+    if found := memory(value, before, parts["late"], draws):
+        out["memory"] = found
     return out
+
+
+# ---- what the model remembers, asked apart from the forecasts
+
+def words(text) -> set[str]:
+    return {w for w in re.findall(r"[a-z0-9]+", str(text or "").casefold()) if len(w) > 3}
+
+
+def same_number(x: float | None, truth: float | None) -> bool:
+    """Equal at the decimals of the rougher one, whatever the sign: a difference may be told from either side."""
+    if x is None or truth is None:
+        return False
+    decimals = lambda v: len(f"{abs(v):.6f}".rstrip("0").split(".")[1])      # noqa: E731
+    d = min(decimals(x), decimals(truth))
+    return abs(abs(x) - abs(truth)) <= .5 * 10 ** -d + 1e-9
+
+
+def recalled(said: dict, truth: dict) -> bool:
+    """The estimate and at least one end of the interval."""
+    return same_number(said.get("estimate"), truth.get("estimate")) and (same_number(said.get("low"), truth.get("low")) or same_number(said.get("high"), truth.get("high")))
+
+
+def proof(row: dict, case: dict, truth: dict | None) -> dict:
+    """What the answer proves, whatever the model says of itself."""
+    who = case.get("identity") or {}
+    if row["arm"] == "recognise":
+        said, a, b = row["said"], words(row["said"]["title"]), words(who.get("title"))
+        digits = lambda v: re.sub(r"\D", "", str(v or "")).lstrip("0")      # noqa: E731
+        return dict(says=row["recognised"] == "yes", number=bool(digits(said["registry_id"])) and digits(said["registry_id"]) == digits(who.get("registry_id")), title=bool(a and b) and len(a & b) / len(a | b) >= .6,
+                    sponsor=bool(words(said["sponsor"]) & words(who.get("sponsor"))))
+    return dict(says=row["remembers"] == "yes", numbers=bool(truth) and recalled(row["numbers"], truth))
+
+
+def probes(cases: list[dict], key: list[dict], rows: list[dict], numbers: list[dict], cutoff: str) -> tuple[dict, set[str]]:
+    """(counts by probe and part, codes that the model was proved to know). The late part is the control: no result can be remembered there, so what is
+    found in it is chance, or shows that the model knows more than its stated cutoff. `numbers_by_chance` compares each answer with the results of all other trials."""
+    point, by, truth = check_key(cases, key, cutoff), {c["code"]: c for c in cases}, {n["code"]: n for n in numbers}
+    out, known = {}, set()
+    for (code, arm, variant, _), r in sorted(latest(rows).items()):
+        if arm not in PROBES or r["status"] != "ok" or code not in point:
+            continue
+        part = "late" if point[code]["part"] == "late" else "early_before_cutoff" if (first_day(by[code]["first_result"]) or "") <= cutoff else "early_after_cutoff"
+        cell = out.setdefault(f"{arm}/{variant}", {}).setdefault(part, Counter())
+        got = proof(r, by[code], truth.get(code))
+        cell["asked"] += 1
+        cell.update({k: int(v) for k, v in got.items()})
+        if arm == "recall":
+            cell["with_a_known_number"] += code in truth
+            cell["direction_given"] += r["direction"] is not None
+            cell["direction_right"] += r["direction"] == ("benefit" if point[code]["label"] else "no_benefit")
+            others = [t for c, t in truth.items() if c != code]
+            cell["numbers_by_chance"] += sum(recalled(r["numbers"], t) for t in others) / max(1, len(others))
+        if got.get("number") or got.get("title") or got.get("numbers"):
+            known.add(code)
+    return {k: {p: {n: round(x, 3) for n, x in c.items()} for p, c in v.items()} for k, v in out.items()}, known
+
+
+def spread(rows: list[dict], key: list[dict]) -> dict:
+    """The noise of the model: how far the repeats of one request lie from each other, and how often two repeats order a pair in another way."""
+    got, pairs, out = defaultdict(dict), defaultdict(dict), {}
+    for (code, arm, variant, repeat), r in latest(rows).items():
+        if r["status"] == "ok" and "probability" in r:
+            got[arm, variant, repeat][code] = r["probability"]
+    for k in key:
+        pairs[k["pair"]][k["label"]] = k["code"]
+    for run_ in sorted({x[:2] for x in got}):
+        mine = [v for x, v in sorted(got.items()) if x[:2] == run_]
+        if len(mine) > 1:
+            both = set.intersection(*(set(v) for v in mine))
+            full = [t for t in pairs.values() if set(t.values()) <= both]
+            out["/".join(run_)] = dict(points=len(both), mean_sd=round(float(np.mean([np.std([v[c] for v in mine], ddof=1) for c in both])), 4) if both else None,
+                                       pairs_ordered_otherwise=round(sum(len({verdict(v, t) for v in mine}) > 1 for t in full) / len(full), 4) if full else None)
+    return out
+
+
+# ---- what a plan costs
+
+def estimate(cases: list[dict], plan: dict) -> dict:
+    """Requests, tokens and money of the runs of a plan. The input is counted on the real prompts; the output is an assumption of the plan until the technical check."""
+    price, out, total = plan["price"], [], Counter()
+    good = [c for c in cases if not refusal(c)]
+    for b in plan["runs"]:
+        mine = [c for c in good if b.get("part", "all") in ("all", "late" if first_day(c["first_result"]) >= LATE_FROM else "early")]
+        if b.get("cards"):
+            mine = mine[:b["cards"]]
+        row = Counter()
+        for c, arm, variant in ((c, a, v) for c in mine for a in b["arms"] for v in b["variants"]):
+            if any(not (c.get("identity") or {}).get(f) for f in VARIANTS[variant]):
+                continue
+            shown = {**c, variant: c.get(variant) or c["card"]} if variant in ("masked", "reworded") else c
+            row["requests"] += b["repeats"]
+            row["tokens_in"] += b["repeats"] * (estimate_tokens(prompt(shown, variant, arm=arm)) + (plan["context_tokens"] if ARMS[arm] else 0))
+        for k, tokens in plan["output_tokens"].items():
+            row[f"usd_{k}"] = (row["tokens_in"] * price["in"] + row["requests"] * tokens * price["out"]) / 1e6
+        total.update(row)
+        out.append(dict(name=b["name"], stage=b["stage"], **{k: round(v, 1) for k, v in row.items()}))
+    stages = {s: {k: round(sum(r[k] for r in out if r["stage"] == s), 1) for k in total} for s in dict.fromkeys(r["stage"] for r in out)}
+    return dict(runs=out, stages=stages, total={k: round(v, 1) for k, v in total.items()})
+
+
+def together(cases: list[dict], folders: list[Path]) -> tuple[dict, list[dict]]:
+    """Several runs as one: the stages of a plan are asked at different times. Another model, number of repeats, prompt or card, or a request answered twice, is refused."""
+    card, prompts, seen, out, first = {c["code"]: sha(c["card"]) for c in cases}, {}, {}, [], None
+    for d in folders:
+        m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
+        first = first or m
+        if diff := [k for k in ("contour", "model", "repeats") if m[k] != first[k]] + [k for k, v in m["prompt"].items() if prompts.setdefault(k, v) != v]:
+            raise Refused(f"{d}: another {', '.join(diff)}")
+        rows = read_rows(d / "forecasts.jsonl")
+        if bad := [r["code"] for r in rows if r["card_sha256"] != card.get(r["code"])]:
+            raise Refused(f"{d}: other cards: {bad[:5]}")
+        if twice := [k for k in latest(rows) if seen.setdefault(k, d) != d]:
+            raise Refused(f"{d}: asked also in {seen[twice[0]]}: {twice[0]}")
+        out += rows
+    return first, out
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
-    p = {n: sub.add_parser(n) for n in ("check", "context", "run", "score")}
+    p = {n: sub.add_parser(n) for n in ("check", "context", "run", "score", "estimate")}
     for x in p.values():
         x.add_argument("--cases", type=Path, required=True)
     for n in ("context", "run"):
@@ -475,11 +765,16 @@ def main(argv=None):
     p["run"].add_argument("--variants", default="card")
     p["run"].add_argument("--repeats", type=int, default=1)
     p["run"].add_argument("--codes", type=Path, help="a file with the codes of a small run")
+    p["run"].add_argument("--workers", type=int, default=1, help="requests in flight at once")
     p["run"].add_argument("--config", help="a config with one model; a paid one needs ALLOW_PAID=1 and --max-usd")
     p["run"].add_argument("--max-usd", type=float)
     p["run"].add_argument("--accept", default="", help="names under which the service may report the model")
     p["score"].add_argument("--key", type=Path, required=True)
-    p["score"].add_argument("--run", type=Path, required=True)
+    p["score"].add_argument("--run", type=Path, nargs="+", required=True, help="one run, or several with the same model, repeats, prompts and cards")
+    p["score"].add_argument("--probes", type=Path, nargs="+", default=[], help="runs with recognise and recall: what it proves to be known is counted, and its pairs are left out in a second table")
+    p["score"].add_argument("--numbers", type=Path, help="the reported results, to count what is recalled")
+    p["score"].add_argument("--sets", type=Path, help="named lists of pairs for the sensitivity tables")
+    p["estimate"].add_argument("--plan", type=Path, required=True)
     p["score"].add_argument("--cutoff", default="2024-09-30", help="up to this day the model may know results")
     a = ap.parse_args(argv)
     cases = load_cases(a.cases)
@@ -514,14 +809,23 @@ def main(argv=None):
             model = dict(family=spec[0].family, provider=spec[0].provider, model=spec[0].model, generation=gen)
             accept = tuple({spec[0].model, *filter(None, a.accept.split(","))})
         value = run(cases, a.out, arms=tuple(a.arms.split(",")), variants=tuple(a.variants.split(",")), repeats=a.repeats, release=a.release,
-                    graph=[g for p in a.context or [] for g in load(p)] or None, client=client, model=model, accept=accept)
+                    graph=[g for p in a.context or [] for g in load(p)] or None, client=client, model=model, accept=accept, workers=a.workers)
+    elif a.cmd == "estimate":
+        import yaml
+        value = estimate(cases, yaml.safe_load(a.plan.read_text(encoding="utf-8")))
     else:
-        manifest = json.loads((a.run / "manifest.json").read_text(encoding="utf-8"))
-        rows = read_rows(a.run / "forecasts.jsonl")
-        sheet = load(a.key)
-        value = dict(manifest=sha(manifest), model=manifest["model"], **score(cases, sheet, rows, repeats=manifest["repeats"], cutoff=a.cutoff))
-        knew = {r["code"] for r in latest(rows).values() if r.get("knows_result") == "yes" and r["variant"] == "card"}
-        value["without_points_whose_result_the_model_says_it_knows"] = dict(points=len(knew), **score(cases, sheet, rows, repeats=manifest["repeats"], cutoff=a.cutoff, drop=knew)) if knew else None
+        manifest, rows = together(cases, a.run)
+        sheet, numbers = load(a.key), load(a.numbers) if a.numbers else []
+        count = lambda **kw: score(cases, sheet, rows, repeats=manifest["repeats"], cutoff=a.cutoff, **kw)      # noqa: E731
+        value = dict(runs=[str(x) for x in a.run], model=manifest["model"])
+        if any(r["arm"] not in PROBES for r in rows):
+            value.update(count(), spread=spread(rows, sheet))
+            value["sets"] = {n: {part: {k: v[k] for k in ("runs", "differences")} for part, v in count(only=frozenset(pairs)).items() if part != "memory"} for n, pairs in json.loads(a.sets.read_text()).items()} if a.sets else None
+        asked = [*rows, *(r for d in a.probes for r in read_rows(d / "forecasts.jsonl"))]
+        if any(r["arm"] in PROBES for r in asked):
+            value["probes"], knew = probes(cases, sheet, asked, numbers, a.cutoff)
+            if knew and any(r["arm"] not in PROBES for r in rows):
+                value["without_points_that_the_model_is_proved_to_know"] = dict(points=len(knew), **count(drop=frozenset(knew)))
     print(json.dumps(value, ensure_ascii=False, indent=1))
 
 
