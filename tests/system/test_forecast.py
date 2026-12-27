@@ -601,6 +601,19 @@ def test_the_protocol_names_what_the_code_has_and_its_prompts_are_frozen():
     assert spec["frozen"]["prompts_sha256"] == {"/".join(x): F.sha((F.PROMPTS_DIR / x[0] / f"{x[1]}.j2").read_text()) for x in (F.TEMPLATE, F.FILL_TEMPLATE, *F.PROBES.values(), ("card_paraphrase", "v1"))}
 
 
+def test_the_main_criterion_is_open_and_every_comparison_of_the_modes_is_printed():
+    import yaml
+    from pathlib import Path
+    spec = yaml.safe_load((Path(F.__file__).parents[2] / "specs/system/forecast-cards-v1.yaml").read_text())
+    assert spec["primary"]["chosen"] is None and {c["comparison"] for c in spec["primary"]["candidates"].values()} == {"method minus base", "method minus neutral"}
+    assert all(any(a in r["arms"] and r["part"] == "all" and r["variants"] == ["card"] and r["stage"] == "1" for r in spec["runs"]) for a in ("base", "neutral", "method"))      # or one part has no comparison
+    cases, key = sheet(12)
+    v = F.score(cases, key, [r for i, a in enumerate(("base", "neutral", "method")) for r in rows_of({c["code"]: (j * (i + 3) % 10) / 10 for j, c in enumerate(cases)}, arm=a)], repeats=1, cutoff="2024-09-30")
+    for part in spec["always_shown"]["parts"]:
+        assert set(v[part]["differences"]) == {"/card minus ".join(x.split(" minus ")) + "/card" for x in spec["always_shown"]["comparisons"]}
+        assert set(v[part]["runs"]) == {"base/card", "neutral/card", "method/card"} and all(d["as_asked"]["pairs"] == 12 for d in v[part]["differences"].values())
+
+
 def test_the_protocol_names_the_config_of_its_model():
     import yaml
     from pathlib import Path
