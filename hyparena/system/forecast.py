@@ -45,6 +45,7 @@ import numpy as np
 
 from hyparena.llm.client import Reply, estimate_tokens
 from hyparena.llm.prompts import PROMPTS_DIR, render
+from hyparena.system import forecast_contract as contract
 
 TEMPLATE = ("forecast_card", "v1")
 ARMS = {"base": (), "graph": ("rows",), "tier0": ("literature",), "graph_tier0": ("rows", "literature"), "length": (), "method": (), "method_tier0": ("literature",),
@@ -172,7 +173,8 @@ def literature_query(card: dict) -> str:
 
 
 def ask_part(case: dict, k, part: str) -> dict:
-    """The draft plan of calls for one card: rows of the graph about the tested interventions, or the nearest articles of Tier 0."""
+    """The draft plan of calls for one card: accepted rows of the graph about the tested interventions, or the nearest articles of Tier 0.
+    A row that the service does not call evidence stops the part: a service without that mark gives waiting and held rows among the others."""
     items, calls = {}, []
 
     def call(tool, **args):
@@ -181,8 +183,12 @@ def ask_part(case: dict, k, part: str) -> dict:
         return value
     if part == "rows":
         for name in tested_names(case["card"]):
-            for r in call("search_rows", intervention=name, limit=ROWS)["rows"]:
-                items.setdefault(r["key"], {**{f: r.get(f) for f in ("title", "intervention", "against", "outcome", "shows", "comparison", "quote", "pmid", "date")}, "kind": "row"})
+            got = call("search_rows", intervention=name, limit=ROWS)
+            calls[-1]["not_accepted"] = (got.get("search_layer") or {}).get("rows")      # read and not shown: an empty answer is not an empty graph
+            for r in got["rows"]:
+                if not contract.is_evidence(r):
+                    raise Refused(f"the service gave a row that is not evidence: admission {r.get('admission')}")
+                items.setdefault(r["key"], {**{f: r.get(f) for f in ("title", "intervention", "against", "outcome", "shows", "comparison", "quote", "pmid", "date", *contract.STANDING)}, "kind": "row"})
     else:
         got = call("search_literature", query=literature_query(case["card"]), limit=LITERATURE)
         if got["status"] != "searched":
@@ -205,6 +211,8 @@ def context(cases: list[dict], connect, release: str, parts=("rows",)) -> list[d
     must be dated before the day of the card."""
     if not parts or set(parts) - set(PARTS):
         raise Refused(f"parts are {PARTS}")
+    if why := contract.of(cases)[1]:
+        raise Refused(why)
     out = []
     for c in sorted((c for c in cases if not refusal(c)), key=lambda c: (c["basis"]["date"], c["code"])):
         day = c["basis"]["date"]
@@ -228,7 +236,7 @@ def context(cases: list[dict], connect, release: str, parts=("rows",)) -> list[d
                 if bad := [x.get("pmid") or x.get("doi") for x in row["items"] if later(x["date"], eve)]:
                     row = dict(status="error", error=f"{len(bad)} items are not proved to be earlier than the card", calls=row["calls"], items=[])
                 put(part, row)
-    return out
+    return [dict(r, seal=contract.seal(r)) for r in out]
 
 
 def merged(rows: list[dict]) -> list[dict]:
@@ -399,16 +407,20 @@ def run(cases: list[dict], out: Path, *, arms=("base",), variants=("card",), rep
         context=dict(release=release, sha256={p: sha([g for k, g in sorted(given.items()) if k[1] == p]) for p in need}) if need else None)
     out.mkdir(parents=True, exist_ok=True)
     place, path = out / "manifest.json", out / "forecasts.jsonl"
+    manifest.update(contract.written(cases, variants, given))
     if place.exists():
         old = json.loads(place.read_text(encoding="utf-8"))
         if diff := sorted(k for k in {*old, *manifest} if old.get(k) != json.loads(json.dumps(manifest)).get(k)):
             raise Refused(f"{out} holds a run with other {', '.join(diff)}: take a new folder")
     elif path.exists():
         raise Refused(f"{path} has no manifest")
+    elif fault := contract.start_fault(cases, manifest["model"], given):
+        raise Refused(fault)
     else:
         place.write_text(json.dumps(manifest, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
     have, by = latest(read_rows(path)), {c["code"]: c for c in cases}
     why, stopped = {c["code"]: refusal(c) for c in cases}, None
+    run_sha256 = contract.sha(json.loads(place.read_text(encoding="utf-8")))
 
     def prepared(key) -> tuple[dict, str | None]:
         """The row of a task and its prompt, or None when it is not to be asked."""
@@ -419,6 +431,7 @@ def run(cases: list[dict], out: Path, *, arms=("base",), variants=("card",), rep
         skip = why[code] or next((f"no_{x}" for x in VARIANTS[variant] if not (case.get("identity") or {}).get(x)), None)
         if variant in ("masked", "reworded") and not skip and not case.get(variant):
             skip = f"no_{variant}_card"
+        row["run_sha256"] = run_sha256
         if found and not skip:
             row["context"] = {p: dict(release=release, sha256=sha(g), status=g["status"], items=len(g["items"])) if g else None for p, g in zip(ARMS[arm], found)}
             if lost := [p for p, g in zip(ARMS[arm], found) if not g or g["status"] != "ok"]:
@@ -734,7 +747,8 @@ def estimate(cases: list[dict], plan: dict) -> dict:
 
 
 def together(cases: list[dict], folders: list[Path]) -> tuple[dict, list[dict]]:
-    """Several runs as one: the stages of a plan are asked at different times. Another model, number of repeats, prompt or card, or a request answered twice, is refused."""
+    """Several runs as one: the stages of a plan are asked at different times. Another model, number of repeats, prompt or card, or a request answered twice, is refused,
+    and so is a folder that is not what its manifest says (hyparena/system/forecast_contract.py)."""
     card, prompts, seen, out, first = {c["code"]: sha(c["card"]) for c in cases}, {}, {}, [], None
     for d in folders:
         m = json.loads((d / "manifest.json").read_text(encoding="utf-8"))
@@ -744,6 +758,10 @@ def together(cases: list[dict], folders: list[Path]) -> tuple[dict, list[dict]]:
         rows = read_rows(d / "forecasts.jsonl")
         if bad := [r["code"] for r in rows if r["card_sha256"] != card.get(r["code"])]:
             raise Refused(f"{d}: other cards: {bad[:5]}")
+        if m.get("benchmark") != first.get("benchmark"):
+            raise Refused(f"{d}: another benchmark")
+        if fault := contract.run_fault(m, rows, cases, ATTEMPTS, ARMS):
+            raise Refused(f"{d}: {fault}")
         if twice := [k for k in latest(rows) if seen.setdefault(k, d) != d]:
             raise Refused(f"{d}: asked also in {seen[twice[0]]}: {twice[0]}")
         out += rows
@@ -814,7 +832,14 @@ def main(argv=None):
         import yaml
         value = estimate(cases, yaml.safe_load(a.plan.read_text(encoding="utf-8")))
     else:
+        if fault := (found := contract.of(cases))[1] or contract.files_fault(found[0], cases, key=a.key, sets=a.sets, numbers=a.numbers):
+            raise Refused(fault)
         manifest, rows = together(cases, a.run)
+        for d in dict.fromkeys([*a.run, *a.probes]):
+            if fault := contract.stage_fault(together(cases, [d])[0], read_rows(d / "forecasts.jsonl"), ATTEMPTS):
+                raise Refused(f"{d}: {fault}")
+        if other := [str(d) for d in a.probes if together(cases, [d])[0]["model"] != manifest["model"]]:
+            raise Refused(f"the probes were asked of another model: {other}")
         sheet, numbers = load(a.key), load(a.numbers) if a.numbers else []
         count = lambda **kw: score(cases, sheet, rows, repeats=manifest["repeats"], cutoff=a.cutoff, **kw)      # noqa: E731
         value = dict(runs=[str(x) for x in a.run], model=manifest["model"])
@@ -826,6 +851,7 @@ def main(argv=None):
             value["probes"], knew = probes(cases, sheet, asked, numbers, a.cutoff)
             if knew and any(r["arm"] not in PROBES for r in rows):
                 value["without_points_that_the_model_is_proved_to_know"] = dict(points=len(knew), **count(drop=frozenset(knew)))
+        value["counted_on"] = contract.about(manifest, cases, sheet, rows)
     print(json.dumps(value, ensure_ascii=False, indent=1))
 
 

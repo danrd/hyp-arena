@@ -21,7 +21,8 @@ print(json.dumps({"ready": release, "as_of": as_of, "tools": [], **({} if mode =
 for line in sys.stdin:
     q = json.loads(line)
     row = {"key": "k1", "title": "Other study NCT01234567", "intervention": q.get("intervention"), "against": "placebo", "outcome": "pain", "shows": "decrease",
-           "comparison": "between_groups", "quote": "see https://x.org", "pmid": "11", "date": {"future": "2026", "same_day": as_of}.get(mode, "2019")}
+           "comparison": "between_groups", "admission": "accepted", "evidence": True, "voice": "full_text", "open_fields": None, "quote": "see https://x.org", "pmid": "11", "date": {"future": "2026", "same_day": as_of}.get(mode, "2019")}
+    row.update({"flagged": {"admission": "flagged", "evidence": False}, "held": {"admission": "held", "evidence": False}, "claims": {"admission": "flagged"}, "unmarked": {"evidence": None}}.get(mode, {}))
     near = [{"pmid": p, "title": "Near article " + p, "date": "2018"} for p in ("11", "12")]
     ans = {"rows": [] if mode == "empty" else [row]} if q["tool"] == "search_rows" else {"status": "searched" if mode == "both" else "not_loaded", "articles": near if mode == "both" else []}
     print(json.dumps({"error": "refused"} if mode == "refuses" else {"release": release, "as_of": as_of, "answer": ans}), flush=True)
@@ -229,6 +230,18 @@ def test_nothing_found_is_the_prompt_of_the_base_word_for_word(connect, tmp_path
     F.run([case(3)], tmp_path / "r", arms=("base", "graph"), graph=F.context([case(3)], connect("empty"), "R1"), release="R1")
     a, b = F.read_rows(tmp_path / "r/forecasts.jsonl")
     assert a["prompt_sha256"] == b["prompt_sha256"] and b["items"] == 0 and a["probability"] == b["probability"]
+
+
+@pytest.mark.parametrize("mode", ["flagged", "held", "claims", "unmarked"])
+def test_a_row_that_is_not_accepted_never_becomes_a_finding(connect, tmp_path, mode):
+    row, = F.context([case(3)], connect(mode), "R1")
+    assert row["status"] == "error" and "not evidence" in row["error"] and row["items"] == []
+    F.run([case(3)], tmp_path / "r", arms=("base", "graph"), graph=[row], release="R1")
+    assert {r["arm"]: r["status"] for r in F.read_rows(tmp_path / "r/forecasts.jsonl")} == dict(base="ok", graph="skipped")
+    good, = F.context([case(3)], connect(), "R1")
+    assert good["items"][0]["admission"] == "accepted" and good["items"][0]["voice"] == "full_text" and "accepted" not in F.context_text(good["items"])
+    with pytest.raises(F.Refused, match="not accepted as evidence"):              # a context of an older version, or one that was changed
+        F.run([case(3)], tmp_path / "old", arms=("graph",), graph=[dict(good, items=[{k: v for k, v in good["items"][0].items() if k != "admission"}])], release="R1")
 
 
 def test_a_date_proves_only_what_it_says():
