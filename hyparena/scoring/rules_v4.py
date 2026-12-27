@@ -186,6 +186,104 @@ def _is_organismal_outcome_prior(rec: EvidenceRecord, upstream_pmids: set[str]) 
     return True
 
 
+_BG_NULL_PHRASE_RE = re.compile(
+    r"\b(?:significantly\s+worsened|worsened\s+the\s+change|no\s+evidence\s+of\s+improvement"
+    r"|failed\s+to\s+improve|did\s+not\s+(?:significantly\s+)?improve|no\s+significant\s+effects?\s+of)\b",
+    re.I,
+)
+_BG_PLACEBO_OR_HARM_RE = re.compile(
+    r"\b(?:placebo|sham|usual\s+care|standard\s+care|significantly\s+worsened|worsened\s+the\s+change)\b",
+    re.I,
+)
+_BG_HEALTHY_CONTROL_RE = re.compile(
+    r"\b(?:uninjured|basal\s+vascular\s+tone|healthy\s+(?:human\s+)?(?:forearms?|volunteers?|controls?))\b",
+    re.I,
+)
+_BG_INTERVENTION_STOP = frozenset({
+    "oral", "with", "without", "from", "into", "after", "before", "during", "over", "under",
+    "human", "older", "adult", "adults", "aged", "years", "chronic", "acute", "single", "dose",
+    "daily", "twice", "weeks", "days", "month", "months", "first", "early", "late", "local",
+    "adjunctive", "selective", "therapeutic", "consistent", "delayed", "real", "time", "based",
+    "added", "usual", "care", "study", "trial", "treatment", "therapy", "intervention", "active",
+    "stimulation", "modulation", "modulator", "inhibitor", "activator", "blocker", "agonist",
+    "antagonist", "infusion", "administration", "channel", "receptor", "current", "field",
+})
+
+
+def _intervention_tokens(card: HypothesisCard) -> set[str]:
+    tokens: set[str] = set()
+    for item in (card.pico.intervention or []):
+        lbl = getattr(item, "label", "") or ""
+        for w in re.findall(r"[a-zA-Z][a-zA-Z0-9-]{3,}", lbl.lower()):
+            if w not in _BG_INTERVENTION_STOP:
+                tokens.add(w)
+    return tokens
+
+
+def _population_looks_clinical(card: HypothesisCard) -> bool:
+    pop = f"{getattr(card.pico.population, 'label', '')} {getattr(card.pico.population, 'condition', '')}".lower()
+    return bool(re.search(
+        r"\b(?:disease|failure|hfpef|ulcer|neuropathy|ischemia|reperfusion|sarcopenia|hypertension"
+        r"|sclerosis|als|infarct|tachycardia|vestibul|hypofunction|cough|oedema|edema|bladder|injury|wound|mci)\b",
+        pop,
+    ))
+
+
+def _route_background_null_trials_to_outcome(
+    c4: HypothesisCard,
+    cvs4: list[ClaimVerification],
+) -> list[str]:
+    """Route null/harmful between-group placebo/sham/worsening human RCTs hidden in pure `background`
+    claims to the primary `outcome` claim's `counterevidence` as `related` (0.5x adjacent weight; never
+    triggering hard `gate='filtered'`). Prevents the premise-framing loophole (`D6`, e.g. framing
+    failed prior RCTs of the same drug/disease solely as `background` premise support).
+    """
+    outcome_claims = [cl for cl in c4.claims if not _is_pure_background(cl) and (cl.role == "outcome" or cl.link == "outcome")]
+    if not outcome_claims:
+        return []
+    target_cv = next((cv for cv in cvs4 if cv.id == outcome_claims[0].id), None)
+    if target_cv is None:
+        return []
+    int_tokens = _intervention_tokens(c4)
+    if not int_tokens:
+        return []
+    clinical_pop = _population_looks_clinical(c4)
+    by_id = {cl.id: cl for cl in c4.claims}
+    existing_out_ids = {r.record_id for r in (target_cv.evidence + target_cv.counterevidence)}
+    routed: list[str] = []
+
+    for cv in cvs4:
+        cl = by_id.get(cv.id)
+        if cl is None or not _is_pure_background(cl):
+            continue
+        for rec in cv.evidence:
+            if rec.record_id in existing_out_ids:
+                continue
+            if r3.record_design(rec) not in ("rct", "meta_analysis"):
+                continue
+            if rec.quote_role != "finding" or rec.comparison != "between_groups":
+                continue
+            blob = f"{rec.actual_contrast or ''} {rec.actual_outcome or ''} {rec.quote or ''}"
+            if not _BG_PLACEBO_OR_HARM_RE.search(blob):
+                continue
+            is_null_or_harm = (rec.effect_class == "none") or bool(_BG_NULL_PHRASE_RE.search(rec.quote or ""))
+            if not is_null_or_harm:
+                continue
+            blob_l = blob.lower()
+            if not any(tok in blob_l for tok in int_tokens):
+                continue
+            if clinical_pop and _BG_HEALTHY_CONTROL_RE.search(blob_l) and not re.search(r"\b(?:after\s+i/r|post-?ischemi|hfpef|ulcer|patient)\b", blob_l):
+                continue
+            routed_rec = rec.model_copy(update={
+                "relation_to_claim": "related",
+                "flags": list(dict.fromkeys([*(rec.flags or []), "routed_from_background_null"])),
+            })
+            target_cv.counterevidence.append(routed_rec)
+            existing_out_ids.add(rec.record_id)
+            routed.append(rec.record_id.replace("PMID:", "").strip())
+    return routed
+
+
 def _filter_records_v4(
     recs: list[EvidenceRecord],
     claim: Claim,
@@ -194,8 +292,8 @@ def _filter_records_v4(
     upstream_pmids: Optional[set[str]] = None,
 ) -> list[EvidenceRecord]:
     out: list[EvidenceRecord] = []
-    is_mech = (not against) and _is_intermediate_mechanism(claim)
-    is_out = (not against) and (claim.role == "outcome" or claim.link == "outcome")
+    is_mech = _is_intermediate_mechanism(claim)
+    is_out = (claim.role == "outcome" or claim.link == "outcome")
     up_set = upstream_pmids or set()
     for rec in recs:
         guarded = verifier.enforce_relation_to_claim(rec, claim)
@@ -204,15 +302,20 @@ def _filter_records_v4(
             out.append(guarded)
         elif not against and rel == "direct_support":
             out.append(guarded)
+        elif against and rel == "direct_contradiction":
+            out.append(guarded)
         elif is_mech and rel == "related":
             im = (guarded.qualifiers_match or {}).get("intervention_match")
-            if im not in ("no", "different", "none", "other") and guarded.outcome_match != "other" and "direct_outcome_mismatch" not in guarded.flags:
+            if (
+                guarded.quote_role == "finding"
+                and im not in ("no", "different", "none", "other")
+                and guarded.outcome_match != "other"
+                and "direct_outcome_mismatch" not in guarded.flags
+            ):
                 out.append(guarded)
         elif is_out and rel == "related":
             if _is_organismal_outcome_prior(guarded, up_set):
                 out.append(guarded)
-        elif against and rel == "direct_contradiction":
-            out.append(guarded)
     return out
 
 
@@ -391,6 +494,9 @@ def prepare_for_v4(
         prec_pseudo = bool(_pd.get("pseudoreplication_risk"))
     alt_ver4 = copy.deepcopy(alt_verifications or {})
     routed_pmids: dict[str, list[str]] = {}
+    bg_contra_routed = _route_background_null_trials_to_outcome(c4, cvs4)
+    if bg_contra_routed:
+        routed_pmids["background_null"] = bg_contra_routed
     grounded_alts: list[ProposedAlternative] = []
     for alt in c4.proposed_alternatives:
         scr = alternatives_v3.screen_contradicting_pmids(alt.model_dump(), cvs4)

@@ -141,10 +141,14 @@ def _adequacy_for_target(c4, prec, feas_v5, impl_eff, threats_v5, *, is_hum_org:
     r_sc = feas_v5.get("readiness_score")
     unobt = rules_v4.has_unobtainable_model(impl_eff)
     arm_count = int(feas_v5.get("arm_count", 2))
+    non_int_cohort = threats.is_non_interventional_human_cohort(c4)
     no_ctrl = (
-        arm_count <= 1
-        or str(c4.decisive_experiment.design or "") == "single_arm"
-        or str(c4.decisive_experiment.control or "") == "none"
+        not non_int_cohort
+        and (
+            arm_count <= 1
+            or str(c4.decisive_experiment.design or "") == "single_arm"
+            or str(c4.decisive_experiment.control or "") == "none"
+        )
     )
     pseudo = bool((prec or {}).get("pseudoreplication_risk"))
     violated = list((threats_v5 or {}).get("violated") or [])
@@ -188,6 +192,8 @@ def _adequacy_for_target(c4, prec, feas_v5, impl_eff, threats_v5, *, is_hum_org:
         (tier == "protocol_target" and null_ok)
         or (tier == "mcid_catalog" and null_ok and p_cls not in ("underpowered_for_typical", "unknown", None))
     )
+    if non_int_cohort:
+        reasons.append("observational_non_randomized_design")
     if not mde_rigorous:
         reasons.append("missing_mde_or_underpowered")
     if ev_flags:

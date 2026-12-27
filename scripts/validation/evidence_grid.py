@@ -237,7 +237,7 @@ def _expected_weight(
     if retracted or proximity == "irrelevant":
         return 0.0
     if proximity == "related_prior":
-        if against or design == "cells":
+        if design == "cells":
             return 0.0
         ctx = 0.5
     elif proximity == "legacy_class":
@@ -745,15 +745,24 @@ def score_grid(grid: dict[str, Any], pred_doc: dict[str, Any], tol: float = 1e-3
                 cs_ex > cs_rel > 0.0 and abs(cs_irr) <= tol,
                 f"des={des} n={n} eff={eff}: exact={cs_ex} rel={cs_rel} irr={cs_irr}",
             )
-        # Against: only exact direct_contradiction counts; related_prior & irrelevant are zero
+        # Against (Method v6.1 symmetric): intact-organism related_prior counts at 0.5x (never firing hard gate);
+        # cells related_prior and irrelevant remain zero.
         ag_ex = preds[core_idx[(des, n, eff, "against", "exact")]]["chain_state"]
         ag_rel = preds[core_idx[(des, n, eff, "against", "related_prior")]]["chain_state"]
+        ag_rel_gate = preds[core_idx[(des, n, eff, "against", "related_prior")]]["gate"]
         ag_irr = preds[core_idx[(des, n, eff, "against", "irrelevant")]]["chain_state"]
-        check(
-            "proximity_against_gating",
-            ag_ex < 0.0 and abs(ag_rel) <= tol and abs(ag_irr) <= tol,
-            f"against des={des} n={n} eff={eff}: exact={ag_ex} rel={ag_rel} irr={ag_irr}",
-        )
+        if des == "cells":
+            check(
+                "proximity_against_gating",
+                ag_ex < 0.0 and abs(ag_rel) <= tol and abs(ag_irr) <= tol and ag_rel_gate == "pass",
+                f"against cells n={n} eff={eff}: exact={ag_ex} rel={ag_rel} irr={ag_irr} gate={ag_rel_gate}",
+            )
+        else:
+            check(
+                "proximity_against_gating",
+                ag_ex < ag_rel < 0.0 and abs(ag_irr) <= tol and ag_rel_gate == "pass",
+                f"against des={des} n={n} eff={eff}: exact={ag_ex} rel={ag_rel} irr={ag_irr} gate={ag_rel_gate}",
+            )
 
     # 5. Legacy class weight sits between exact (1.0) and related_prior (0.5) for intact organisms
     for des in ("rct", "observational", "animal"):

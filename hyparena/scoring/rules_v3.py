@@ -143,6 +143,7 @@ def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3",
     qualifying = [
         r for r in cv.counterevidence
         if top(r) and (r.comparison == "between_groups" or r.reports_trial)
+        and getattr(r, "relation_to_claim", None) != "related"
         and (not GATE_OUTCOME_NAMED or _names_outcome(r, claim))
     ]
     if not qualifying:

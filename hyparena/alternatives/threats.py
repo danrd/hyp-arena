@@ -228,6 +228,18 @@ _V5_CAUSAL_DATA_RE = re.compile(
     r"|target\s+trial|lag(?:ged)?|longitudinal)\b",
     re.I,
 )
+_V5_OBS_CONFOUNDING_RE = re.compile(
+    r"\b(?:multivariable|multivariate|adjust(?:ed|ing|ment)|propensity|stratif(?:ied|ication)|matched\s+(?:control|cohort)"
+    r"|mendelian\s+randomi[sz]ation|instrumental\s+variable|negative\s+control|sibling|within-?subject|within-?patient"
+    r"|sensitivity\s+analys|covariate|confound(?:er|ing))\b",
+    re.I,
+)
+_V5_OBS_TEMPORAL_RE = re.compile(
+    r"\b(?:prospective|longitudinal|follow-?up|incident|baseline\s+.{0,40}\s+predict|predict(?:s|ing|ive)?\s+.{0,30}\s+(?:over|at|by|within)"
+    r"|mendelian\s+randomi[sz]ation|genotype|polymorphism|promoter\s+variant|allele|cohort\s+followed)\b",
+    re.I,
+)
+_V5_OBS_CROSS_SECTIONAL_RE = re.compile(r"\bcross[- ]sectional\b", re.I)
 _V5_SPECIFICITY_RE = re.compile(
     r"\b(?:rescue|add-?back|dose[-–]response|second\s+(?:tool|guide|sgRNA|siRNA|compound)|isotype"
     r"|inactive\s+control|orthogonal)\b",
@@ -242,9 +254,20 @@ V5_FIX = {
     "attention_expectation": "a matched placebo, sham, or active comparator arm",
     "replication_unit": "independent biological units (donors, animals, or independent batches) rather than technical replicates",
     "specificity": "a specificity control (second independent tool, rescue/add-back, or dose-response)",
-    "confounding_design": "a causal identification strategy (Mendelian randomisation, sibling control, negative controls, or lagged longitudinal design)",
+    "confounding_design": "a causal identification strategy (Mendelian randomisation, sibling control, negative controls, or multivariable confounding control)",
+    "prospective_temporality": "prospective longitudinal follow-up measuring exposure/biomarker strictly before outcome onset (or a genetic instrument)",
     "multiplicity": "one pre-specified primary outcome (or explicit multiplicity control)",
 }
+
+
+def is_non_interventional_human_cohort(card: HypothesisCard) -> bool:
+    """True when the card poses a non-interventional prognostic/biomarker/observational human hypothesis
+    tested by a human observational cohort (rather than an uncontrolled interventional study)."""
+    return (
+        str(getattr(card, "hypothesis_type", "") or "").strip().lower() in ("biomarker", "observational")
+        and str(card.decisive_experiment.system or "").strip().lower() == "human"
+        and str(card.decisive_experiment.design or "").strip().lower() == "observational"
+    )
 
 
 def worst_domain_risk_v5(domains: dict[str, str]) -> str:
@@ -304,7 +327,31 @@ def checklist_v5(
     struct_rand = str(getattr(de, "randomization", None) or "").strip().lower()
     struct_spec = str(getattr(de, "specificity_control", None) or "").strip().lower()
 
-    if sys_kind == "human":
+    if sys_kind == "human" and is_non_interventional_human_cohort(card):
+        sys_kind = "human_observational"
+        has_conf_ctrl = bool(_V5_OBS_CONFOUNDING_RE.search(txt)) or has_ctrl
+        has_temporal = bool(_V5_OBS_TEMPORAL_RE.search(txt))
+        is_cross_sec = bool(_V5_OBS_CROSS_SECTIONAL_RE.search(txt)) and not has_temporal
+        is_blinded = (
+            struct_blind in ("double_blind", "assessor_blind")
+            or bool(_V5_BLIND_DOUBLE_RE.search(txt) or _V5_BLIND_ASSESSOR_RE.search(txt) or re.search(r"\b(?:masked|blinded)\b", txt, re.I))
+        )
+        domains["confounding_design"] = (
+            "addressed" if has_conf_ctrl
+            else ("violated" if is_cross_sec else "unreported")
+        )
+        domains["prospective_temporality"] = (
+            "addressed" if has_temporal
+            else ("violated" if is_cross_sec else "unreported")
+        )
+        domains["blinding"] = "addressed" if is_blinded else "unreported"
+        domains["multiplicity"] = (
+            "addressed" if n_prim == 1
+            else ("violated" if n_prim >= 4 else "unreported")
+        )
+        domains["replication_unit"] = "violated" if pseudoreplication_risk else "addressed"
+
+    elif sys_kind == "human":
         rand = (
             struct_rand == "randomized"
             or reg.get("allocation") == "randomized"
