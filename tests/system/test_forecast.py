@@ -79,19 +79,72 @@ def full(i=3, **design):
     return c
 
 
-def test_the_arms_differ_only_in_their_block_and_the_two_blocks_are_equally_long():
-    base, length, method = (F.prompt(full(), "card", arm=a) for a in ("base", "length", "method"))
-    head, tail = base.split("Give a probability")
-    assert length.startswith(head) and method.startswith(head) and all(tail.split("{")[0] in x for x in (length, method))
-    assert abs(len(length) - len(method)) < .05 * len(method)
-    assert all(f"{i}. {k}:" in method for i, k in enumerate(F.LEVELS["method"], 1)) and all(f"{i}. {k}:" in length for i, k in enumerate(F.LEVELS["length"], 1))
-    assert "bias" not in length and F.prompt(full(), "card", arm="method_tier0") == method      # nothing found: the same words
+def some(kind, i=0):
+    return {k: v[i] for k, v in F.LEVELS[kind].items()}
+
+
+def test_the_summary_is_the_only_difference_and_the_two_are_equally_long():
+    base = F.prompt(full(), "card")
+    neutral, method = (F.prompt(full(), "card", arm=a, levels=some(a)) for a in ("neutral", "method"))
+    head, tail = base.split("\n\nGive a probability")
+    block = {a: x[len(head):-len(tail)].split("<<<SUMMARY\n")[1].split("\nSUMMARY>>>")[0] for a, x in dict(neutral=neutral, method=method).items()}
+    assert all(x.startswith(head) and x.endswith(tail) and x.replace(block[a], "#") == neutral.replace(block["neutral"], "#") for a, x in dict(neutral=neutral, method=method).items())
+    assert [len(x.split("\n")) for x in block.values()] == [8, 8]
+    for i in (0, -1):
+        n, m = (len(F.summary(full()["card"], k, some(k, i))) for k in ("neutral", "method"))
+        assert abs(n - m) < .07 * m
+    assert not any(w in neutral for w in ("bias", "80% power")) and F.prompt(full(), "card", arm="method_tier0", levels=some("method")) == method      # nothing found: the same words
+    assert "reason" not in base.lower() and base.rstrip().endswith('{"probability": 0.00}')
+    with pytest.raises(F.Refused, match="no fields"):
+        F.prompt(full(), "card", arm="method")
 
 
 def test_the_factors_are_those_of_the_method_word_for_word():
-    ours, theirs = ((F.PROMPTS_DIR / f).read_text() for f in ("forecast_card/v1.j2", "protocol_review/v1.j2"))
+    ours, theirs = ((F.PROMPTS_DIR / f).read_text() for f in ("plan_fields/v1.j2", "protocol_review/v1.j2"))
     factors = [x for x in theirs.splitlines() if x[:2] in [f"{i}." for i in range(1, 8)]]
     assert len(factors) == 7 and all(x.replace("primary outcome", "target outcome") in ours for x in factors)
+    for kind in F.LEVELS:
+        text = F.prompt(full(), "card", arm=f"fields_{kind}")
+        assert all(f"{i}. {k}:" in text and all(f'"{x}"' in text for x in v) for i, (k, v) in enumerate(F.LEVELS[kind].items(), 1)) and list(F.SAY[kind]) == list(F.LEVELS[kind])
+        assert not any(k in text for other in F.LEVELS if other != kind for k in F.LEVELS[other])
+    a, b = (len(F.prompt(full(), "card", arm=f"fields_{k}")) for k in F.LEVELS)
+    assert abs(a - b) < .05 * a
+
+
+def test_fields_are_filled_in_first_and_a_card_without_them_is_not_asked(tmp_path):
+    cases, key = sheet(3)
+
+    class Vague(F.StandIn):
+        """Never gives the seven levels of the method for one card."""
+        def call(self, **kw):
+            reply = super().call(**kw)
+            if kw["role"] == "fields_method" and '"compound 1"' in kw["prompt"]:
+                reply.text = '{"endpoint_snr": "high"}'
+            return reply
+    for n in range(F.ATTEMPTS):
+        done = F.run(cases, tmp_path / "f", arms=tuple(F.FILL), client=Vague())
+        assert (done["ok"], done["error"]) == (23, 1)
+        if n < F.ATTEMPTS - 1:
+            with pytest.raises(F.Refused, match="not complete: 1 of 24"):                                           # a later answer would make another run
+                F.filled(cases, [tmp_path / "f"])
+    got = F.filled(cases, [tmp_path / "f"])
+    assert len(got["rows"]) == 23 and "no listed level" in F.read_rows(tmp_path / "f/forecasts.jsonl")[-1]["why"]
+    kw = dict(arms=("base", "neutral", "method"), fields=got, repeats=2)
+    done = F.run(cases, tmp_path / "r", **kw)
+    assert (done["ok"], done["skipped"], done["why"]) == (70, 2, {"no_fields": 2})
+    rows = F.read_rows(tmp_path / "r/forecasts.jsonl")
+    assert json.loads((tmp_path / "r/manifest.json").read_text())["fields"] == {k: got["sha256"][k] for k in ("method", "neutral")}
+    assert len({r["prompt_sha256"] for r in rows if r["status"] == "ok"}) == 35                                     # one summary serves all repeats
+    assert all(set(r) & {"probability", "reason", "factors", "fields"} == {"probability"} for r in rows if r["status"] == "ok")
+    v = F.score(cases, key, [*rows, *F.read_rows(tmp_path / "f/forecasts.jsonl")], repeats=2, cutoff="2024-09-30")
+    assert set(v["late"]["runs"]) == {"base/card", "neutral/card", "method/card"} and "method/card minus neutral/card" in v["late"]["differences"]
+    other = dict(got, rows={**got["rows"], ("F000", "method"): some("method", -1)}, sha256=dict(got["sha256"], method="0" * 64))
+    with pytest.raises(F.Refused, match="other fields"):
+        F.run(cases, tmp_path / "r", **dict(kw, fields=other))
+    for bad, why in ((dict(arms=("method",)), "need the folder"), (dict(arms=("fields_method",), repeats=2), "once"), (dict(arms=("method",), fields=got, variants=("with_title",)), "card alone"),
+                     (dict(arms=("method",), fields=got, model=dict(model="other")), "another model")):
+        with pytest.raises(F.Refused, match=why):
+            F.run(cases, tmp_path / "x", **bad)
 
 
 @pytest.mark.parametrize("n, arms, model", [(100, 2, "parallel"), (45, 3, "parallel"), (24, 2, "crossover"), (400, 2, "parallel"), (20, 2, "parallel")])
@@ -113,7 +166,7 @@ def test_the_precision_is_that_of_the_method(n, arms, model):
 
 
 def test_a_plan_without_a_number_of_participants_says_so():
-    assert F.precision(full(planned_enrollment="not stated")["card"]) is None and "could not be computed" in F.prompt(full(planned_enrollment="not stated"), "card", arm="method")
+    assert F.precision(full(planned_enrollment="not stated")["card"]) is None and "not computable" in F.summary(full(planned_enrollment="not stated")["card"], "method", some("method"))
 
 
 def test_another_layout_holds_the_same_strings():
@@ -217,13 +270,17 @@ def test_an_arm_does_not_depend_on_the_others_or_on_a_context_it_does_not_use(co
     """No key is shared: an arm asked alone has the prompts it has beside the others, and an unused part changes nothing."""
     cases = sheet(1)[0]
     g = F.context(cases, connect("both"), "R1", F.PARTS)
-    F.run(cases, tmp_path / "all", arms=tuple(F.ARMS), variants=("card", "with_title"), graph=g, release="R1")
-    whole = F.latest(F.read_rows(tmp_path / "all/forecasts.jsonl"))
-    for arm in F.ARMS:
-        F.run(cases, tmp_path / arm, arms=(arm,), variants=("card", "with_title"), graph=g, release="R1")
-        alone = F.latest(F.read_rows(tmp_path / arm / "forecasts.jsonl"))
-        assert len(alone) == 8 and all(whole[k]["prompt_sha256"] == r["prompt_sha256"] for k, r in alone.items())
-        assert set(((json.loads((tmp_path / arm / "manifest.json").read_text())["context"]) or {}).get("sha256") or {}) == set(F.ARMS[arm])
+    F.run(cases, tmp_path / "f", arms=tuple(F.FILL))
+    kw = dict(graph=g, release="R1", fields=F.filled(cases, [tmp_path / "f"]))
+    bare = tuple(a for a in F.ARMS if a not in F.FIELDS and a not in F.FILL)
+    for n, arms, variants in (("bare", bare, ("card", "with_title")), ("shown", tuple(F.FIELDS), ("card",))):
+        F.run(cases, tmp_path / n, arms=arms, variants=variants, **kw)
+        whole = F.latest(F.read_rows(tmp_path / n / "forecasts.jsonl"))
+        for arm in arms:
+            F.run(cases, tmp_path / arm, arms=(arm,), variants=variants, **kw)
+            alone, m = F.latest(F.read_rows(tmp_path / arm / "forecasts.jsonl")), json.loads((tmp_path / arm / "manifest.json").read_text())
+            assert len(alone) == 4 * len(variants) and all(whole[k]["prompt_sha256"] == r["prompt_sha256"] for k, r in alone.items())
+            assert set((m["context"] or {}).get("sha256") or {}) == set(F.ARMS[arm]) and set(m["fields"] or {}) == ({F.FIELDS[arm]} if arm in F.FIELDS else set())
 
 
 def test_nothing_found_is_the_prompt_of_the_base_word_for_word(connect, tmp_path):
@@ -325,10 +382,13 @@ def test_an_unreadable_answer_or_another_model_is_an_error_and_never_a_number(tm
     assert done["error"] == 1 and "probability" not in F.read_rows(tmp_path / "r/forecasts.jsonl")[0]
 
 
-def test_the_parser_forgives_a_fence_and_a_fault_of_the_review_and_nothing_else():
+def test_the_parser_forgives_a_fence_and_nothing_else():
     assert F.read_answer('```json\n{"probability": 0.4, "reason": "x"}\n```') == dict(probability=.4)
-    v = F.read_answer('{"factors": {"bias_room": {"level": "high"}, "delivery": {"level": "maybe"}, "time_window": 3}, "probability": 1}', "method")
-    assert v["probability"] == 1 and v["factors"]["bias_room"] == "high" and v["factors"]["delivery"] is None and len(v["factors"]) == 7
+    said = some("method")
+    assert F.read_answer(json.dumps(said), "fields_method") == dict(fields=said)
+    for bad in (dict(said, delivery="maybe"), {k: v for k, v in said.items() if k != "delivery"}, dict(said, delivery=["likely"])):
+        with pytest.raises(ValueError, match="delivery"):
+            F.read_answer(json.dumps(bad), "fields_method")
 
 
 def test_after_three_failures_the_point_stays_missing(tmp_path):
@@ -341,7 +401,7 @@ def test_after_three_failures_the_point_stays_missing(tmp_path):
 def test_requests_in_flight_together_give_the_same_file(tmp_path):
     cases = sheet(4)[0]
     for n in (1, 5):
-        assert F.run(cases, tmp_path / str(n), arms=("base", "method"), workers=n)["ok"] == 32
+        assert F.run(cases, tmp_path / str(n), arms=("base", "fields_method"), workers=n)["ok"] == 32
     a, b = ([{k: v for k, v in r.items() if k not in ("at", "seconds")} for r in F.read_rows(tmp_path / n / "forecasts.jsonl")] for n in ("1", "5"))
     assert a == b
 
@@ -536,10 +596,16 @@ def test_only_free_text_is_reworded_and_only_whole_cards_are_admitted(tmp_path):
 def test_the_protocol_names_what_the_code_has_and_its_prompts_are_frozen():
     import yaml
     from pathlib import Path
-    from hyparena.llm.providers import active_specs, load_config
     spec = yaml.safe_load((Path(F.__file__).parents[2] / "specs/system/forecast-cards-v1.yaml").read_text())
     assert all(set(r["arms"]) <= set(F.ARMS) and set(r["variants"]) <= set(F.VARIANTS) for r in spec["runs"]) and spec["parser"]["attempts"] == F.ATTEMPTS
-    assert spec["frozen"]["prompts_sha256"] == {"/".join(x): F.sha((F.PROMPTS_DIR / x[0] / f"{x[1]}.j2").read_text()) for x in (F.TEMPLATE, *F.PROBES.values(), ("card_paraphrase", "v1"))}
+    assert spec["frozen"]["prompts_sha256"] == {"/".join(x): F.sha((F.PROMPTS_DIR / x[0] / f"{x[1]}.j2").read_text()) for x in (F.TEMPLATE, F.FILL_TEMPLATE, *F.PROBES.values(), ("card_paraphrase", "v1"))}
+
+
+def test_the_protocol_names_the_config_of_its_model():
+    import yaml
+    from pathlib import Path
+    from hyparena.llm.providers import active_specs, load_config
+    spec = yaml.safe_load((Path(F.__file__).parents[2] / "specs/system/forecast-cards-v1.yaml").read_text())
     cfg = load_config(str(Path(F.__file__).parents[2] / spec["model"]["config"]))
     (one,) = active_specs(cfg, allow_paid=True)
     assert one.tier == "paid" and one.generation["reasoning_effort"] == spec["model"]["effort"] and one.generation["max_completion_tokens"] == spec["model"]["max_completion_tokens"]
@@ -586,6 +652,22 @@ def test_commands_from_check_to_score(tmp_path, monkeypatch, capsys):
     v = json.loads(capsys.readouterr().out)
     assert {n: r["asked"] for n, r in v["late"]["runs"].items()} == {"base/card": 1, "base/with_title": 1, "graph/card": 1, "graph/with_title": 1}
     assert set(v["early"]["differences"]) == {"graph/card minus base/card", "graph/with_title minus base/with_title", "base/with_title minus base/card", "graph/with_title minus graph/card"}
+
+
+def test_the_commands_of_the_three_modes_run_one_after_the_other(tmp_path, capsys):
+    cases, key = sheet(5)
+    for n, rows in (("cases", cases), ("key", key)):
+        (tmp_path / n).write_text("".join(json.dumps(r) + "\n" for r in rows))
+    (tmp_path / "late").write_text("\n".join(k["code"] for k in key if k["part"] == "late"))
+    run = ["run", "--cases", str(tmp_path / "cases")]
+    F.main([*run, "--arms", "fields_neutral,fields_method", "--out", str(tmp_path / "f")])
+    F.main([*run, "--fields", str(tmp_path / "f"), "--arms", "base,neutral,method", "--repeats", "3", "--codes", str(tmp_path / "late"), "--out", str(tmp_path / "r")])
+    capsys.readouterr()
+    F.main(["score", "--cases", str(tmp_path / "cases"), "--key", str(tmp_path / "key"), "--run", str(tmp_path / "r")])
+    v = json.loads(capsys.readouterr().out)
+    assert {n: r["pairs"] for n, r in v["late"]["runs"].items()} == {"base/card": 5, "neutral/card": 5, "method/card": 5}
+    with pytest.raises(F.Refused, match="need the folder"):
+        F.main([*run, "--arms", "method", "--out", str(tmp_path / "x")])
 
 
 def test_a_paid_model_is_refused_without_consent_and_without_a_cap(tmp_path, monkeypatch):

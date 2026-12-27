@@ -184,6 +184,33 @@ def test_a_context_changed_after_it_was_made_is_refused_and_its_rows_are_bound(b
         F.together(cases, [root / "r"])
 
 
+# ---- the three modes of the protocol: the card alone, eight neutral fields, eight fields of the method
+
+def test_the_three_modes_go_through_the_binding_from_the_fields_to_the_count(bench, capsys):
+    root, cases, _ = bench
+    ask(cases, root / "f", arms=("fields_neutral", "fields_method"))
+    got = F.filled(cases, [root / "f"])
+    ask(cases[:10], root / "r", arms=("base", "neutral", "method"), fields=got, repeats=3)          # a stage: the fields may hold more cards
+    count(root, "r")
+    v = json.loads(capsys.readouterr().out)
+    assert v["counted_on"]["benchmark"]["id"] == "toy-1" and v["counted_on"]["cards_asked"] == 10
+    assert {n: (r["pairs"], r["asked"]) for n, r in v["late"]["runs"].items()} == {f"{a}/card": (5, 5) for a in ("base", "neutral", "method")}
+    assert "method/card minus neutral/card" in v["late"]["differences"]
+    with pytest.raises(F.Refused, match="another model"):                                           # fields of the stand-in are not fields of a model
+        F.run(cases, root / "stand", arms=("fields_method",))
+        ask(cases, root / "r2", arms=("method",), fields=F.filled(cases, [root / "stand"]))
+
+
+@pytest.mark.parametrize("change, why", [(lambda rows: rows[:-1], "not complete: 1 of 40"), (lambda rows: rows[0].update(run_sha256="0" * 64), "a row of another run"),
+                                         (lambda rows: rows[0].update(card_sha256="0" * 16), "other cards")])
+def test_fields_that_are_missing_or_of_another_run_or_card_are_not_shown(bench, change, why):
+    root, cases, _ = bench
+    ask(cases, root / "f", arms=("fields_neutral", "fields_method"))
+    rewrite(root / "f/forecasts.jsonl", change)
+    with pytest.raises(F.Refused, match=why):
+        F.filled(cases, [root / "f"])
+
+
 # ---- the saved rows
 
 @pytest.mark.parametrize("change, why", [

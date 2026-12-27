@@ -24,7 +24,7 @@
 | 7 | **Генерация, эволюция гипотез и судейство** | [`generation-and-evolution.md`](generation-and-evolution.md) | `v1.1` · пилот `v5 vs v9` завершён 27.12; далее `v10`, `Conjectures` и нейтральный судья | [`generation-arena.md`](../validation/generation-arena.md) · [`anthropic-conjectures-2026-12-18.yaml`](../../specs/data/anthropic-conjectures-2026-12-18.yaml) |
 | 8 | **Непрерывный мониторинг и радар трендов** | [`monitoring-and-trends.md`](monitoring-and-trends.md) | `v1.7` · `M0 + M1 + M2` в коде, общая очередь из реестров; чистых проходов нужно два, `M3` (расписание) выключено; проверка отбора для графа ждёт читателя B | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/monitor/` · `tools/tier0/delta.py` |
 | 9 | **Связка системы знаний** | [`knowledge-system.md`](knowledge-system.md) | `v0.9` · K1–K6 в коде, выпуск `2026-12-26-r3` на ПК; далее пробная приёмка на копии и два чистых прохода; хостинг выбран, не развёрнут | [`graph-log.md`](../plans/graph-log.md) · `longevity-kg/tools/kg/viewer.py` |
-| 10 | **Прогноз по карточкам испытаний** | [`forecast-contour.md`](forecast-contour.md) | `v0.4` · протокол ждёт утверждения, есть непринятый вариант 0.5; прогонов не было | [`graph-log.md`](../plans/graph-log.md) |
+| 10 | **Прогноз по карточкам испытаний** | [`forecast-contour.md`](forecast-contour.md) | `v0.5` · три режима в коде; правило решения и проба ждут утверждения, прогонов не было | [`graph-log.md`](../plans/graph-log.md) |
 
 ---
 

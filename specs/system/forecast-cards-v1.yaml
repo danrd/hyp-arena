@@ -1,17 +1,25 @@
-# The protocol of the forecast on cards, for approval. Nothing has been asked of a model. Text and reasons: docs/spec/forecast-contour.md.
-# After approval the hashes of `frozen` are checked before the first request; a change needs a new version of this file.
+# The protocol of the forecast on cards, 0.5: three modes, the answer is a probability alone. Nothing has been asked of a model. Text and reasons: docs/spec/forecast-contour.md.
+# `primary` is still that of 0.4: the rule that commit 2b0816b proposed is not taken over. After approval the hashes of `frozen` are checked before the first request; a change needs a new version of this file.
 version: forecast-cards-v1
-status: draft for approval (2026-12-26)
+status: the scheme of the three modes is approved (2026-12-27); the rule of the decision, the technical check and its budget are not
 question: benefit = the whole 95% interval of tested against comparator on the target outcome lies on the side of benefit; everything else is 0
 model: {config: configs/runs/forecast-gpt51.yaml, snapshot: gpt-5.1-2025-11-13, cutoff: "2024-09-30", effort: medium, max_completion_tokens: 16000, tools: none}
 parser: {function: hyparena.system.forecast.read_answer, attempts: 3, missing: the pair is left out of the comparison and shown}
 frozen:
   cards_sha256: a4d313b898bf0570b4df325966ba38f99c632b987110b88ed124b0f912a110d2        # cases.jsonl of the pack karty-1.2, benchmark v1.1
   prompts_sha256:
-    forecast_card/v1: 0217413f9f4f88c7286ff56fe851d5848e04c810d98f6b161b37833b92c3403b
+    forecast_card/v2: adadb6c726beacf5d1a213e8ae6f32e720bd14fc460a4d5665b02d2d7e4972dd
+    plan_fields/v1: 603d002c681038d66ee48a1b4ac1fb6c83df4347957f4d06cd48b4d28de5199e
     trial_recognition/v1: 859524fbd3fb6758514ff85f5f53c6b466f2ac63c1ead6dad4d56de5aaaa1cb0
     trial_recall/v1: a47af51bea6978175f758a4ab3624aaeb29ad73f6a1f146b3bfd23cccf11dae5
     card_paraphrase/v1: aee27faf09bdb57809cbb2cec76a10a0114eb73836896d1b24eb8a86ba4eb82a
+modes:                                                   # the same instruction, card, model, limits, parser and answer {"probability": 0.00}
+  base: the card alone, no fields
+  neutral: the card and eight fields that only describe the plan
+  method: the card and eight fields of our review of the plan
+steps:
+  - fields_neutral and fields_method fill in seven levels each from the card, once per card, before any forecast; code adds the eighth field
+  - the forecast gets the card and, in `neutral` and `method`, the eight fields; the answer is one probability without an explanation
 primary:
   part: late (100 pairs)
   measure: AUROC
@@ -19,7 +27,7 @@ primary:
   interval: 95% by drawing whole pairs, 2000 draws, the same pairs for both arms
   decision: the method helps if the interval lies above 0 on 200 points of the late part; the same count on the 88 late pairs without any objection is printed beside it
   can_be_seen: a gain of about 0.08 with a power of 0.7-0.9 (from 0.70; correlation of the arms 0.6-0.8)
-secondary: [length minus base, method minus length, method_tier0 minus method, method_tier0 minus tier0, balanced accuracy at 0.5, Brier, calibration, pairs in the right order]
+secondary: [neutral minus base, method minus neutral, method_tier0 minus method, method_tier0 minus tier0, balanced accuracy at 0.5, Brier, calibration, pairs in the right order]
 memory:
   part: early part (all 100 pairs came out by 2024-09-30 since benchmark v1.1) against the late part
   comparisons: [with_id, with_title, with_sponsor, with_all, layout, reworded]
@@ -30,8 +38,9 @@ price: {in: 1.25, out: 10.0, source: "openrouter.ai/api/v1/models, openai/gpt-5.
 output_tokens: {low: 700, middle: 2000, high: 5000}      # an assumption with the reasoning; the technical check measures it
 context_tokens: 350                                      # ten titles of Tier 0, an assumption
 runs:
-  - {name: technical check on reserve cards, stage: "0", part: all, cards: 20, arms: [base, length, method, recognise, recall], variants: [card], repeats: 1}
-  - {name: forecast on the late part, stage: "1", part: late, arms: [base, length, method], variants: [card], repeats: 3}
+  - {name: technical check on reserve cards, stage: "0", part: all, cards: 20, arms: [fields_neutral, fields_method, base, neutral, method, recognise, recall], variants: [card], repeats: 1}
+  - {name: the fields, stage: "1", part: late, arms: [fields_neutral, fields_method], variants: [card], repeats: 1}
+  - {name: forecast on the late part, stage: "1", part: late, arms: [base, neutral, method], variants: [card], repeats: 3}
   - {name: the same blind card in the early part, stage: "2", part: early, arms: [base], variants: [card], repeats: 3}
   - {name: names added, stage: "2", part: all, arms: [base], variants: [with_id, with_title], repeats: 3}
   - {name: recognition by the blind card, stage: "2", part: all, arms: [recognise], variants: [card], repeats: 1}
