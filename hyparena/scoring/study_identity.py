@@ -25,7 +25,7 @@ def resolve(record: EvidenceRecord) -> tuple[str | None, dict]:
     else:
         # Keep the pre-existing non-registry fallback for this isolated change.
         # It is provisional, not a resolution of uncertain participant overlap.
-        raw = (record.reports_trial.strip() or record.cohort_or_trial_id.strip().lower()
+        raw = (record.reports_trial.strip().lower() or record.cohort_or_trial_id.strip().lower()
                or record.lab_or_cohort or record.record_id)
         group, reason = "fallback:" + raw, "unresolved_registry"
     return group, {

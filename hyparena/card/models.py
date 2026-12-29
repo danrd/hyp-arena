@@ -386,6 +386,7 @@ class EvidenceRecord(BaseModel):
     # Scorer-local annotation. Survives model_copy and D6, never parsed from or written to a record.
     _study_key: str | None = PrivateAttr(default=None)
     _gate_eligible: bool = PrivateAttr(default=True)
+    _routed_from_background: bool = PrivateAttr(default=False)
     _pool_key: str | None = PrivateAttr(default=None)  # None = legacy, empty = cannot pool
 
     source: str                                  # PubMed | DrugAge | OpenGenes | ClinicalTrials.gov | GEO | ...

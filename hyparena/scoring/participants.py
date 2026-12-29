@@ -71,7 +71,7 @@ class Entry:
     @property
     def order(self):
         r = self.record
-        return (self.summary, r.report_type != "primary_study", "routed_from_background_null" in r.flags,
+        return (r._routed_from_background, self.summary, r.report_type != "primary_study",
                 reference(r), r.model_dump_json())
 
 
@@ -90,7 +90,9 @@ def _conflict(entries: list[Entry]) -> bool:
     def differs(values):
         return len({v for v in values if v not in (None, "", "unknown")}) > 1
 
-    return (differs(e.side for e in entries if e.side != "no_stance")
+    # D6 assigns a side at routing time. It cannot contradict a reading at the
+    # destination, but its source measurements must still agree with that reading.
+    return (differs(e.side for e in entries if e.side != "no_stance" and not e.record._routed_from_background)
             or differs(e.record.effect for e in entries)
             or differs(e.record.n_total for e in entries)
             or differs(e.record.effect_d for e in entries)
@@ -145,7 +147,13 @@ class Reduction:
                 if not rules_v3.usable(r, "v3.1"):
                     continue
                 # A promoted row also remains in no_stance in the old reader.
-                if side == "no_stance" and reference(r) not in self.plan:
+                # Retain an explicitly mapped but uninformative target (F3).
+                # An unrelated row must not displace a valid estimate.
+                if side == "no_stance" and (
+                    reference(r) not in self.plan or r.relation_to_claim == "irrelevant"
+                    or r.outcome_match == "other"
+                    or r.qualifiers_match.get("intervention_match") in {"no", "different", "none", "other"}
+                ):
                     continue
                 e = self._entry(r, side)
                 groups[e.obs].append(e)

@@ -27,7 +27,7 @@ from hyparena import METHOD_V5_VERSION
 from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from hyparena.reading import implementation as impl_mod
-from hyparena.scoring import participants, rules_v32 as r32, rules_v4, study_identity, v3_extra
+from hyparena.scoring import applicability, participants, rules_v32 as r32, rules_v4, study_identity, v3_extra
 
 ADEQUACY_LEVELS = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
 
@@ -78,14 +78,16 @@ class IdentityResult(V5Result):
 
 
 @dataclass
+class ApplicabilityResult(IdentityResult):
+    applicability_trace: list[dict] = field(default_factory=list)
+
+
+@dataclass
 class ParticipantResult(IdentityResult):
     participant_trace: list[dict] = field(default_factory=list)
     available_choices: list[tuple[str, str]] = field(default_factory=list)
     separate_unknown: bool = False
     choice: tuple[str, str] | None = None
-
-
-_PRIMARY_DESIGNS = frozenset({"rct", "non_randomised", "observational", "animal", "cells"})
 
 
 def deduplicate_reviews_with_primary(
@@ -102,24 +104,7 @@ def deduplicate_reviews_with_primary(
     dropped = 0
     for cv in ver_claims:
         cv_copy = copy.deepcopy(cv)
-        all_recs = list(cv_copy.evidence) + list(cv_copy.counterevidence)
-        designs = {str(getattr(r, "design", "") or "") for r in all_recs}
-        has_any_primary = bool(designs & _PRIMARY_DESIGNS)
-        has_primary_rct = "rct" in designs
-        drop_designs: set[str] = set()
-        if has_any_primary:
-            drop_designs.add("review")
-        if has_primary_rct:
-            drop_designs.add("meta_analysis")
-        if drop_designs:
-            ev_before, ce_before = len(cv_copy.evidence), len(cv_copy.counterevidence)
-            cv_copy.evidence = [
-                r for r in cv_copy.evidence if str(getattr(r, "design", "") or "") not in drop_designs
-            ]
-            cv_copy.counterevidence = [
-                r for r in cv_copy.counterevidence if str(getattr(r, "design", "") or "") not in drop_designs
-            ]
-            dropped += (ev_before - len(cv_copy.evidence)) + (ce_before - len(cv_copy.counterevidence))
+        dropped += rules_v4.remove_overlapping_reviews(cv_copy)
         out.append(cv_copy)
     return out, dropped
 
@@ -232,7 +217,8 @@ def evaluate(
     separate_unknown: bool = False,
     choice: tuple[str, str] | None = None,
 ) -> V5Result:
-    """Legacy by default. P1a resolves registry keys, P1b also reconciles participants."""
+    """Legacy by default. Both v62a (applicability) and participants (P1b) build on P1a separately."""
+    checks = applicability.Checks() if policy_id == applicability.POLICY else None
     reduction = None
     if policy_id == participants.POLICY:
         if separate_unknown and choice is not None:
@@ -243,7 +229,7 @@ def evaluate(
                                             separate=separate_unknown, choice=choice)
     elif participant_plan is not None or separate_unknown or choice is not None:
         raise ValueError("Participant inputs require the participants policy")
-    if policy_id in (study_identity.POLICY, participants.POLICY):
+    if policy_id in (study_identity.POLICY, participants.POLICY, applicability.POLICY):
         ver_claims, alt_verifications, trace = study_identity.prepare(ver_claims, alt_verifications)
     elif policy_id != "legacy":
         raise ValueError(f"Unknown scoring policy: {policy_id}")
@@ -257,6 +243,7 @@ def evaluate(
         experiment_text=experiment_text,
         use_precision_diagnostic_for_null=True,
         reduction=reduction,
+        checks=checks,
     )
     if reduction is None:
         cvs4_dedup, reviews_dedup = deduplicate_reviews_with_primary(cvs4)
@@ -356,6 +343,11 @@ def evaluate(
         return ParticipantResult(**vars(result), policy_id=policy_id, identity_trace=trace,
                                  participant_trace=reduction.trace, available_choices=sorted(reduction.choices),
                                  separate_unknown=separate_unknown, choice=choice)
+    if checks is not None:
+        result.method_version = applicability.VERSION
+        result.reviews_deduplicated += checks.dropped_reviews
+        return ApplicabilityResult(**vars(result), policy_id=policy_id, identity_trace=trace,
+                                   applicability_trace=checks.trace)
     if policy_id == study_identity.POLICY:
         result.method_version = study_identity.VERSION
         return IdentityResult(**vars(result), identity_trace=trace)

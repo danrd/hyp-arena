@@ -202,3 +202,38 @@ def test_repeated_alternative_reports_keep_distinct_partitions(data):
     selected = participants.Reduction(plan).reduce(alts["c1"]).counterevidence
     assert len(_merge_unique_records(selected * 2)) == 2
     assert len(_merge_unique_records(cv.counterevidence)) == 1
+
+
+@pytest.mark.parametrize("changes", [
+    dict(relation_to_claim="irrelevant"), dict(outcome_match="other"),
+    dict(qualifiers_match={"intervention_match": "different"}),
+])
+def test_unrelated_no_stance_is_not_an_uninformative_target(data, changes):
+    records, plan = data
+    other = dict(records["a"], relation_to_claim="insufficient") | changes
+    cv = ClaimVerification(id="c1", no_stance=[other], counterevidence=[records["shared"]])
+    result = rules_v5.evaluate(pilot.eg.make_base_card(), [cv], policy_id="participants", participant_plan=plan)
+    assert result.links["c1"][4] > 0 and result.coverage == 1
+
+
+@pytest.mark.parametrize("different_n", [False, True])
+def test_d6_generated_side_is_not_an_independent_reading(data, different_n):
+    records, plan = data
+    card = pilot.eg.make_base_card()
+    bg = card.claims[0].model_copy(update=dict(id="c0", part="premise", role="premise", link=None,
+                                               chain_role="background", chain_roles=["background"],
+                                               primary=False, required_for_balance=False))
+    card.claims.insert(0, bg)
+    prior = dict(records["a"], relation_to_claim="direct_support")
+    target = dict(records["copy"], relation_to_claim="direct_support")
+    if different_n:
+        target["n_total"] += 1
+    cvs = [ClaimVerification(id="c0", evidence=[prior]), ClaimVerification(id="c1", evidence=[target])]
+    result = rules_v5.evaluate(card, cvs, policy_id="participants", participant_plan=plan)
+    assert result.routed_contradicting_alt_pmids["background_null"]
+    decisions = [e["reason"] for e in result.participant_trace if e["claim_id"] == "c1"]
+    if different_n:
+        assert decisions == ["extraction_conflict"] and result.coverage == 0
+    else:
+        assert decisions == ["one_observation", "selected"] and result.links["c1"][3] > 0
+        assert result.links["c1"][4] == 0
