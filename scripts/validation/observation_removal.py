@@ -32,13 +32,17 @@ def _valid(name):
 
 
 def without(raw: Snapshot, links: Links, target: str) -> tuple[Snapshot, list[str]]:
-    """Filter annotated rows and regenerate the derived routes from scratch."""
+    return without_group(raw, links, frozenset({target}))
+
+
+def without_group(raw: Snapshot, links: Links, targets: frozenset[str]) -> tuple[Snapshot, list[str]]:
+    """Remove an externally supplied group atomically, without guessing its membership."""
     if snapshot_id(raw) != links.snapshot_id:
         raise ValueError("Stale snapshot")
     if not all(_valid(v) for v in links.rows.values()):
         raise ValueError("Expected one observation ID per row")
     known = set(links.rows.values())
-    if not _valid(target) or target not in known:
+    if not isinstance(targets, frozenset) or not targets or not targets <= known:
         raise ValueError("Unknown observation")
     if raw.posted_trials or raw.unposted_trials:
         raise ValueError("Registry dependencies not annotated")
@@ -54,7 +58,7 @@ def without(raw: Snapshot, links: Links, target: str) -> tuple[Snapshot, list[st
                 if row.primary_record:
                     raise ValueError("Primary record dependency not annotated")
                 seen.add(path)
-                if links.rows[path] == target:
+                if links.rows[path] in targets:
                     removed.append(path)
                 else:
                     kept.append(row)
@@ -69,7 +73,7 @@ def without(raw: Snapshot, links: Links, target: str) -> tuple[Snapshot, list[st
             if not isinstance(parents, frozenset) or not parents or not parents <= known:
                 raise ValueError("Missing or unknown citation parents")
             cited.add(path)
-            if parents - {target}:
+            if parents - targets:
                 kept.append(pmid)
             else:
                 removed.append(path)

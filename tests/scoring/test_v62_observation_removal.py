@@ -95,3 +95,46 @@ def test_reject_incomplete_stale_and_ambiguous_links():
     raw.claims[0].counterevidence.reverse()
     with pytest.raises(ValueError, match="Stale"):
         without(raw, links, "A")
+
+
+@pytest.mark.parametrize("copies", [1, 2, 5])
+@pytest.mark.parametrize("reverse", [False, True])
+@pytest.mark.parametrize("independent", [False, True])
+def test_group_removal(copies, reverse, independent):
+    from scripts.validation.observation_removal import without_group
+
+    raw = fixture(copies, reverse)
+    links = annotations(raw, copies, reverse)
+    expected_card = raw.card.model_copy(deep=True)
+    expected_card.proposed_alternatives[0].support_pmids = []
+    expected = Snapshot(expected_card,
+                        [ClaimVerification(id=c.id, search_state="searched_with_records") for c in raw.claims],
+                        {"a1": ClaimVerification(id="a1")}, search_log=deepcopy(raw.search_log))
+    rows = dict(links.rows)
+    if independent:
+        other = pilot.pair("support", 160, "independent")[1][1]
+        other.update(record_id="PMID:95000003", lab_or_cohort="PMID:95000003")
+        for snap in (raw, expected):
+            snap.claims[0].evidence.append(EvidenceRecord(**other))
+        rows["claims[0].evidence[0]"] = "C"
+    links = replace(links, rows=rows, snapshot_id=snapshot_id(raw))
+    original = deepcopy(raw)
+    child, paths = without_group(raw, links, frozenset({"A", "B"}))
+    assert len(paths) == 2 * copies + 5
+    assert child == expected
+    result = evaluate(child)
+    assert result == evaluate(expected)
+    assert result.search() == evaluate(raw).search()
+    assert result.score["chain_summary"]["by_claim"]["c1"]["n_voting"] == int(independent)
+    assert len(result.packet) == int(independent)
+    assert original == raw
+
+
+def test_group_refuses_partial_match():
+    from scripts.validation.observation_removal import without_group
+
+    raw = fixture()
+    links = annotations(raw, 1, False)
+    for targets in (frozenset(), frozenset({"A", "missing"})):
+        with pytest.raises(ValueError, match="Unknown"):
+            without_group(raw, links, targets)
