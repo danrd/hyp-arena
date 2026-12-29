@@ -1,0 +1,64 @@
+id: v62-participants-2026-12-29
+date: "2026-12-29"
+stage: scoring
+status: planned
+method_version: v6.2-p1b
+spec: docs/spec/method-evolution.md#v62-f
+baseline: {commit: 359ee74fd278a258285eb7290d8e8358503d838b, policy: identity_only}
+candidate: participants
+execution: {offline: true, model_calls: 0, paid_calls: 0, ranking: false}
+# A closed synthetic manifest. Every case is run forward and in reverse order.
+# Records use the fixed pilot generator. Each alias has a distinct report ID.
+# Columns: sign, N, trial, observation, participant blocks, priority, pool, design.
+# Blocks are a verified partition. [] means unknown membership, NOT a new cohort.
+# Distinct trials alone do not prove disjointness. Smaller priority wins.
+records:
+  a: [minus, 80, 1, oa, [A, C], 0, walk, rct]
+  copy: [minus, 80, 1, oa, [A, C], 0, walk, rct]
+  incompatible_reading: [plus, 80, 1, oa, [A, C], 0, walk, rct]
+  inconsistent_n: [minus, 160, 1, oa, [A, C], 0, walk, rct]
+  plus: [plus, 80, 2, op, [P], 0, walk, rct]
+  b: [minus, 80, 2, ob, [B], 0, walk, rct]
+  disjoint_arm: [minus, 80, 1, od, [D], 0, walk, rct]
+  shared: [minus, 80, 2, os, [B, C], 1, walk, rct]
+  tied: [plus, 80, 2, ot, [C], 0, walk, rct]
+  other_time: [minus, 80, 2, oy, [Y], 0, later, rct]
+  uncertain: [minus, 80, 2, ou, [], 1, walk, rct]
+  large_unknown: [minus, 160, 3, ol, [], 0, walk, rct]
+  possible_blocker: [plus, 80, 3, ok, [], 0, walk, rct]
+  large: [minus, 160, 3, oz, [Z], 0, walk, rct]
+  review: [plus, 160, 4, or, [A, C, R], 0, walk, meta_analysis]
+  external: [plus, 160, 5, oe, [E], 0, walk, meta_analysis]
+  unknown_review: [plus, 160, 6, ox, [], 0, walk, meta_analysis]
+  bridge: [minus, 80, 3, og, [A, B], 1, walk, rct]
+# Oracle = retained aliases with their singleton F/A (tolerance for rounding only),
+# then gate. Optional scenario = [scenario name, retained aliases, gate].
+cases:
+  duplicate: [[a, copy], [a], pass]
+  opposite_extractions: [[a, incompatible_reading], [], pass]
+  different_numbers: [[a, inconsistent_n], [], pass]
+  conflict_and_valid: [[a, incompatible_reading, large], [large], filtered]
+  independent_opposite: [[a, plus], [a, plus], pass]
+  independent_nulls: [[a, b], [a, b], filtered]
+  disjoint_same_trial: [[a, disjoint_arm], [a, disjoint_arm], filtered]
+  shared_control: [[a, shared], [a], pass, [separate_unknown, [a], pass]]
+  equal_priority: [[a, tied], [], pass, [choose:ot, [tied], pass]]
+  incompatible_pool: [[a, other_time], [a, other_time], pass]
+  uncertain_overlap: [[a, uncertain], [a], pass, [separate_unknown, [a, uncertain], filtered]]
+  unresolved_null: [[large_unknown, shared], [large_unknown], pass, [separate_unknown, [large_unknown, shared], filtered]]
+  partial_review: [[a, review, b], [a, b], filtered, [choose:or, [review, b], pass]]
+  external_review: [[a, external], [a, external], pass]
+  unresolved_review: [[a, unknown_review], [a], pass, [choose:ox, [unknown_review], pass]]
+  duplicate_and_external: [[a, copy, b], [a, b], filtered]
+  transitive_dependency: [[a, bridge, b], [], pass, [choose:oa, [a], pass]]
+  direct_refutation: [[large], [large], filtered]
+  direct_blocker: [[large, plus], [large, plus], pass]
+  support_alone: [[plus], [plus], pass]
+acceptance:
+  n_cases: 20
+  n_orders: 2
+  allowed_failures: 0
+  absolute_weight_tolerance: 0.00101
+  require: [exact_selected_observations, gate, F, A, coverage, scenarios, order_invariance, unchanged_inputs]
+  additional: "Repeat the 24 identity pairs with explicit known membership. No loss of independent controls. Keep legacy and P1a unchanged."
+  limits: "Admitted synthetic findings, historical null power. No judgments about applicability, prevalence, prediction or release."
