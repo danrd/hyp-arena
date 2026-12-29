@@ -27,7 +27,7 @@ from hyparena import METHOD_V5_VERSION
 from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from hyparena.reading import implementation as impl_mod
-from hyparena.scoring import applicability, participants, rules_v32 as r32, rules_v4, study_identity, v3_extra
+from hyparena.scoring import applicability, evidence_report, participants, rules_v32 as r32, rules_v4, study_identity, v3_extra
 
 ADEQUACY_LEVELS = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
 
@@ -79,6 +79,7 @@ class IdentityResult(V5Result):
 
 @dataclass
 class ApplicabilityResult(IdentityResult):
+    chain_state_covered: float | None = None
     applicability_trace: list[dict] = field(default_factory=list)
 
 
@@ -216,9 +217,19 @@ def evaluate(
     participant_plan: dict | None = None,
     separate_unknown: bool = False,
     choice: tuple[str, str] | None = None,
+    search_log: dict | None = None,
 ) -> V5Result:
     """Legacy by default. Both v62a (applicability) and participants (P1b) build on P1a separately."""
     checks = applicability.Checks() if policy_id == applicability.POLICY else None
+    raw_claims = ver_claims
+    if search_log is not None and checks is None:
+        raise ValueError("Search diagnostics require policy_id='v62a'")
+    if checks is not None:
+        log = evidence_report.SearchLog.validate_python(search_log if search_log is not None else {})
+        if log.keys() - {cl.id for cl in card.claims}:
+            raise ValueError("Search log refers to an unknown claim")
+        if len({cv.id for cv in ver_claims}) != len(ver_claims):
+            raise ValueError("Combine repeated verification IDs before reporting")
     reduction = None
     if policy_id == participants.POLICY:
         if separate_unknown and choice is not None:
@@ -251,7 +262,8 @@ def evaluate(
         if choice is not None and choice not in reduction.choices:
             raise ValueError("Choice not available for this claim")
         cvs4_dedup, reviews_dedup = cvs4, reduction.dropped_reviews
-    base = r32.evaluate(c4, cvs4_dedup, alt_ver4, v36=True)
+    slots = [] if checks is not None else None
+    base = r32.evaluate(c4, cvs4_dedup, alt_ver4, v36=True, slot_trace=slots)
     gate = base.gate
     gate_reason = "" if gate == "pass" else "refuted_chain"
     if bg_refuted and gate == "pass":
@@ -344,9 +356,14 @@ def evaluate(
                                  participant_trace=reduction.trace, available_choices=sorted(reduction.choices),
                                  separate_unknown=separate_unknown, choice=choice)
     if checks is not None:
+        report = evidence_report.by_claim(c4, raw_claims, cvs4_dedup, checks, trace, log)
+        evidence_report.attach(result.chain_summary, report, bg_refuted)
+        result.chain_summary["balance_slots"] = slots
+        covered = [sl["state"] for sl in slots if sl["state"] is not None]
         result.method_version = applicability.VERSION
         result.reviews_deduplicated += checks.dropped_reviews
         return ApplicabilityResult(**vars(result), policy_id=policy_id, identity_trace=trace,
+                                   chain_state_covered=round(sum(covered) / len(covered), 4) if covered else None,
                                    applicability_trace=checks.trace)
     if policy_id == study_identity.POLICY:
         result.method_version = study_identity.VERSION

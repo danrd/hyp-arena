@@ -287,7 +287,7 @@ def _route_background_null_trials_to_outcome(
                 "relation_to_claim": "related",
                 "flags": list(dict.fromkeys([*(rec.flags or []), "routed_from_background_null"])),
             })
-            if result_refs:
+            if result_refs or checks is not None:
                 routed_rec._routed_from_background = True
             target_cv.counterevidence.append(routed_rec)
             existing_out_ids.add(source_key(rec))
@@ -499,8 +499,11 @@ def prepare_for_v4(
         )
         cv_copy.evidence = direct_ev + promoted_related
         cv_copy.counterevidence = direct_ce
-        if checks is not None and _is_pure_background(cl):
-            checks.dropped_reviews += remove_overlapping_reviews(cv_copy)
+        if checks is not None:
+            checks.admitted[cl.id] = len(cv_copy.evidence) + len(cv_copy.counterevidence)
+            checks.stage_filtered[cl.id] = len(cv.evidence) + len(cv.counterevidence) - checks.admitted[cl.id]
+            if _is_pure_background(cl):
+                checks.dropped_reviews += remove_overlapping_reviews(cv_copy)
         if reduction is not None and _is_pure_background(cl):
             cv_copy = reduction.reduce(cv_copy)
         cvs4.append(cv_copy)

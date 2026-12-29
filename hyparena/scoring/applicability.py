@@ -1,4 +1,5 @@
 """Opt-in v6.2a checks on current reader fields, before grouping and gates."""
+from collections import Counter
 from dataclasses import dataclass, field
 
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord
@@ -50,6 +51,9 @@ def transfer_failures(record: EvidenceRecord, direction: str | None) -> list[str
 class Checks:
     trace: list[dict] = field(default_factory=list)
     dropped_reviews: int = 0
+    admitted: dict[str, int] = field(default_factory=dict)
+    stage_filtered: dict[str, int] = field(default_factory=dict)
+    transfer_comparators: dict[str, Counter] = field(default_factory=dict)
 
     def log(self, claim: Claim, record: EvidenceRecord, side: str, reason: str, **details) -> None:
         self.trace.append(dict(claim_id=claim.id, record_id=record.record_id, side=side, reason=reason, **details))
@@ -69,6 +73,12 @@ class Checks:
                 relation = record.relation_to_claim
                 if relation == "related":
                     if failures := transfer_failures(raw, direction):
+                        # Missing, explicitly different and unspecified controls
+                        # all fail the check but have different audit implications.
+                        qm = raw.qualifiers_match
+                        values = {qm[k] for k in ("comparator", "comparator_match") if k in qm}
+                        state = next(iter(values)) if len(values) == 1 else ("conflict" if values else "absent")
+                        self.transfer_comparators.setdefault(claim.id, Counter())[state] += 1
                         self.log(claim, record, side, "transfer_not_verified", failed_checks=failures)
                         continue
                     target = "evidence" if record.effect == direction else "counterevidence"

@@ -62,9 +62,17 @@ def group_key(rec: EvidenceRecord) -> str:
 def side_weight(recs: list[EvidenceRecord], claim: Claim, against: bool, fold: bool, v34: bool = False) -> float:
     if not fold:
         return sum(record_weight(r, claim, against, v34) for r in recs)
+    return fold_weights(group_weights(recs, claim, against, v34))
+
+
+def group_weights(recs: list[EvidenceRecord], claim: Claim, against: bool, v34: bool) -> dict[str, list[float]]:
     groups: dict[str, list[float]] = {}
     for r in recs:
         groups.setdefault(group_key(r), []).append(record_weight(r, claim, against, v34))
+    return groups
+
+
+def fold_weights(groups: dict[str, list[float]]) -> float:
     total = 0.0
     for ws in groups.values():
         ws.sort(reverse=True)
@@ -387,7 +395,7 @@ REFUTATION_MIN_POWER = 0.50  # 2026-12-16: minimum power (d=0.4, N>=97 between-g
 def evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
              alt_verifications: Optional[dict[str, ClaimVerification]] = None, c: float = C_ANCHOR,
              fold: bool = False, neutral_unverified: bool = False, v34: bool = False, null_power: bool = False,
-             v35: bool = False, v36: bool = False) -> V32Result:
+             v35: bool = False, v36: bool = False, *, slot_trace: list[dict] | None = None) -> V32Result:
     """v3.5 (2026-11-08, specs/scoring/link-scoring-2026-11-08.yaml) = v3.4 + a null weighted by its power; the profiles use the
     signed chain state (mean of 2S - 1 over the slots) instead of P and the support share."""
     global NULL_POWER, V36
@@ -400,7 +408,7 @@ def evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
     if null_power:
         r3.GATE_MIN_NULL_POWER = REFUTATION_MIN_POWER
     try:
-        return _evaluate(card, ver_claims, alt_verifications, c, fold, neutral_unverified, v34)
+        return _evaluate(card, ver_claims, alt_verifications, c, fold, neutral_unverified, v34, slot_trace)
     finally:
         NULL_POWER, V36 = False, False
         r3.GATE_MIN_NULL_POWER = prev_gate_pwr
@@ -408,7 +416,7 @@ def evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
 
 def _evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
               alt_verifications: Optional[dict[str, ClaimVerification]], c: float,
-              fold: bool, neutral_unverified: bool, v34: bool) -> V32Result:
+              fold: bool, neutral_unverified: bool, v34: bool, slot_trace: list[dict] | None = None) -> V32Result:
     base = r3.evaluate(card, ver_claims, alt_verifications, variant=VARIANT_BASE)     # gate, scope, approval, flags
     res = V32Result(gate=base.gate, scope=base.scope)
     fold = fold or v34
@@ -499,6 +507,16 @@ def _evaluate(card: HypothesisCard, ver_claims: list[ClaimVerification],
             vals = [res.links[i][0] for i in known]
             return min(vals) if STEPS_SLOT == "min" else sum(vals) / len(vals)
         return max(res.links[i][0] for i in sl)                         # a cascade: its best link
+    if slot_trace is not None:
+        # Keep the scorer's exact grouping, including the primary outcome,
+        # combined steps, and the approval exception used by coverage.
+        for sl in slots:
+            slot_trace.append(dict(
+                claim_ids=list(sl), required=any(i in required_ids for i in sl),
+                covered_ids=[i for i in sl if i in checked],
+                approval_ids=[i for i in sl if f"{i}_established_by_approval" in base.flags],
+                state=2 * slot_S(sl) - 1 if any(i in checked for i in sl) else None,
+            ))
     # EMPTY_SLOTS = "skip" (v3.7, user 2026-11-09): a slot none of whose links has a counting record is left out of the
     # balance and the support share ("nothing known" is not averaged in; gaps show in coverage and the improvement list)
     sl_used = [sl for sl in slots if any(res.links[i][3] + res.links[i][4] > 0 for i in sl)] if EMPTY_SLOTS == "skip" else slots
