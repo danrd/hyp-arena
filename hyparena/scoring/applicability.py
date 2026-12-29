@@ -50,6 +50,10 @@ def transfer_failures(record: EvidenceRecord, direction: str | None) -> list[str
 @dataclass
 class Checks:
     trace: list[dict] = field(default_factory=list)
+    # Per evaluation, never fed back into a new snapshot. Count copies when
+    # inserted, even if a subsequent review filter removes them from voting.
+    routed: Counter[str] = field(default_factory=Counter)
+    rejected_routes: set[tuple[str, int]] = field(default_factory=set)
     dropped_reviews: int = 0
     admitted: dict[str, int] = field(default_factory=dict)
     stage_filtered: dict[str, int] = field(default_factory=dict)
@@ -57,6 +61,13 @@ class Checks:
 
     def log(self, claim: Claim, record: EvidenceRecord, side: str, reason: str, **details) -> None:
         self.trace.append(dict(claim_id=claim.id, record_id=record.record_id, side=side, reason=reason, **details))
+
+    def reject_route(self, origin: tuple[str, int], claim: Claim, record: EvidenceRecord,
+                     reason: str, **details) -> None:
+        # Distinguish two findings from the same paper, but not a retry of the same row.
+        if origin not in self.rejected_routes:
+            self.rejected_routes.add(origin)
+            self.log(claim, record, "D6", reason, **details)
 
     def apply(self, cv: ClaimVerification, claim: Claim, direction: str | None) -> ClaimVerification:
         """Filter before any row can displace a review or another finding. Never reverse a direct label."""

@@ -278,14 +278,21 @@ def _route_background_null_trials_to_outcome(
             for cid, cv in targets.items()}
     routed: list[str] = []
 
+    if checks is not None:
+        # Admission visits each verification once, in the original snapshot
+        # order. Keep that order for D6 ties and provenance across retries.
+        order = {cid: i for i, cid in enumerate(checks.admitted)}
+        cvs4 = sorted(cvs4, key=lambda cv: (order.get(cv.id, len(order)), cv.id))
+
     for cv in cvs4:
         cl = by_id.get(cv.id)
         if cl is None or not _is_pure_background(cl):
             continue
-        for rec in cv.evidence:
+        for index, rec in enumerate(cv.evidence):
+            origin = (cv.id, index)
             # Preserve single-target diagnostics, including early species rejections.
             if not multi and checks is not None and applicability.species_mismatch(rec, outcome_claims[0]):
-                checks.log(outcome_claims[0], rec, "D6", "species_mismatch")
+                checks.reject_route(origin, outcome_claims[0], rec, "species_mismatch")
                 continue
             if r3.record_design(rec) not in ("rct", "meta_analysis"):
                 continue
@@ -304,15 +311,15 @@ def _route_background_null_trials_to_outcome(
                 continue
             target = _d6_target(outcome_claims, rec) if multi else outcome_claims[0]
             if target is None:
-                checks.log(cl, rec, "D6", "ambiguous_target", candidates=sorted(c.id for c in outcome_claims))
+                checks.reject_route(origin, cl, rec, "ambiguous_target", candidates=sorted(c.id for c in outcome_claims))
                 continue
             target_cv = targets.get(target.id)
             if target_cv is None:
                 if checks is not None:
-                    checks.log(cl, rec, "D6", "missing_target_verification", target_id=target.id)
+                    checks.reject_route(origin, cl, rec, "missing_target_verification", target_id=target.id)
                 continue
             if multi and applicability.species_mismatch(rec, target):
-                checks.log(target, rec, "D6", "species_mismatch")
+                checks.reject_route(origin, target, rec, "species_mismatch")
                 continue
             if source_key(rec) in seen[target.id]:
                 continue
@@ -323,6 +330,8 @@ def _route_background_null_trials_to_outcome(
             if result_refs or checks is not None:
                 routed_rec._routed_from_background = True
             target_cv.counterevidence.append(routed_rec)
+            if checks is not None:
+                checks.routed[target.id] += 1
             seen[target.id].add(source_key(rec))
             routed.append(rec.record_id.replace("PMID:", "").strip())
     return routed

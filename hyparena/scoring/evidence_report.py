@@ -82,7 +82,7 @@ def by_claim(card: HypothesisCard, raw: list[ClaimVerification], prepared: list[
             n_input = (len(original.evidence) + len(original.counterevidence) + len(original.no_stance)
                        if original else 0)
             cv = after.get(cid) or ClaimVerification(id=cid)
-            n_routed = sum(r._routed_from_background for r in cv.counterevidence)
+            n_routed = checks.routed[cid]
             n_applicable = checks.admitted.get(cid, 0) + n_routed
             excluded = exclusions[cid]
             excluded["stage_filter"] += checks.stage_filtered.get(cid, 0)
