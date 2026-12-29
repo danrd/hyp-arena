@@ -1,0 +1,40 @@
+id: v62-routes-2026-12-29
+date: "2026-12-29"
+stage: scoring
+baseline: 2f43306b6143023673cca36e8f0328a9076fca0c
+spec: docs/spec/method-evolution.md#v62-f
+execution: {synthetic: true, model_calls: 0, policy: v62a, ranking: false}
+# Partial T15 and F5. Freeze the original inputs, including paths in identity_trace.
+# Vary the internal traversal of D6 background verifications, not the original snapshot.
+# Each background carries a null from independence_grid.pair(null,80,independent)
+# on the support side. Different indices mean different papers and trial IDs.
+# The optional target primary is a direct null with a different ID unless named same.
+# All counts refer to target c1. A route is counted at insertion, before review filtering.
+# [case, background rows, target primary, n_routed, n_voting, review_overlap, same_group, D6 rejections]
+cases:
+  - [single, [rct1], empty, 1, 1, 0, 0, 0]
+  - [duplicate, [rct1, rct1], empty, 1, 1, 0, 0, 0]
+  - [independent, [rct1, rct2], empty, 2, 2, 0, 0, 0]
+  - [already_present, [rct1], same, 0, 1, 0, 0, 0]
+  - [same_trial, [rct1], second_report, 1, 1, 0, 1, 0]
+  - [summary, [meta1], empty, 1, 1, 0, 0, 0]
+  - [summary_removed, [meta1], independent, 1, 1, 1, 0, 0]
+  - [mixed, [meta1, rct2], empty, 2, 1, 1, 0, 0]
+  - [two_removed, [meta1, meta2], third, 2, 1, 2, 0, 0]
+  - [rejected, [mouse1, mouse2], empty, 0, 0, 0, 0, 2]
+  - [partial, [mouse1, rct2], empty, 1, 1, 0, 0, 1]
+  - [duplicate_summary, [meta1, meta1], independent, 1, 1, 1, 0, 0]
+runs: [original, replay, reverse, twice, reverse_then_forward, forward_then_reverse]
+acceptance:
+  n: 12
+  runs: 6
+  errors: 0
+  checks:
+    - Full evaluate().as_dict() equality including traces, decisions and exact numbers for the same input.
+    - No mutation. Admitted = input + routed. Reconcile all input and routes to votes + explicit exclusions.
+    - Routed list length equals sum of per-claim routes. D6 never supplies a search hit.
+    - No change of scores or gates vs baseline on the original synthetic inputs, no change to legacy.
+limits: >
+  No competing readings of one result, participant assumptions, alternative or novelty path permutations.
+  No inference about actual review membership. Descriptive historical replay on the same guarded subsets
+  as section 5.7 if available. Compare full original outputs before/after for legacy and v62a.
