@@ -71,6 +71,7 @@
 | Файл | Что проверяет | Статус |
 |---|---|---|
 | [`v62-evidence-2026-12-29`](scoring/v62-evidence-2026-12-29.yaml) | Прямые отношения, двойной учёт и чувствительность. [Результаты пилота](scoring/v62-evidence-2026-12-29.results.yaml) · [спек](../docs/spec/method-evolution.md#v62) | P1a 24/24, полная сетка в плане |
+| [`v62-boundaries-2026-12-29`](scoring/v62-boundaries-2026-12-29.yaml) | Границы интервалов, ворота и выбор исхода D6. [Результаты](../docs/spec/method-evolution.md#v62a-boundaries) | T8 30/30, D6 24/24, ворота v6.2a 7/7, legacy 6/7 |
 | [`v62-participants-2026-12-29`](scoring/v62-participants-2026-12-29.yaml) | Состав выборок, конфликты чтений и обзоры. [Результаты P1b](../docs/spec/method-evolution.md#v62-p1b) | 20/20 и 7/7 сценариев в обоих порядках |
 | [`v60-method-revision-2026-12-17`](scoring/v60-method-revision-2026-12-17.yaml) | замороженная спецификация Method v6.0 перед большим бенчмарком (закрытие Б1–Б7 ревью, ограниченный fallback `I_trial <= 0.15`, сквозной `unposted_trials` в `novelty_v52`, порог `null_inference` и фикс `is_human_ex_vivo`, суммарная мощность независимых нулевых РКИ в `strong_refutation`, строгий направленный `related`) | принято (v6.0) |
 | [`v42-calibration-2026-11-28`](scoring/v42-calibration-2026-11-28.yaml) | калибровка Method v4.2 (компонентно-выровненные веса, pre-cutoff attention momentum) | принято (v4.2) |
