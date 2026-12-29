@@ -229,6 +229,19 @@ def _population_looks_clinical(card: HypothesisCard) -> bool:
     ))
 
 
+def _d6_target(outcomes: list[Claim], rec: EvidenceRecord) -> Optional[Claim]:
+    """With several endpoints, require one literal measure match and no unknown rival."""
+    def measure(text: str) -> str:
+        value = " ".join(text.casefold().split())
+        return "" if value in ("unknown", "n/a", "?") else value
+
+    reported = measure(rec.outcome_measure)
+    measures = [measure(c.qualifiers.get("measure", "")) for c in outcomes]
+    if not reported or not all(measures) or measures.count(reported) != 1:
+        return None
+    return outcomes[measures.index(reported)]
+
+
 def _route_background_null_trials_to_outcome(
     c4: HypothesisCard,
     cvs4: list[ClaimVerification],
@@ -237,15 +250,21 @@ def _route_background_null_trials_to_outcome(
     checks: Optional[applicability.Checks] = None,
 ) -> list[str]:
     """Route null/harmful between-group placebo/sham/worsening human RCTs hidden in pure `background`
-    claims to the primary `outcome` claim's `counterevidence` as `related` (0.5x adjacent weight; never
+    claims to the target `outcome` claim's `counterevidence` as `related` (0.5x adjacent weight; never
     triggering hard `gate='filtered'`). Prevents the premise-framing loophole (`D6`, e.g. framing
     failed prior RCTs of the same drug/disease solely as `background` premise support).
     """
     outcome_claims = [cl for cl in c4.claims if not _is_pure_background(cl) and (cl.role == "outcome" or cl.link == "outcome")]
     if not outcome_claims:
         return []
-    target_cv = next((cv for cv in cvs4 if cv.id == outcome_claims[0].id), None)
-    if target_cv is None:
+    # Historical policies keep their original first-outcome route.
+    targets = {}
+    outcome_ids = {c.id for c in outcome_claims}
+    for cv in cvs4:
+        if cv.id in outcome_ids:
+            targets.setdefault(cv.id, cv)
+    multi = checks is not None and len(outcome_claims) > 1
+    if not multi and outcome_claims[0].id not in targets:
         return []
     int_tokens = _intervention_tokens(c4)
     if not int_tokens:
@@ -255,7 +274,8 @@ def _route_background_null_trials_to_outcome(
     def source_key(r):
         return participants.reference(r) if result_refs else r.record_id
 
-    existing_out_ids = {source_key(r) for r in (target_cv.evidence + target_cv.counterevidence)}
+    seen = {cid: {source_key(r) for r in cv.evidence + cv.counterevidence}
+            for cid, cv in targets.items()}
     routed: list[str] = []
 
     for cv in cvs4:
@@ -263,10 +283,9 @@ def _route_background_null_trials_to_outcome(
         if cl is None or not _is_pure_background(cl):
             continue
         for rec in cv.evidence:
-            if checks is not None and applicability.species_mismatch(rec, outcome_claims[0]):
+            # Preserve single-target diagnostics, including early species rejections.
+            if not multi and checks is not None and applicability.species_mismatch(rec, outcome_claims[0]):
                 checks.log(outcome_claims[0], rec, "D6", "species_mismatch")
-                continue
-            if source_key(rec) in existing_out_ids:
                 continue
             if r3.record_design(rec) not in ("rct", "meta_analysis"):
                 continue
@@ -283,6 +302,20 @@ def _route_background_null_trials_to_outcome(
                 continue
             if clinical_pop and _BG_HEALTHY_CONTROL_RE.search(blob_l) and not re.search(r"\b(?:after\s+i/r|post-?ischemi|hfpef|ulcer|patient)\b", blob_l):
                 continue
+            target = _d6_target(outcome_claims, rec) if multi else outcome_claims[0]
+            if target is None:
+                checks.log(cl, rec, "D6", "ambiguous_target", candidates=sorted(c.id for c in outcome_claims))
+                continue
+            target_cv = targets.get(target.id)
+            if target_cv is None:
+                if checks is not None:
+                    checks.log(cl, rec, "D6", "missing_target_verification", target_id=target.id)
+                continue
+            if multi and applicability.species_mismatch(rec, target):
+                checks.log(target, rec, "D6", "species_mismatch")
+                continue
+            if source_key(rec) in seen[target.id]:
+                continue
             routed_rec = rec.model_copy(update={
                 "relation_to_claim": "related",
                 "flags": list(dict.fromkeys([*(rec.flags or []), "routed_from_background_null"])),
@@ -290,7 +323,7 @@ def _route_background_null_trials_to_outcome(
             if result_refs or checks is not None:
                 routed_rec._routed_from_background = True
             target_cv.counterevidence.append(routed_rec)
-            existing_out_ids.add(source_key(rec))
+            seen[target.id].add(source_key(rec))
             routed.append(rec.record_id.replace("PMID:", "").strip())
     return routed
 
