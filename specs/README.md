@@ -70,7 +70,7 @@
 
 | Файл | Что проверяет | Статус |
 |---|---|---|
-| [`v62-evidence-2026-12-29`](scoring/v62-evidence-2026-12-29.yaml) | Прямые отношения, двойной учёт и чувствительность. [Результаты пилота](../docs/spec/method-evolution.md#v62) | в работе, выполнены 24 пары идентичности |
+| [`v62-evidence-2026-12-29`](scoring/v62-evidence-2026-12-29.yaml) | Прямые отношения, двойной учёт и чувствительность. [Результаты пилота](../docs/spec/method-evolution.md#v62) | P1a 24/24, полная сетка в плане |
 | [`v60-method-revision-2026-12-17`](scoring/v60-method-revision-2026-12-17.yaml) | замороженная спецификация Method v6.0 перед большим бенчмарком (закрытие Б1–Б7 ревью, ограниченный fallback `I_trial <= 0.15`, сквозной `unposted_trials` в `novelty_v52`, порог `null_inference` и фикс `is_human_ex_vivo`, суммарная мощность независимых нулевых РКИ в `strong_refutation`, строгий направленный `related`) | принято (v6.0) |
 | [`v42-calibration-2026-11-28`](scoring/v42-calibration-2026-11-28.yaml) | калибровка Method v4.2 (компонентно-выровненные веса, pre-cutoff attention momentum) | принято (v4.2) |
 | [`v41-calibration-2026-11-27`](scoring/v41-calibration-2026-11-27.yaml) | калибровка Method v4.1 (после фиксов Block A) | принято (v4.1) |
