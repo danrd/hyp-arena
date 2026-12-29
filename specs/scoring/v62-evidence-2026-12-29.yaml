@@ -1,0 +1,107 @@
+id: v62-evidence-2026-12-29
+date: "2026-12-29"
+stage: scoring
+status: planned
+method_version: v6.2-candidate
+spec: docs/spec/method-evolution.md#v62
+baseline:
+  commit: b2ac636344d4bb3ff0dcdd5c354ee0beb5dd47dc
+  name: v6.1
+  emitted_version: v6.0
+  preserve: [inputs, as_of, profiles, thresholds, weights, legacy_replay]
+execution:
+  offline: true
+  paid_calls: 0
+  model_calls: 0
+  before_data: hyparena.prespec.begin
+  record: [spec, code_commit, emitted_version, policy_id, input_sha256, as_of, config_sha256, seed, K, pool_ids]
+  profiles: [evidence, funding, frontier]
+  K: 10000
+  seed: 0
+  k_top: 5
+  runs: [legacy, identity_only, applicability_only, combined]
+  controls: [claim_grid, evidence_grid, experiment_grid, ranking_grid]
+  privacy: "Synthetic fixtures only in public. Source-level traces and replays of non-public data stay private."
+# First executable slice. It measures the current engine, never defines correct answers from it.
+identity_pilot:
+  runner: scripts/validation/independence_grid.py
+  unit: paired_evaluations
+  design: rct
+  population: same
+  endpoint: same
+  comparison: between_groups
+  factors:
+    finding: [support, "null"]
+    n_per_trial: [80, 160]
+    transformation: [copy, second_report, mixed_fields, case_variant, mixed_reversed, independent]
+  n_pairs: 24
+  transformations:
+    copy: "repeat identical record"
+    second_report: "distinct record, same cohort_or_trial_id"
+    mixed_fields: "same NCT ID in cohort_or_trial_id and reports_trial on different records"
+    case_variant: "same NCT ID in reports_trial on both records with different case"
+    mixed_reversed: "mixed_fields, reversed record order"
+    independent: "distinct record from an independent trial with identical effect and precision"
+  oracle:
+    duplicate: "F,A,chain_state,coverage,scope,gate equal to singleton"
+    independent: "active side twice singleton within rounding, other side zero, absolute chain_state increases"
+    gate: "support passes. Direct null filters iff sum of unique trial N >= 97 under the legacy power policy."
+    caveat: "Tests bookkeeping given an admitted null. No inference of semantic contradiction from N."
+    weight_rounding_tolerance: 0.00101
+    allowed_failed_pairs: 0
+    missing_or_empty_cell: fail
+# The full matrix requires a separate committed fixture manifest before the first run.
+full_grid:
+  status: needs_frozen_fixtures
+  fixed_pool: "one mutated card and seven unchanged anchors, no ties at baseline"
+  invariant_fields: [F, A, effective_groups, unique_n, coverage_counts, coverage, chain_state, scope, I, adequacy, feasibility, N_score, gate, gate_reason, expected, order, p_topk]
+  comparison: "Identical serialized values at production precision, same weight samples. Compare ranks only for eligible cards."
+  families:
+    identity:
+      factors:
+        finding: [support, opposite, "null"]
+        representation: [same_row, new_pmid_same_trial, registry_plus_paper, graph_plus_reader, review_of_same_trial]
+        multiplicity: [2, 5]
+        order: [forward, reverse]
+      expect: invariant
+    slots:
+      factors:
+        state: [positive, negative, missing, balanced]
+        transformation: [rename, duplicate_required, duplicate_with_role_alias, change_order]
+        neighbor: [positive, missing, negative]
+      expect: invariant
+    routing:
+      factors:
+        channel: [outcome_only, outcome_and_background, outcome_and_alternative, outcome_and_novelty]
+        source: [same_record, same_observation_new_record]
+        sign: [support, opposite, "null"]
+      expect: "Compare with outcome_only with all semantic roles already present. No second signed vote. Keep independent role-specific annotations fixed."
+    transitions:
+      factors:
+        n_per_trial: [80, 160]
+        second: [same_trial, independent, unknown_overlap]
+        agreement: [same_null, conflicting_extraction]
+      expect: "Only two compatible independent nulls may pool. Conflict on the same observation is quarantined. Independent conflicting studies retain both signs."
+    distinct:
+      changes: [independent_replication, different_endpoint, different_time, different_dose, different_population, different_estimand, distinct_trial_same_lab, genuine_extra_required_link]
+      expect: "Preserve distinct facts. Only independent compatible replication must increase unsaturated same-side mass."
+    semantic:
+      pairs: [contribution_vs_exclusivity, necessity_vs_sufficiency, association_vs_causation, marker_vs_outcome, wrong_comparator, other_population, uninformative_null_vs_exclusion, mechanism_vs_mediation, missing_vs_balanced]
+      signs: [support, against]
+      expect: "Prelabel relation, eligibility, sign and gate separately. Include direct positive and negative controls for each applicable rule."
+    shared_axes:
+      paths: [chain_and_scope, chain_and_I, chain_and_novelty, readiness_and_adequacy]
+      expect: "Paired interventions and frozen-axis replays, report joint effects. Overlap alone is not a failure."
+  missing_cases: "Fail on missing, skipped or duplicate pair IDs. Commit admissible combinations and exclusions before scoring."
+  acceptance: "Zero invariant violations, false direct labels, gate errors, lost positive controls or untraced score changes. Report each family separately."
+sensitivity:
+  perturbations: [remove_independent_group_all_routes, remove_one_observation_all_routes, allowed_relation_alternative, freeze_one_axis]
+  output: [trigger, reason, changed_paths, delta_chain_state, delta_expected, delta_place, delta_p_topk, gate_transition, top_k_transition]
+  summary: "Per profile count gate changes, sign reversals and top-k changes. Report maximum absolute delta with witness, not a probability."
+  acceptance: "All deterministic, no mutation of baseline, no residual derived votes after deletion, no rank assigned to excluded cases."
+replay:
+  development_only: "Freeze disjoint development cohorts in a separate non-public manifest."
+  preconditions: "Freeze private manifests including exact commits, inputs, cached responses, original cutoffs, parameters and baseline outputs. Enforce benchmark_guard."
+  reference: "Independent review of all direct labels, all changed gates and a prespecified stratified sample of excluded and unchanged relations, blind to ranks."
+  report: "By sign and family give counts, precision, recall, abstention and reasons. Account for sampling and cluster by study/card. No predictive claims."
+  stop: "No promotion on development data. Require a separate prespec for unseen cases and decision thresholds before release."
