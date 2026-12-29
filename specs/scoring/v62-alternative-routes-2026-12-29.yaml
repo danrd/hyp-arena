@@ -1,0 +1,40 @@
+id: v62-alternative-routes-2026-12-29
+date: "2026-12-29"
+stage: scoring
+baseline: ee824aea5ecd1046381a97a7c8a74161e13fa1e3
+spec: docs/spec/method-evolution.md#v62-f
+execution: {synthetic: true, model_calls: 0, policy: v62a, ranking: false}
+# Partial T15. Outcome c1 uses paper 95000001 from independence_grid.pair at N=160.
+# Alternative a1 cites that paper unless independent. a2 keeps paper 95000002.
+# shared adds a second snippet from paper 2 to a1. distinct adds paper 3 to a1.
+# [id, outcome, outcome ID form, a1 support list form, a1 evidence form, extra, remove paper 1 from a1, unique papers]
+cases:
+  - [null_direct, "null", canonical, bare, canonical, none, true, 2]
+  - [opposite_direct, opposite, canonical, canonical, canonical, none, true, 2]
+  - [bare_evidence, "null", canonical, bare, bare, none, true, 2]
+  - [lowercase_evidence, "null", canonical, bare, lower, none, true, 2]
+  - [lowercase_claim, "null", lower, bare, canonical, none, true, 2]
+  - [lowercase_list, "null", canonical, lower, canonical, none, true, 2]
+  - [spaces, "null", spaces, spaces, spaces, none, true, 2]
+  - [positive, support, canonical, bare, canonical, none, false, 2]
+  - [independent, "null", canonical, bare, canonical, independent, false, 3]
+  - [shared, "null", canonical, bare, canonical, shared, true, 2]
+  - [shared_positive, support, canonical, bare, canonical, shared, false, 2]
+  - [distinct, "null", canonical, bare, canonical, distinct, true, 3]
+copies: [1, 2, 5]
+runs: [score_first, novelty_first, reverse_map, reverse_map_novelty_first]
+acceptance:
+  n: 12
+  runs: 144
+  errors: 0
+  checks:
+    - Full scoring result, novelty packet and reduced novelty equal for execution orders on one snapshot.
+    - Additional exact a1 evidence copies only extend the raw identity trace. Check all original paths and added paths.
+    - No caller input mutation. Compare chain, gates, role-specific support, novelty and number of unique publications.
+    - Direct opposition plus a declared PMID removes all copies of that paper from a1 only. Preserve independent support.
+    - Novelty uses fixed synthetic signals citing paper 1 as an established exact precedent (gap 0).
+    - Preserve legacy on original inputs. Do not equate unrelated numeric identifiers, repair malformed IDs or infer overlap.
+limits: >
+  Same snapshot with unchanged list order, compatible source metadata, no new model decisions or rankings.
+  Descriptive replay of original and reversed alternative mappings on guarded Sol and Wave 1 from section 5.7.
+  Compare full legacy and v62a scores, logs and pre-model packets. Report any discrepancies.
