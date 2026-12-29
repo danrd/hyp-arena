@@ -2,7 +2,7 @@ __pycache__/
 *.pyc
 .venv/
 *.egg-info/
-runs/
+/runs/
 data/cache/
 data/bioarena/*/raw/
 data/bioarena/

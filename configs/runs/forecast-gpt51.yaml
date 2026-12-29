@@ -1,0 +1,16 @@
+# Forecast-contour model config for specs/system/forecast-cards-v1.yaml.
+# Snapshot openai/gpt-5.1-20251113 (stated knowledge cutoff 2024-09-30) via OpenRouter,
+# matching the pinned cutoff/pricing entries in model_cutoffs.yaml and prices.yaml.
+# Needs OPENROUTER_API_KEY, ALLOW_PAID=1, and --max-usd.
+rpm: 60
+concurrency: 8
+generation:
+  temperature: null
+  max_tokens: null
+  max_completion_tokens: 16000
+  reasoning_effort: medium
+timeout: 180
+max_retries: 0
+deadline: 240
+models:
+  - {family: openai, provider: openrouter, model: "openai/gpt-5.1-20251113", tier: paid, api_key_env: OPENROUTER_API_KEY, generation: {temperature: null, max_tokens: null, max_completion_tokens: 16000, reasoning_effort: medium}}

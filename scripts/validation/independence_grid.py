@@ -107,7 +107,7 @@ def main() -> int:
     plan = spec["identity_pilot"]
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
     report = run(plan, args.policy)
-    if report["input_sha256"] != spec["identity_pilot_result"]["input_sha256"]:
+    if report["input_sha256"] != plan["input_sha256"]:
         raise ValueError("Inputs differ from the frozen identity pilot")
     expected = (spec["baseline"] if args.policy == "legacy" else spec[args.policy])["emitted_version"]
     if any(row[side]["version"] != expected for row in report["pairs"].values() for side in ("before", "after")):

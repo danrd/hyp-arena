@@ -28,7 +28,7 @@ def test_frozen_identity_pilot_and_legacy():
     spec = prespec.load(grid.SPEC)
     legacy = grid.run(spec["identity_pilot"])
     candidate = grid.run(spec["identity_pilot"], "identity_only")
-    assert candidate["input_sha256"] == legacy["input_sha256"] == spec["identity_pilot_result"]["input_sha256"]
+    assert candidate["input_sha256"] == legacy["input_sha256"] == spec["identity_pilot"]["input_sha256"]
     assert legacy["failed_pairs"] == 12
     assert len(candidate["pairs"]) == 24 and not candidate["failed_pairs"]
     assert sum(k.endswith("/independent") for k in candidate["pairs"]) == 4
@@ -110,6 +110,19 @@ def test_only_attributed_fields_are_normalized():
     assert group.startswith("fallback:") and trace["reason"] == "unresolved_registry"
     assert trace["fields"]["cohort_or_trial_id"]["status"] == "invalid"
     assert trace["fields"]["reports_trial"]["status"] == "missing"
+
+
+def test_non_nct_registry_resolves_as_registry_match():
+    rec = EvidenceRecord.model_validate(
+        dict(grid.pair("support", 80, "copy")[0], reports_trial=" ISRCTN: isrctn 12345678 ", cohort_or_trial_id="")
+    )
+    group, trace = study_identity.resolve(rec)
+    assert group == "registry:ISRCTN12345678" and trace["reason"] == "registry_match"
+    rec_euctr = EvidenceRecord.model_validate(
+        dict(grid.pair("support", 80, "copy")[0], reports_trial="EudraCT: 2020-001234-56", cohort_or_trial_id="2020-001234-56")
+    )
+    group2, trace2 = study_identity.resolve(rec_euctr)
+    assert group2 == "registry:EUCTR2020-001234-56" and trace2["reason"] == "registry_match"
 
 
 def test_policy_is_explicit_local_and_not_serialized_into_legacy():

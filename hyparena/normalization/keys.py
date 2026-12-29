@@ -21,8 +21,24 @@ if len(_TAXA) != sum(map(len, _NAMES.values())):
 
 # Explicit ASCII digits and letters. Do not repair mixed scripts or strip
 # arbitrary punctuation, separators, format controls or zeros inside IDs.
-_NCT = re.compile(r"(?:(?:CT\.?GOV|CLINICALTRIALS|REG|REGISTRY):[ ]*)?NCT[ ]?([0-9]{8})",
-                  re.ASCII | re.IGNORECASE)
+_REGISTRY_PATTERNS: tuple[tuple[re.Pattern[str], str, str, str], ...] = (
+    (re.compile(r"(?:(?:CT\.?GOV|CLINICALTRIALS|REG|REGISTRY):[ ]*)?NCT[ ]?([0-9]{8})", re.ASCII | re.IGNORECASE),
+     "NCT", "nct_format", "nct_ascii_8"),
+    (re.compile(r"(?:(?:ISRCTN|REG|REGISTRY):[ ]*)?ISRCTN[ ]?([0-9]{8})", re.ASCII | re.IGNORECASE),
+     "ISRCTN", "isrctn_format", "isrctn_ascii_8"),
+    (re.compile(r"(?:(?:DRKS|REG|REGISTRY):[ ]*)?DRKS[ ]?([0-9]{8})", re.ASCII | re.IGNORECASE),
+     "DRKS", "drks_format", "drks_ascii_8"),
+    (re.compile(r"(?:(?:ANZCTR|ACTRN|REG|REGISTRY):[ ]*)?ACTRN[ ]?([0-9]{14})", re.ASCII | re.IGNORECASE),
+     "ACTRN", "actrn_format", "actrn_ascii_14"),
+    (re.compile(r"(?:(?:UMIN|JPRN|REG|REGISTRY):[ ]*)?(?:JPRN-)?UMIN[ ]?([0-9]{9})", re.ASCII | re.IGNORECASE),
+     "UMIN", "umin_format", "umin_ascii_9"),
+    (re.compile(r"(?:(?:CTIS|EUCT|EUCTR|REG|REGISTRY):[ ]*|(?:CTIS|EUCT)[ ]?)?(20[0-9]{2}-5[0-9]{5}-[0-9]{2}-[0-9]{2})",
+                re.ASCII | re.IGNORECASE),
+     "EUCT", "euct_format", "euct_ctis_ascii"),
+    (re.compile(r"(?:(?:EUDRACT|EUCTR|REG|REGISTRY):[ ]*|(?:EUDRACT|EUCTR)[ ]?)?(20[0-9]{2}-[0-9]{6}-[0-9]{2})",
+                re.ASCII | re.IGNORECASE),
+     "EUCTR", "euctr_format", "euctr_ascii"),
+)
 _TAXON_ID = re.compile(r"NCBITaxon:([1-9][0-9]*)", re.ASCII | re.IGNORECASE)
 
 
@@ -57,13 +73,14 @@ def key(profile: str, raw: str | None) -> Key:
     if surface != raw:
         steps.append("trim_boundary_spaces")
     if profile == "registry":
-        match = _NCT.fullmatch(surface)
-        if not match:
-            return result(None, "invalid", "nct_syntax")
-        value = "NCT" + match[1]
-        if surface != value:
-            steps.append("nct_format")
-        return result(value, "valid_syntax", "nct_ascii_8")
+        for pattern, prefix, transform, rule in _REGISTRY_PATTERNS:
+            match = pattern.fullmatch(surface)
+            if match:
+                value = prefix + match[1]
+                if surface != value:
+                    steps.append(transform)
+                return result(value, "valid_syntax", rule)
+        return result(None, "invalid", "registry_syntax")
     if profile == "gene":
         # A symbol without species and stable ID can never confirm identity.
         return result(surface, "name_only", "literal_symbol")

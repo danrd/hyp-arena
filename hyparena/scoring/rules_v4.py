@@ -301,10 +301,12 @@ def _filter_records_v4(
     *,
     against: bool,
     upstream_pmids: Optional[set[str]] = None,
+    allow_related_counterevidence: bool = True,
 ) -> list[EvidenceRecord]:
     out: list[EvidenceRecord] = []
-    is_mech = _is_intermediate_mechanism(claim)
-    is_out = (claim.role == "outcome" or claim.link == "outcome")
+    allow_related = (not against) or allow_related_counterevidence
+    is_mech = allow_related and _is_intermediate_mechanism(claim)
+    is_out = allow_related and (claim.role == "outcome" or claim.link == "outcome")
     up_set = upstream_pmids or set()
     for rec in recs:
         guarded = verifier.enforce_relation_to_claim(rec, claim)
@@ -439,6 +441,7 @@ def prepare_for_v4(
     *,
     experiment_text: str = "",
     use_precision_diagnostic_for_null: bool = False,
+    allow_related_counterevidence: bool = True,
     reduction: Optional[participants.Reduction] = None,
     checks: Optional[applicability.Checks] = None,
 ) -> tuple[HypothesisCard, list[ClaimVerification], dict[str, ClaimVerification], dict[str, list[str]], bool]:
@@ -471,8 +474,20 @@ def prepare_for_v4(
         cl = by_claim_id.get(cv_copy.id) or cv_copy.claim or Claim(
             id=cv_copy.id, subject="intervention", relation="other", object="outcome"
         )
-        direct_ev = _filter_records_v4(cv_copy.evidence, cl, against=False, upstream_pmids=upstream_pmids)
-        direct_ce = _filter_records_v4(cv_copy.counterevidence, cl, against=True, upstream_pmids=upstream_pmids)
+        direct_ev = _filter_records_v4(
+            cv_copy.evidence,
+            cl,
+            against=False,
+            upstream_pmids=upstream_pmids,
+            allow_related_counterevidence=allow_related_counterevidence,
+        )
+        direct_ce = _filter_records_v4(
+            cv_copy.counterevidence,
+            cl,
+            against=True,
+            upstream_pmids=upstream_pmids,
+            allow_related_counterevidence=allow_related_counterevidence,
+        )
         seen_ids = {r.record_id for r in direct_ev} | {r.record_id for r in direct_ce}
         related_candidates = [
             r for r in (cv_copy.no_stance or [])
@@ -603,7 +618,11 @@ def evaluate(
     )
 
     c4, cvs4, alt_ver4, routed_pmids, bg_refuted = prepare_for_v4(
-        card, ver_claims, alt_verifications, experiment_text=experiment_text
+        card,
+        ver_claims,
+        alt_verifications,
+        experiment_text=experiment_text,
+        allow_related_counterevidence=False,
     )
     base = r32.evaluate(c4, cvs4, alt_ver4, v36=True)
     gate = base.gate

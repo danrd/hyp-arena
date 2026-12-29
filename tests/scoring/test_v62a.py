@@ -140,7 +140,7 @@ def test_identity_pilot_same_inputs():
     from hyparena import prespec
     spec = prespec.load(grid.SPEC)
     result = grid.run(spec["identity_pilot"], "v62a")
-    assert result["input_sha256"] == spec["identity_pilot_result"]["input_sha256"]
+    assert result["input_sha256"] == spec["identity_pilot"]["input_sha256"]
     assert len(result["pairs"]) == 24 and result["failed_pairs"] == 0
 
 
