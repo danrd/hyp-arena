@@ -1,0 +1,67 @@
+id: v62-boundaries-2026-12-29
+date: "2026-12-29"
+stage: scoring
+spec: docs/spec/method-evolution.md#v62-f
+baseline: 3e6cd4f32ce40ff013b30e67b9412c2e0b2e30a9
+execution: {synthetic: true, model_calls: 0, ranking: false}
+# T8 only: closed intervals known to be appropriate, same estimand and units.
+# Expected sign only. No vote, default margin, inferred CI or pooling.
+# [id, scale, operator, target, low, high, orientation of estimate, sign]
+intervals:
+  - [ge_lower, difference, ">=", 5, 5, 7, forward, 1]
+  - [gt_lower, difference, ">", 5, 5, 7, forward, 0]
+  - [ge_upper, difference, ">=", 5, 2, 5, forward, 0]
+  - [gt_upper, difference, ">", 5, 2, 5, forward, -1]
+  - [le_upper, difference, "<=", 5, 2, 5, forward, 1]
+  - [lt_upper, difference, "<", 5, 2, 5, forward, 0]
+  - [le_lower, difference, "<=", 5, 5, 7, forward, 0]
+  - [lt_lower, difference, "<", 5, 5, 7, forward, -1]
+  - [spans, difference, ">=", 5, 4, 6, forward, 0]
+  - [excludes, difference, ">=", 5, -1, 2, forward, -1]
+  - [zero_spans, difference, ">", 0, -1, 2, forward, 0]
+  - [zero_upper, difference, ">", 0, -1, 0, forward, -1]
+  - [zero_lower, difference, ">=", 0, 0, 1, forward, 1]
+  - [positive, difference, ">", 0, "0.1", "0.3", forward, 1]
+  - [small, difference, ">=", "0.4", "0.1", "0.3", forward, -1]
+  - [reversed_lower, difference, ">=", 5, -7, -5, reverse, 1]
+  - [reversed_upper, difference, ">", 5, -5, -2, reverse, -1]
+  - [negative_target, difference, "<=", -5, 5, 7, reverse, 1]
+  - [ratio_lower, ratio, ">=", "1.25", "1.25", 2, forward, 1]
+  - [ratio_upper, ratio, ">", 1, "0.5", 1, forward, -1]
+  - [ratio_inverse, ratio, ">=", "1.25", "0.5", "0.8", reverse, 1]
+  - [ratio_inverse_strict, ratio, ">", "1.25", "0.5", "0.8", reverse, 0]
+  - [ratio_inverse_le, ratio, "<=", "0.8", "1.25", 2, reverse, 1]
+  - [ratio_inverse_lt, ratio, "<", "0.8", 1, "1.25", reverse, -1]
+  - [equivalent, difference, abs_lt, 2, -1, 1, forward, 1]
+  - [touch_right, difference, abs_lt, 2, -1, 2, forward, 0]
+  - [touch_left, difference, abs_lt, 2, -2, 1, reverse, 0]
+  - [outside_right, difference, abs_lt, 2, 2, 3, forward, -1]
+  - [outside_left, difference, abs_lt, 2, -3, -2, forward, -1]
+  - [crosses_both, difference, abs_lt, 2, -3, 3, forward, 0]
+# Historical null N=160; test admission separately from CI semantics.
+# [id, expected legacy, expected v62a]
+gates:
+  - [direct_minus, filtered, filtered]
+  - [direct_plus_blocks, pass, pass]
+  - [related_plus, pass, filtered]
+  - [unknown, pass, pass]
+  - [unknown_with_id, filtered, pass]
+  - [missing_relation, filtered, pass]
+  - [direct_minus_no_id, filtered, filtered]
+# D6: one background finding, distinct outcome measures on the same invented card.
+# Repeat for both card orders and both verification orders. Only v62a.
+# [id, measure c1, measure c2, reported outcome_measure, intended destination or refusal]
+routing:
+  - [first, walking speed, grip strength, walking speed, c1]
+  - [second, walking speed, grip strength, grip strength, c2]
+  - [unmapped, walking speed, grip strength, "", ambiguous_target]
+  - [duplicate, walking speed, walking speed, walking speed, ambiguous_target]
+  - [missing, walking speed, "", walking speed, ambiguous_target]
+  - [different, walking speed, grip strength, reaction time, ambiguous_target]
+acceptance:
+  intervals: 30
+  gates: 7
+  routing: 6
+  orders: 4
+  errors: 0
+  checks: "Complete manifest with unique IDs. For D6 no double route and no order dependence. For gates direct plus blocks, verified indirect plus retains weight only."
