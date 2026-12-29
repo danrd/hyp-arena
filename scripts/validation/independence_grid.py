@@ -1,7 +1,7 @@
 """Offline paired identity pilot. Run from repository root with a committed spec.
 
 python -m scripts.validation.independence_grid --out run.json
-Exit 1 denotes observed invariant violations. The production scorer is unchanged.
+Exit 1 denotes observed invariant violations. Pass --policy identity_only to exercise the opt-in P1a scorer.
 """
 from __future__ import annotations
 
@@ -49,11 +49,11 @@ def pair(finding: str, n: int, change: str) -> tuple[dict, list[dict]]:
     return first, [second, first] if change == "mixed_reversed" else [first, second]
 
 
-def measure(finding: str, records: list[dict]) -> dict:
+def measure(finding: str, records: list[dict], policy: str = "legacy") -> dict:
     side = "evidence" if finding == "support" else "counterevidence"
     cv = ClaimVerification.model_validate({"id": "c1", side: records})
     with patch.object(compounds, "lookup", return_value=None):
-        res = rules_v5.evaluate(eg.make_base_card(), [cv])
+        res = rules_v5.evaluate(eg.make_base_card(), [cv], policy_id=policy)
     return dict(F=res.links["c1"][3], A=res.links["c1"][4], chain_state=res.chain_state,
                 coverage=res.coverage, scope=res.scope, gate=res.gate, version=res.method_version)
 
@@ -78,7 +78,7 @@ def violations(finding: str, n: int, change: str, before: dict, after: dict, tol
     return errors
 
 
-def run(plan: dict) -> dict:
+def run(plan: dict, policy: str = "legacy") -> dict:
     factors = plan["factors"]
     rows, inputs = {}, []
     for finding, n, change in itertools.product(
@@ -87,7 +87,7 @@ def run(plan: dict) -> dict:
         key = f"{finding}/{n}/{change}"
         first, records = pair(finding, n, change)
         inputs.append([key, first, records])
-        before, after = measure(finding, [first]), measure(finding, records)
+        before, after = measure(finding, [first], policy), measure(finding, records, policy)
         failures = violations(finding, n, change, before, after, plan["oracle"]["weight_rounding_tolerance"])
         rows[key] = dict(before=before, after=after, failures=failures)
     if len(rows) != plan["n_pairs"] or len(rows) != len(inputs):
@@ -100,12 +100,19 @@ def run(plan: dict) -> dict:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--policy", choices=("legacy", "identity_only"), default="legacy")
     args = parser.parse_args()
     stamp = prespec.begin(SPEC, {"stage": "scoring"})
-    plan = prespec.load(SPEC)["identity_pilot"]
+    spec = prespec.load(SPEC)
+    plan = spec["identity_pilot"]
     commit = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-    report = run(plan)
-    report["meta"] = dict(spec=stamp, code_commit=commit, policy_id="identity_pilot", ranking=False)
+    report = run(plan, args.policy)
+    if report["input_sha256"] != spec["identity_pilot_result"]["input_sha256"]:
+        raise ValueError("Inputs differ from the frozen identity pilot")
+    expected = (spec["baseline"] if args.policy == "legacy" else spec[args.policy])["emitted_version"]
+    if any(row[side]["version"] != expected for row in report["pairs"].values() for side in ("before", "after")):
+        raise ValueError("Unexpected engine version")
+    report["meta"] = dict(spec=stamp, code_commit=commit, policy_id=args.policy, emitted_version=expected, ranking=False)
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(f"{report['failed_pairs']} failed pairs / {len(report['pairs'])}")
     return int(report["failed_pairs"] > plan["oracle"]["allowed_failed_pairs"])

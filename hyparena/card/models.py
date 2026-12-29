@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal, Optional, Union
 
-from pydantic import AliasChoices, BaseModel, Field, field_validator, model_validator
+from pydantic import AliasChoices, BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 UNKNOWN = "unknown"
 
@@ -383,6 +383,9 @@ class WeightQuote(BaseModel):
 
 
 class EvidenceRecord(BaseModel):
+    # Scorer-local annotation. Survives model_copy and D6, never parsed from or written to a record.
+    _study_key: str | None = PrivateAttr(default=None)
+
     source: str                                  # PubMed | DrugAge | OpenGenes | ClinicalTrials.gov | GEO | ...
     record_id: str
     epistemic_type: Literal["A_text", "B_curated", "C_measurement", "D_machine", "E_quality", "F_plans"] = "A_text"

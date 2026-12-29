@@ -27,7 +27,7 @@ from hyparena import METHOD_V5_VERSION
 from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from hyparena.reading import implementation as impl_mod
-from hyparena.scoring import rules_v32 as r32, rules_v4, v3_extra
+from hyparena.scoring import rules_v32 as r32, rules_v4, study_identity, v3_extra
 
 ADEQUACY_LEVELS = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
 
@@ -68,6 +68,13 @@ class V5Result:
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+@dataclass
+class IdentityResult(V5Result):
+    """Extra metadata belongs only to the opt-in candidate."""
+    policy_id: str = study_identity.POLICY
+    identity_trace: list[dict] = field(default_factory=list)
 
 
 _PRIMARY_DESIGNS = frozenset({"rct", "non_randomised", "observational", "animal", "cells"})
@@ -212,8 +219,13 @@ def evaluate(
     implementation: Optional[dict] = None,
     as_of: str = "",
     experiment_text: str = "",
+    policy_id: str = "legacy",
 ) -> V5Result:
-    """Evaluate one hypothesis under Method v5 (`V5Result`)."""
+    """Default to the unchanged engine. identity_only enables the P1a comparison."""
+    if policy_id == study_identity.POLICY:
+        ver_claims, alt_verifications, trace = study_identity.prepare(ver_claims, alt_verifications)
+    elif policy_id != "legacy":
+        raise ValueError(f"Unknown scoring policy: {policy_id}")
     exp_txt_for_guard = experiment_text or card.decisive_experiment.span or ""
     impl_eff = impl_mod.apply_pilot_placeholder_guard(implementation, exp_txt_for_guard)
 
@@ -279,7 +291,7 @@ def evaluate(
         card, c4, prec, op_feas, impl_eff, ck_v5, exp_txt=exp_txt_for_guard
     )
 
-    return V5Result(
+    result = V5Result(
         method_version=METHOD_V5_VERSION,
         gate=gate,
         gate_reason=gate_reason,
@@ -312,3 +324,7 @@ def evaluate(
         i_unassessed=i_unassessed,
         reviews_deduplicated=reviews_dedup,
     )
+    if policy_id == study_identity.POLICY:
+        result.method_version = study_identity.VERSION
+        return IdentityResult(**vars(result), identity_trace=trace)
+    return result

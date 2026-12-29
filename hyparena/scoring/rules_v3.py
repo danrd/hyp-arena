@@ -89,7 +89,20 @@ def record_weight(rec: EvidenceRecord, claim: Claim, against: bool, variant: str
 
 
 def _independent(records: list[EvidenceRecord]) -> int:
-    return len({r.reports_trial or r.lab_or_cohort or r.record_id for r in records})
+    return len({r._study_key or r.reports_trial or r.lab_or_cohort or r.record_id for r in records})
+
+
+def _side_total(records: list[EvidenceRecord], claim: Claim, against: bool, variant: str) -> float:
+    """P1a also folds the ordinal weights used for link level and scope."""
+    best: dict[str, float] = {}
+    ungrouped = []
+    for r in records:
+        weight = record_weight(r, claim, against, variant)
+        if r._study_key is None:
+            ungrouped.append(weight)
+        else:
+            best[r._study_key] = max(best.get(r._study_key, 0.0), weight)
+    return sum(ungrouped) + sum(best.values())
 
 
 # Variants of the gate (specs/scoring/gate-fixes-2026-11-15.yaml); the defaults are the current rule.
@@ -168,11 +181,11 @@ def link_level(cv: Optional[ClaimVerification], claim: Claim, variant: str = "v3
     if cv is None:
         return "unverified", 0.0, 0.0
     if strong_refutation(cv, claim, variant):
-        return "refuted", 0.0, sum(record_weight(r, claim, True, variant) for r in cv.counterevidence)
+        return "refuted", 0.0, _side_total(cv.counterevidence, claim, True, variant)
     f_recs = [r for r in cv.evidence if record_weight(r, claim, False, variant) > 0]
     a_recs = [r for r in cv.counterevidence if record_weight(r, claim, True, variant) > 0]
-    F = sum(record_weight(r, claim, False, variant) for r in f_recs)
-    A = sum(record_weight(r, claim, True, variant) for r in a_recs)
+    F = _side_total(f_recs, claim, False, variant)
+    A = _side_total(a_recs, claim, True, variant)
     if F == 0 and A == 0:
         return "unverified", F, A
     if A > 0 and A >= F / 2:

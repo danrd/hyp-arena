@@ -49,6 +49,8 @@ FOLD_REST = 0.0         # fold=True: further records of one independence group (
 
 
 def group_key(rec: EvidenceRecord) -> str:
+    if rec._study_key is not None:
+        return rec._study_key
     cid = (getattr(rec, "cohort_or_trial_id", "") or "").strip()
     if rec.reports_trial:
         return rec.reports_trial
