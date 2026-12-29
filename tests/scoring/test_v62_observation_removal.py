@@ -138,3 +138,43 @@ def test_group_refuses_partial_match():
     for targets in (frozenset(), frozenset({"A", "missing"})):
         with pytest.raises(ValueError, match="Unknown"):
             without_group(raw, links, targets)
+
+
+@pytest.mark.parametrize("count", [1, 2, 3])
+@pytest.mark.parametrize("copies", [1, 2])
+def test_minimum_group_removal(count, copies):
+    from scripts.validation.observation_removal import gate_sensitivity
+
+    raw = Snapshot(pilot.eg.make_base_card(), [ClaimVerification(id="c1")])
+    base = pilot.pair("null", 160, "copy")[0]
+    rows, groups = {}, {}
+    records = raw.claims[0].counterevidence
+    for i in range(1, count + 1):
+        groups[f"g{i}"] = frozenset({f"o{i}"})
+        for j in range(copies):
+            pid = f"PMID:950000{i}{j}"
+            rows[f"claims[0].counterevidence[{len(records)}]"] = f"o{i}"
+            records.append(EvidenceRecord(**dict(base, record_id=pid, lab_or_cohort=pid,
+                                                  cohort_or_trial_id=f"NCT{i:08}")))
+    links = Links(snapshot_id(raw), rows, {})
+    frozen = deepcopy(raw)
+    result = gate_sensitivity(raw, links, groups)
+    assert result == gate_sensitivity(raw, links, dict(reversed(groups.items())))
+    assert result["gate"] == "filtered" and result["checked"] == count * (count + 1) // 2
+    assert result["minimum"] == (count if count <= 2 else None)
+    assert result["witnesses"] == ([sorted(groups)] if count <= 2 else [])
+    assert result["status"] == ("changed" if count <= 2 else "no_change_through_two")
+    for run in result["scenarios"]:
+        assert len(run["removed"]) == len(run["groups"]) * copies
+        assert (run["gate"] == "pass") == (len(run["groups"]) == count)
+    assert raw == frozen
+
+
+def test_incomplete_or_overlapping_partition_cannot_claim_a_minimum():
+    from scripts.validation.observation_removal import gate_sensitivity
+
+    raw = fixture()
+    links = annotations(raw, 1, False)
+    for groups in ({"x": frozenset("A")}, {"x": frozenset("AB"), "y": frozenset("B")}):
+        with pytest.raises(ValueError):
+            gate_sensitivity(raw, links, groups)

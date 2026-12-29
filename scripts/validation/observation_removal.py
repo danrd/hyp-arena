@@ -89,3 +89,34 @@ def replay(raw: Snapshot, links: Links, target: str):
     if result.search() != evaluate(raw).search():
         raise AssertionError("Search history changed")
     return result, removed
+
+
+def gate_sensitivity(raw: Snapshot, links: Links, groups: Mapping[str, frozenset[str]]) -> dict:
+    """Exhaustive up to pairs, only for a supplied complete partition of the observations."""
+    from itertools import combinations
+
+    known = set(links.rows.values())
+    assigned = set()
+    for key, members in groups.items():
+        if not _valid(key) or not isinstance(members, frozenset) or not members or assigned & members:
+            raise ValueError("Expected distinct, nonempty groups")
+        assigned.update(members)
+    if not assigned or assigned != known:
+        raise ValueError("Incomplete group partition")
+    original = evaluate(raw)
+    gate = original.score["gate"]
+    runs = []
+    for size in (1, 2):
+        for ids in combinations(sorted(groups), size):
+            targets = frozenset.union(*(groups[i] for i in ids))
+            child, paths = without_group(raw, links, targets)
+            after = evaluate(child)
+            if after.search() != original.search():
+                raise AssertionError("Search history changed")
+            runs.append(dict(groups=list(ids), gate=after.score["gate"], reason=after.score["gate_reason"],
+                             removed=paths))
+    flips = [r["groups"] for r in runs if r["gate"] != gate]
+    minimum = min(map(len, flips), default=None)
+    return dict(gate=gate, checked=len(runs), scenarios=runs, minimum=minimum,
+                witnesses=[ids for ids in flips if len(ids) == minimum],
+                status="changed" if flips else ("unchanged" if len(groups) <= 2 else "no_change_through_two"))
