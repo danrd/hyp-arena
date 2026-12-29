@@ -101,18 +101,31 @@ def ground_discrimination(
             "on_positive": positive, "on_negative": negative}
 
 
-def screen_contradicting_pmids(raw: dict, ver_claims: list) -> dict:
+def publication_id(value: str, *, source: str = "PubMed") -> str:
+    """A complete PMID only. Bare digits require a PubMed record or a declared support_pmids field."""
+    match = re.fullmatch(r"(PMID:\s*)?([0-9]+)", value.strip(), re.IGNORECASE | re.ASCII)
+    if not match or (not match[1] and source.strip().casefold() != "pubmed"):
+        return ""
+    return match[2]
+
+
+def screen_contradicting_pmids(raw: dict, ver_claims: list, *, canonical_pmids: bool = False) -> dict:
     """Diagnostic check (evaluation-calibration-2026-11-25.md section 3):
     Identify whether any support_pmid of a proposed alternative already acts as direct counterevidence
     on a core claim of the card, so skeptical evidence is routed to claim counterarguments rather
     than inflating informativeness I.
     """
-    raw_pmids = {str(p).replace("PMID:", "").strip() for p in (raw.get("support_pmids") or []) if str(p).strip()}
+    if canonical_pmids:
+        raw_pmids = {pid for p in raw.get("support_pmids") or [] if (pid := publication_id(str(p)))}
+    else:
+        raw_pmids = {str(p).replace("PMID:", "").strip() for p in (raw.get("support_pmids") or []) if str(p).strip()}
     direct_contra: dict[str, list[str]] = {}
     any_contra: dict[str, list[str]] = {}
     for cv in ver_claims or []:
         for rec in getattr(cv, "counterevidence", None) or []:
-            pid = str(getattr(rec, "record_id", "") or "").replace("PMID:", "").strip()
+            raw_id = str(getattr(rec, "record_id", "") or "")
+            pid = (publication_id(raw_id, source=rec.source) if canonical_pmids
+                   else raw_id.replace("PMID:", "").strip())
             if pid and pid in raw_pmids:
                 any_contra.setdefault(pid, []).append(cv.id)
                 if getattr(rec, "relation_to_claim", None) in ("direct_contradiction", None):

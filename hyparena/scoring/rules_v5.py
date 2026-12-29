@@ -225,6 +225,8 @@ def evaluate(
     if search_log is not None and checks is None:
         raise ValueError("Search diagnostics require policy_id='v62a'")
     if checks is not None:
+        # Alternative verification paths use IDs, not dictionary insertion indices.
+        alt_verifications = dict(sorted((alt_verifications or {}).items()))
         log = evidence_report.SearchLog.validate_python(search_log if search_log is not None else {})
         if log.keys() - {cl.id for cl in card.claims}:
             raise ValueError("Search log refers to an unknown claim")

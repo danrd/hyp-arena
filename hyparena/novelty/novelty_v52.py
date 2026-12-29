@@ -381,11 +381,15 @@ def _packet_from_live(
     alt_ver: Optional[dict[str, Any]] = None,
     posted_trials: Optional[list[dict[str, Any]]] = None,
     unposted_trials: Optional[list[dict[str, Any]]] = None,
+    *,
+    policy_id: str = "legacy",
 ) -> list[dict[str, Any]]:
     """Build the deduplicated pre-cutoff papers packet from live Pydantic or dict `ClaimVerification` objects,
     plus pre-cutoff ClinicalTrials.gov entries (both directly posted results and unposted interventional protocols)."""
     from hyparena.novelty.novelty_v51 import build_papers_packet
 
+    if policy_id not in ("legacy", "v62a"):
+        raise ValueError(f"Unknown novelty packet policy: {policy_id}")
     vers_d = [
         cv.model_dump(by_alias=True) if hasattr(cv, "model_dump") else dict(cv)
         for cv in (cvs or [])
@@ -394,7 +398,8 @@ def _packet_from_live(
         k: (v.model_dump(by_alias=True) if hasattr(v, "model_dump") else dict(v))
         for k, v in (alt_ver or {}).items()
     }
-    packet = build_papers_packet({"verifications": vers_d, "alternatives": alts_d})
+    packet = build_papers_packet({"verifications": vers_d, "alternatives": alts_d},
+                                 stable_routes=policy_id == "v62a")
     existing = {str(p.get("source_id") or p.get("pmid") or "").upper() for p in packet}
     for tr in posted_trials or []:
         if not isinstance(tr, dict):
@@ -471,6 +476,7 @@ def assess_novelty_v52(
     biblio_fn: Any = None,
     posted_trials: Optional[list[dict[str, Any]]] = None,
     unposted_trials: Optional[list[dict[str, Any]]] = None,
+    policy_id: str = "legacy",
 ) -> dict[str, Any]:
     """Run Method v5.2/v6.0 pure-claim novelty assessment (`v6_rel_pm` + pre-cutoff PubMed within-step ordering).
 
@@ -480,7 +486,8 @@ def assess_novelty_v52(
     from hyparena.card.llm import ask
     from hyparena.novelty.bibliometric import compute_bibliometric_novelty
 
-    papers = _packet_from_live(cvs, alt_ver, posted_trials=posted_trials, unposted_trials=unposted_trials)
+    papers = _packet_from_live(cvs, alt_ver, posted_trials=posted_trials, unposted_trials=unposted_trials,
+                               policy_id=policy_id)
     claim = (claim_text or getattr(card, "claim_plain", "") or "").strip()
     if not claim and isinstance(card, dict):
         claim = str(card.get("claim_plain") or "").strip()

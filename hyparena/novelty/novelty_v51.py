@@ -76,9 +76,11 @@ def infer_target_system(case: dict[str, Any]) -> str:
     return "other"
 
 
-def build_papers_packet(case: dict[str, Any], *, include_background: bool = False) -> list[dict[str, Any]]:
+def build_papers_packet(case: dict[str, Any], *, include_background: bool = False,
+                        stable_routes: bool = False) -> list[dict[str, Any]]:
     """Collect deduplicated pre-T evidence papers across all links (`c1+`, `c2+`, `alternatives`) for novelty checks."""
     by_pmid: dict[str, dict[str, Any]] = {}
+    matches: dict[str, dict[str, set[str]]] = {}
 
     def _add(slot: str, rec: dict[str, Any]) -> None:
         from hyparena.novelty.novelty_v52 import normalize_precedent_source_id
@@ -88,6 +90,9 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
         if not norm_id:
             return
         entry = by_pmid.get(norm_id)
+        match = str((rec.get("qualifiers_match") or {}).get("intervention_match") or "").strip().lower()
+        if stable_routes:
+            matches.setdefault(norm_id, {}).setdefault(slot, set()).add(match)
         quote = str(rec.get("quote") or "").strip()
         meta_bits = [
             str(rec.get(k) or "").strip()
@@ -109,7 +114,7 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
                 "design": str(rec.get("design") or "unknown").strip().lower(),
                 "species": str(rec.get("species") or "unknown").strip().lower(),
                 "system": str(rec.get("system") or "").strip().lower(),
-                "intervention_match": str((rec.get("qualifiers_match") or {}).get("intervention_match") or "").strip().lower(),
+                "intervention_match": match,
                 "snippets": [snippet] if snippet else [],
             }
         else:
@@ -129,7 +134,10 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
             if isinstance(r, dict):
                 _add(vid, r)
 
-    for aid, av in (case.get("alternatives") or {}).items():
+    alternatives = (case.get("alternatives") or {}).items()
+    if stable_routes:
+        alternatives = sorted(alternatives)
+    for aid, av in alternatives:
         if not isinstance(av, dict):
             continue
         for r in (av.get("evidence") or []) + (av.get("counterevidence") or []):
@@ -149,6 +157,10 @@ def build_papers_packet(case: dict[str, Any], *, include_background: bool = Fals
             "intervention_match": item["intervention_match"],
             "text": " ; ".join(item["snippets"]),
         }
+        if stable_routes and len(set().union(*matches[pmid].values())) > 1:
+            # Matching is relative to each claim. No single paper-level label in this case.
+            row["intervention_match"] = ""
+            row["intervention_match_by_slot"] = {slot: sorted(values) for slot, values in matches[pmid].items()}
         for opt_k in ("has_results", "results_posted", "phase", "study_type", "title"):
             if opt_k in item:
                 row[opt_k] = item[opt_k]

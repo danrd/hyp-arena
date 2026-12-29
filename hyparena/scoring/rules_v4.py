@@ -600,14 +600,20 @@ def prepare_for_v4(
                 else reduction.reduce(cv) for cv in cvs4]
     grounded_alts: list[ProposedAlternative] = []
     for alt in c4.proposed_alternatives:
-        scr = alternatives_v3.screen_contradicting_pmids(alt.model_dump(), cvs4)
+        scr = alternatives_v3.screen_contradicting_pmids(
+            alt.model_dump(), cvs4, canonical_pmids=checks is not None
+        )
         if scr["should_route_to_counterevidence"]:
-            bad_set = {f"PMID:{p}" for p in scr["contradicting_pmids"]}
             routed_pmids[alt.id] = scr["contradicting_pmids"]
             if alt.id in alt_ver4:
-                alt_ver4[alt.id].evidence = [
-                    r for r in alt_ver4[alt.id].evidence if r.record_id not in bad_set
-                ]
+                cv = alt_ver4[alt.id]
+                if checks is not None:
+                    bad_ids = set(scr["contradicting_pmids"])
+                    cv.evidence = [r for r in cv.evidence
+                                   if alternatives_v3.publication_id(r.record_id, source=r.source) not in bad_ids]
+                else:
+                    bad_set = {f"PMID:{p}" for p in scr["contradicting_pmids"]}
+                    cv.evidence = [r for r in cv.evidence if r.record_id not in bad_set]
         if alt.discrimination_version in ("v4", "v5") or exp_txt:
             raw_d = alt.model_dump()
             if alt.discrimination_version in ("v4", "v5") or alt.control_span or alt.target_engagement_span or alt.loophole:
