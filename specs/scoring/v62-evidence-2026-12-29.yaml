@@ -119,3 +119,22 @@ identity_pilot_result:
   spurious_gate_flips: 3
   decision: "FAIL on baseline. All three flips represent the same synthetic N=80 null."
   exploratory_control: "0/24 failures using registry keys in the test only. Production unchanged."
+
+# P1a uses the unchanged 24 inputs above. This is a separate opt-in policy, not a release.
+identity_only:
+  status: planned
+  reference_commit: e486035a58fa0b2470a697f56ae5312725f619f6
+  policy_id: identity_only
+  emitted_version: v6.2-p1a
+  comparison: "Same input hash as identity_pilot_result. Legacy must reproduce all 24 original pairs, including 12 failures."
+  controls:
+    - "Both orders of two distinct valid NCTs in one record, support and null: id_conflict, no vote, no N or gate."
+    - "Swapped conflict in a possible blocker cannot rescue an independently refuted link."
+    - "Conflicts in background, no_stance and alternatives cannot re-enter. Raw inputs stay unchanged."
+    - "Same attributed NCT with registry prefix, whitespace or case and two equal fields: one group."
+    - "Two independent NCTs in one laboratory remain two groups. Copies cannot increase the old link level."
+    - "Repeating a null N=80 on a pure background link preserves its gate and weight."
+    - "A mentioned ID in free text alone creates no registry key. Missing or invalid identifiers are traced."
+    - "Default and explicit legacy evaluations are identical before and after the candidate. Unknown policies fail."
+  acceptance: "0/24 failed pairs, all 4 independent controls retained, all controls above pass, no change to default output."
+  exclusions: "No inference of real participant overlap, cross-sign reconciliation, change to D6, G2, applicability or numeric thresholds."
