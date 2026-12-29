@@ -429,11 +429,13 @@ def _same_explanation(a: ProposedAlternative, b: ProposedAlternative) -> bool:
 
 
 def _merge_unique_records(recs: list[EvidenceRecord]) -> list[EvidenceRecord]:
-    """Keep one record per record_id so duplicated alternatives never double-count the same paper."""
+    """Keep one record per paper, or per resolved component in P1b."""
     seen: dict[str, EvidenceRecord] = {}
     out: list[EvidenceRecord] = []
     for r in recs:
         key = r.record_id or f"anon:{_norm(r.quote)}"
+        if r._pool_key is not None and r._study_key:
+            key = r._study_key
         if key not in seen:
             seen[key] = r
             out.append(r)

@@ -27,7 +27,7 @@ from hyparena import METHOD_V5_VERSION
 from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import ClaimVerification, HypothesisCard
 from hyparena.reading import implementation as impl_mod
-from hyparena.scoring import rules_v32 as r32, rules_v4, study_identity, v3_extra
+from hyparena.scoring import participants, rules_v32 as r32, rules_v4, study_identity, v3_extra
 
 ADEQUACY_LEVELS = ("flawed", "indirect_animal", "indirect_human_proxy", "direct_partial", "direct_rigorous")
 
@@ -75,6 +75,14 @@ class IdentityResult(V5Result):
     """Extra metadata belongs only to the opt-in candidate."""
     policy_id: str = study_identity.POLICY
     identity_trace: list[dict] = field(default_factory=list)
+
+
+@dataclass
+class ParticipantResult(IdentityResult):
+    participant_trace: list[dict] = field(default_factory=list)
+    available_choices: list[tuple[str, str]] = field(default_factory=list)
+    separate_unknown: bool = False
+    choice: tuple[str, str] | None = None
 
 
 _PRIMARY_DESIGNS = frozenset({"rct", "non_randomised", "observational", "animal", "cells"})
@@ -220,9 +228,22 @@ def evaluate(
     as_of: str = "",
     experiment_text: str = "",
     policy_id: str = "legacy",
+    participant_plan: dict | None = None,
+    separate_unknown: bool = False,
+    choice: tuple[str, str] | None = None,
 ) -> V5Result:
-    """Default to the unchanged engine. identity_only enables the P1a comparison."""
-    if policy_id == study_identity.POLICY:
+    """Legacy by default. P1a resolves registry keys, P1b also reconciles participants."""
+    reduction = None
+    if policy_id == participants.POLICY:
+        if separate_unknown and choice is not None:
+            raise ValueError("Change only one participant assumption at a time")
+        if len({cv.id for cv in ver_claims}) != len(ver_claims):
+            raise ValueError("Combine repeated verification IDs before participant reduction")
+        reduction = participants.Reduction({} if participant_plan is None else participant_plan,
+                                            separate=separate_unknown, choice=choice)
+    elif participant_plan is not None or separate_unknown or choice is not None:
+        raise ValueError("Participant inputs require the participants policy")
+    if policy_id in (study_identity.POLICY, participants.POLICY):
         ver_claims, alt_verifications, trace = study_identity.prepare(ver_claims, alt_verifications)
     elif policy_id != "legacy":
         raise ValueError(f"Unknown scoring policy: {policy_id}")
@@ -235,8 +256,14 @@ def evaluate(
         alt_verifications,
         experiment_text=experiment_text,
         use_precision_diagnostic_for_null=True,
+        reduction=reduction,
     )
-    cvs4_dedup, reviews_dedup = deduplicate_reviews_with_primary(cvs4)
+    if reduction is None:
+        cvs4_dedup, reviews_dedup = deduplicate_reviews_with_primary(cvs4)
+    else:
+        if choice is not None and choice not in reduction.choices:
+            raise ValueError("Choice not available for this claim")
+        cvs4_dedup, reviews_dedup = cvs4, reduction.dropped_reviews
     base = r32.evaluate(c4, cvs4_dedup, alt_ver4, v36=True)
     gate = base.gate
     gate_reason = "" if gate == "pass" else "refuted_chain"
@@ -324,7 +351,32 @@ def evaluate(
         i_unassessed=i_unassessed,
         reviews_deduplicated=reviews_dedup,
     )
+    if reduction is not None:
+        result.method_version = participants.VERSION
+        return ParticipantResult(**vars(result), policy_id=policy_id, identity_trace=trace,
+                                 participant_trace=reduction.trace, available_choices=sorted(reduction.choices),
+                                 separate_unknown=separate_unknown, choice=choice)
     if policy_id == study_identity.POLICY:
         result.method_version = study_identity.VERSION
         return IdentityResult(**vars(result), identity_trace=trace)
     return result
+
+
+def participant_scenarios(
+    card: HypothesisCard,
+    ver_claims: list[ClaimVerification],
+    alt_verifications: Optional[dict[str, ClaimVerification]] = None,
+    *,
+    participant_plan: dict,
+    implementation: Optional[dict] = None,
+    as_of: str = "",
+    experiment_text: str = "",
+) -> list[ParticipantResult]:
+    """Recompute the main policy, possible independence and each local choice from raw inputs."""
+    def score(**scenario):
+        return evaluate(card, ver_claims, alt_verifications, policy_id=participants.POLICY,
+                        participant_plan=participant_plan, implementation=implementation,
+                        as_of=as_of, experiment_text=experiment_text, **scenario)
+
+    main = score()
+    return [main, score(separate_unknown=True), *(score(choice=key) for key in main.available_choices)]

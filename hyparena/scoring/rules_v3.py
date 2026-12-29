@@ -89,7 +89,7 @@ def record_weight(rec: EvidenceRecord, claim: Claim, against: bool, variant: str
 
 
 def _independent(records: list[EvidenceRecord]) -> int:
-    return len({r._study_key or r.reports_trial or r.lab_or_cohort or r.record_id for r in records})
+    return len({r._study_key or r.reports_trial or r.lab_or_cohort or r.record_id for r in records if r._gate_eligible})
 
 
 def _side_total(records: list[EvidenceRecord], claim: Claim, against: bool, variant: str) -> float:
@@ -136,6 +136,8 @@ def _sufficient_refutation_power(rec: EvidenceRecord, min_power: Optional[float]
     if eff in ("increase", "decrease") and ecls in ("present", "small", "medium", "large"):
         return True
     from hyparena.scoring.rules_v32 import null_power as _null_power
+    if rec._pool_key is not None and (rec.n_total or 0) < 2:
+        return False
     return _null_power(rec.n_total, rec.comparison) >= min_power
 
 
@@ -148,7 +150,7 @@ def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3",
     exact-context null RCTs (deduplicated by trial/cohort key) to trigger the hard filter."""
     eff_min_power = GATE_MIN_NULL_POWER if min_null_power is None else min_null_power
     def top(r, contexts=("exact",)):
-        return usable(r, variant) and record_design(r) in TOP_DESIGNS and r.comparison in ("between_groups", "unknown") \
+        return r._gate_eligible and usable(r, variant) and record_design(r) in TOP_DESIGNS and r.comparison in ("between_groups", "unknown") \
             and context_level(r) in contexts
     support = [r for r in cv.evidence if top(r, GATE_SUPPORT_CONTEXTS) and r.comparison == "between_groups"]
     if support:
@@ -165,14 +167,17 @@ def strong_refutation(cv: ClaimVerification, claim: Claim, variant: str = "v3",
         return True
     if eff_min_power > 0.0 and len(qualifying) >= 2:
         from hyparena.scoring.rules_v32 import NULL_POWER_N_UNKNOWN, group_key, null_power as _null_power
-        best_n_by_group: dict[str, int] = {}
+        pools: dict[Optional[str], dict[str, int]] = {}
         for r in qualifying:
+            if r._pool_key is not None and (not r._pool_key or (r.n_total or 0) < 2):
+                continue
+            best = pools.setdefault(r._pool_key, {})
             gk = group_key(r)
             n_val = r.n_total if (r.n_total and r.n_total > 1) else NULL_POWER_N_UNKNOWN
-            if gk not in best_n_by_group or n_val > best_n_by_group[gk]:
-                best_n_by_group[gk] = n_val
-        if len(best_n_by_group) >= 2 and _null_power(sum(best_n_by_group.values()), "between_groups") >= eff_min_power:
-            return True
+            best[gk] = max(best.get(gk, 0), n_val)
+        for best in pools.values():
+            if len(best) >= 2 and _null_power(sum(best.values()), "between_groups") >= eff_min_power:
+                return True
     return False
 
 

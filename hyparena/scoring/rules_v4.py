@@ -43,7 +43,7 @@ from hyparena.alternatives import alternatives_v3, threats
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard, ProposedAlternative
 from hyparena.novelty.novelty_v34 import novelty as _novelty_v34
 from hyparena.reading import implementation as impl_mod, verifier
-from hyparena.scoring import rules_v3 as r3, rules_v32 as r32, v3_extra
+from hyparena.scoring import participants, rules_v3 as r3, rules_v32 as r32, v3_extra
 
 TRANSLATIONAL_PREREQ_I_FACTOR = 0.5
 EX_VIVO_PREREQ_I_FACTOR = 0.75
@@ -232,6 +232,8 @@ def _population_looks_clinical(card: HypothesisCard) -> bool:
 def _route_background_null_trials_to_outcome(
     c4: HypothesisCard,
     cvs4: list[ClaimVerification],
+    *,
+    result_refs: bool = False,
 ) -> list[str]:
     """Route null/harmful between-group placebo/sham/worsening human RCTs hidden in pure `background`
     claims to the primary `outcome` claim's `counterevidence` as `related` (0.5x adjacent weight; never
@@ -249,7 +251,10 @@ def _route_background_null_trials_to_outcome(
         return []
     clinical_pop = _population_looks_clinical(c4)
     by_id = {cl.id: cl for cl in c4.claims}
-    existing_out_ids = {r.record_id for r in (target_cv.evidence + target_cv.counterevidence)}
+    def source_key(r):
+        return participants.reference(r) if result_refs else r.record_id
+
+    existing_out_ids = {source_key(r) for r in (target_cv.evidence + target_cv.counterevidence)}
     routed: list[str] = []
 
     for cv in cvs4:
@@ -257,7 +262,7 @@ def _route_background_null_trials_to_outcome(
         if cl is None or not _is_pure_background(cl):
             continue
         for rec in cv.evidence:
-            if rec.record_id in existing_out_ids:
+            if source_key(rec) in existing_out_ids:
                 continue
             if r3.record_design(rec) not in ("rct", "meta_analysis"):
                 continue
@@ -279,7 +284,7 @@ def _route_background_null_trials_to_outcome(
                 "flags": list(dict.fromkeys([*(rec.flags or []), "routed_from_background_null"])),
             })
             target_cv.counterevidence.append(routed_rec)
-            existing_out_ids.add(rec.record_id)
+            existing_out_ids.add(source_key(rec))
             routed.append(rec.record_id.replace("PMID:", "").strip())
     return routed
 
@@ -414,6 +419,7 @@ def prepare_for_v4(
     *,
     experiment_text: str = "",
     use_precision_diagnostic_for_null: bool = False,
+    reduction: Optional[participants.Reduction] = None,
 ) -> tuple[HypothesisCard, list[ClaimVerification], dict[str, ClaimVerification], dict[str, list[str]], bool]:
     """Return deep-copied `(card_v4, ver_claims_v4, alt_ver_v4, routed_alt_pmids, bg_refuted)` with all v4
     deterministic guards applied, without mutating caller inputs.
@@ -451,6 +457,8 @@ def prepare_for_v4(
         )
         cv_copy.evidence = direct_ev + promoted_related
         cv_copy.counterevidence = direct_ce
+        if reduction is not None and _is_pure_background(cl):
+            cv_copy = reduction.reduce(cv_copy)
         cvs4.append(cv_copy)
 
     # 2. Fold pure background claims into a single gate check, ensure novel_contribution claims are required,
@@ -468,8 +476,8 @@ def prepare_for_v4(
                 cl.required_for_balance = False
                 cv = cv_map.get(cl.id)
                 if cv is not None:
-                    f_w = r32.side_weight(cv.evidence, cl, False, True, True)
-                    a_w = r32.side_weight(cv.counterevidence, cl, True, True, True)
+                    f_w = r32.side_weight([r for r in cv.evidence if r._gate_eligible], cl, False, True, True)
+                    a_w = r32.side_weight([r for r in cv.counterevidence if r._gate_eligible], cl, True, True, True)
                     s_pt = r32.link_point(f_w, a_w)
                     if a_w > f_w and s_pt <= 0.25:
                         bg_refuted = True
@@ -494,9 +502,13 @@ def prepare_for_v4(
         prec_pseudo = bool(_pd.get("pseudoreplication_risk"))
     alt_ver4 = copy.deepcopy(alt_verifications or {})
     routed_pmids: dict[str, list[str]] = {}
-    bg_contra_routed = _route_background_null_trials_to_outcome(c4, cvs4)
+    bg_contra_routed = _route_background_null_trials_to_outcome(c4, cvs4, result_refs=reduction is not None)
     if bg_contra_routed:
         routed_pmids["background_null"] = bg_contra_routed
+    if reduction is not None:
+        # A D6 copy has to meet the other readings of its target before voting.
+        cvs4 = [cv if cv.id in by_claim_id and _is_pure_background(by_claim_id[cv.id])
+                else reduction.reduce(cv) for cv in cvs4]
     grounded_alts: list[ProposedAlternative] = []
     for alt in c4.proposed_alternatives:
         scr = alternatives_v3.screen_contradicting_pmids(alt.model_dump(), cvs4)
@@ -523,6 +535,8 @@ def prepare_for_v4(
         grounded_alts.append(alt)
     c4.proposed_alternatives = grounded_alts
 
+    if reduction is not None:
+        alt_ver4 = {name: reduction.reduce(cv) for name, cv in alt_ver4.items()}
     return c4, cvs4, alt_ver4, routed_pmids, bg_refuted
 
 
