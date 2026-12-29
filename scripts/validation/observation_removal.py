@@ -1,0 +1,87 @@
+"""Offline F5 diagnostic. Use only on a fully annotated, immutable raw snapshot."""
+from __future__ import annotations
+
+from copy import deepcopy
+from dataclasses import dataclass
+from hashlib import sha256
+from typing import Mapping
+
+from pydantic import TypeAdapter
+
+from scripts.validation.publication_sensitivity import SIDES, Snapshot, evaluate
+
+_SERIALIZER = TypeAdapter(Snapshot)
+
+
+def snapshot_id(raw: Snapshot) -> str:
+    """Bind positional annotations to the exact ordered, serialized input."""
+    return sha256(_SERIALIZER.dump_json(raw)).hexdigest()
+
+
+@dataclass(frozen=True)
+class Links:
+    snapshot_id: str
+    # Each evidence row represents exactly one observation. Citation parents
+    # are alternatives (OR): any surviving observation preserves that citation.
+    rows: Mapping[str, str]
+    citations: Mapping[str, frozenset[str]]
+
+
+def _valid(name):
+    return isinstance(name, str) and name.strip() == name and name not in ("", "?", "unknown", "n/a")
+
+
+def without(raw: Snapshot, links: Links, target: str) -> tuple[Snapshot, list[str]]:
+    """Filter annotated rows and regenerate the derived routes from scratch."""
+    if snapshot_id(raw) != links.snapshot_id:
+        raise ValueError("Stale snapshot")
+    if not all(_valid(v) for v in links.rows.values()):
+        raise ValueError("Expected one observation ID per row")
+    known = set(links.rows.values())
+    if not _valid(target) or target not in known:
+        raise ValueError("Unknown observation")
+    if raw.posted_trials or raw.unposted_trials:
+        raise ValueError("Registry dependencies not annotated")
+    child = deepcopy(raw)
+    seen, cited, removed = set(), set(), []
+    for (prefix, source), (_, cv) in zip(raw.verifications(), child.verifications(), strict=True):
+        for side in SIDES:
+            kept = []
+            for i, row in enumerate(getattr(source, side)):
+                path = f"{prefix}.{side}[{i}]"
+                if path in seen or path not in links.rows:
+                    raise ValueError("Ambiguous or missing row path")
+                if row.primary_record:
+                    raise ValueError("Primary record dependency not annotated")
+                seen.add(path)
+                if links.rows[path] == target:
+                    removed.append(path)
+                else:
+                    kept.append(row)
+            setattr(cv, side, deepcopy(kept))
+    if seen != links.rows.keys():
+        raise ValueError("Extra row path")
+    for i, alt in enumerate(raw.card.proposed_alternatives):
+        kept = []
+        for j, pmid in enumerate(alt.support_pmids):
+            path = f"proposed_alternatives[{i}].support_pmids[{j}]"
+            parents = links.citations.get(path)
+            if not isinstance(parents, frozenset) or not parents or not parents <= known:
+                raise ValueError("Missing or unknown citation parents")
+            cited.add(path)
+            if parents - {target}:
+                kept.append(pmid)
+            else:
+                removed.append(path)
+        child.card.proposed_alternatives[i].support_pmids = kept
+    if cited != links.citations.keys():
+        raise ValueError("Extra citation path")
+    return child, removed
+
+
+def replay(raw: Snapshot, links: Links, target: str):
+    child, removed = without(raw, links, target)
+    result = evaluate(child)
+    if result.search() != evaluate(raw).search():
+        raise AssertionError("Search history changed")
+    return result, removed
