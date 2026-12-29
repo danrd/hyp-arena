@@ -72,6 +72,7 @@
 | Файл | Что проверяет | Статус |
 |---|---|---|
 | [`v62-evidence-2026-12-29`](scoring/v62-evidence-2026-12-29.yaml) | Прямые отношения, двойной учёт и чувствительность. [Результаты пилота](scoring/v62-evidence-2026-12-29.results.yaml) · [спек](../docs/spec/method-evolution.md#v62) | P1a 24/24, полная сетка в плане |
+| [`v62-alternative-routes-2026-12-29`](scoring/v62-alternative-routes-2026-12-29.yaml) | Повтор опор альтернатив и сборка пакета новизны. [Результаты P2b](../docs/spec/method-evolution.md#v62a-alternative-routes) | 42/144 → 144/144, часть T15 |
 | [`v62-routes-2026-12-29`](scoring/v62-routes-2026-12-29.yaml) | Повтор D6 и учёт выбывших переносов. [Результаты P2b](../docs/spec/method-evolution.md#v62a-routes) | 39/72 → 72/72, часть T15 |
 | [`v62-boundaries-2026-12-29`](scoring/v62-boundaries-2026-12-29.yaml) | Границы интервалов, ворота и выбор исхода D6. [Результаты](../docs/spec/method-evolution.md#v62a-boundaries) | T8 30/30, D6 24/24, ворота v6.2a 7/7, legacy 6/7 |
 | [`v62-participants-2026-12-29`](scoring/v62-participants-2026-12-29.yaml) | Состав выборок, конфликты чтений и обзоры. [Результаты P1b](../docs/spec/method-evolution.md#v62-p1b) | 20/20 и 7/7 сценариев в обоих порядках |

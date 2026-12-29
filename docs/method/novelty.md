@@ -11,6 +11,8 @@
 - **Текущий метод (Method v5.2):** [`hyparena/novelty/novelty_v52.py`](../../hyparena/novelty/novelty_v52.py) (`assess_novelty_v52`, `project_v52`, `verify_and_reduce_novelty_v52`), библиометрический тай-брейкер [`hyparena/novelty/bibliometric.py`](../../hyparena/novelty/bibliometric.py) (`compute_bibliometric_novelty`, `pubmed.count`), промпт [`hyparena/prompts/novelty_signals/v6_rel_pm.j2`](../../hyparena/prompts/novelty_signals/v6_rel_pm.j2), ранжирование [`hyparena/scoring/aspid_v3.py`](../../hyparena/scoring/aspid_v3.py) (`rank_v5`).
 - **Режим совместимости (`v3.4–v5.0` и новизна по звеньям для флага эволюции):** [`hyparena/novelty/novelty_v34.py`](../../hyparena/novelty/novelty_v34.py).
 
+Для проверки [v6.2a](../spec/method-evolution.md#v62a-alternative-routes) в `assess_novelty_v52` отдельно указывается `policy_id="v62a"`. В этом режиме сборщик обходит словарь альтернатив по ID. Если одна статья по-разному соотносится с несколькими тезисами, их отметки сохраняются в `intervention_match_by_slot`. По умолчанию порядок сборки прежний.
+
 ## 1. Что измеряется и строгая ортогональность
 
 Новизна `N` — **насколько далеко само научное утверждение (`Claim`) от ближайшего интервенционного прецедента до даты среза `T`**.
