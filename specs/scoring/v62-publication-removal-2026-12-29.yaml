@@ -1,0 +1,47 @@
+id: v62-publication-removal-2026-12-29
+date: "2026-12-29"
+stage: scoring
+baseline: 79a843eae502cd037fb1769dcf4de72fefa5e5a9
+spec: docs/spec/method-evolution.md#v62-f
+execution: {synthetic: true, model_calls: 0, policy: v62a, ranking: false}
+# Partial T15 / F5. Remove one publication, not an observation or a trial.
+# First source = synthetic 95000001 from independence_grid.pair. N=160 except pooled (60).
+# Second reports carry the same trial ID. Independent reports carry another ID.
+# [id, first source roles, surviving record, gate before, gate after]
+cases:
+  - [support, [plus], none, pass, pass]
+  - [direct_null, [minus], none, filtered, pass]
+  - [pooled, [minus], independent_null, filtered, pass]
+  - [second_report, [minus], same_trial_null, filtered, filtered]
+  - [unblock, [plus], independent_null, pass, filtered]
+  - [d6, [background], none, pass, pass]
+  - [d6_duplicate, [minus, background], none, filtered, pass]
+  - [second_route, [minus], other_background, filtered, pass]
+  - [transfer, [related], none, pass, pass]
+  - [alternative, [alt_plus], none, pass, pass]
+  - [alternative_retained, [alt_plus], other_alternative, pass, pass]
+  - [all_sides, [plus, background, alt_plus, alt_minus, alt_unassigned], independent_plus, pass, pass]
+  - [curated, [linked], none, pass, pass]
+  - [two_outcomes, [plus, second_outcome], none, pass, pass]
+  - [citation_only, [citation], independent_plus, pass, pass]
+  - [absent, [], independent_plus, pass, pass]
+copies: [1, 2, 5]
+acceptance:
+  n: 16
+  runs: 48
+  errors: 0
+  checks:
+    - Rebuild from unmodified raw verifications. Compare against a separately constructed input omitting the target.
+    - Full v62a result and pre-model packet equal reference. Repeat omission changes nothing. No residual target or paths.
+    - Check explicit support_pmids, canonical variants, search metadata, counts and source paths, gate transitions.
+    - Other reports of the same study survive. No guessed group, review or registry membership.
+    - Recompute D6 and alternatives from scratch. No new or reused model answer, N score or rank.
+replay:
+  scope: >
+    Same guarded subsets and hashes as section 5.7. Every distinct explicitly attributed PMID per card,
+    including declared alternative support. Do not select by rank, outcome or influence.
+  metrics: [scenario_count, skipped_by_reason, gate_transitions, changed_chain_state, changed_coverage, changed_I, changed_packet, search_drift, residuals]
+  checks: >
+    Repeat all scenarios from the snapshot. Match full outputs, preserve inputs and journal.
+    Offline compounds lookup disabled as in section 5.8. Report aggregate counts only.
+  limits: "Development diagnostics only. No causal inference or model calls. No release decision."
