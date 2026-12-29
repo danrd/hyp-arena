@@ -105,3 +105,17 @@ replay:
   reference: "Independent review of all direct labels, all changed gates and a prespecified stratified sample of excluded and unchanged relations, blind to ranks."
   report: "By sign and family give counts, precision, recall, abstention and reasons. Account for sampling and cluster by study/card. No predictive claims."
   stop: "No promotion on development data. Require a separate prespec for unseen cases and decision thresholds before release."
+
+# Reproduction of the synthetic pilot only. The broader grid and replay remain planned.
+identity_pilot_result:
+  date: "2026-12-29"
+  reproduction_commit: 9a9a8fa0bc3771a01d4f181487ecf20c9c5d91e9
+  spec_sha256_at_run: 7cfa134ef1e6388d1b249a51e98558dd31e1acc09f0344214f2f67d0cfa8ea3c
+  input_sha256: 74dc71ac0a32f88f1e8dd680afe0a8cf20ab54650f17cc0122f5fb69193dbfe6
+  prespec_verified: true
+  repeat_identical_pairs: true
+  failed_out_of_24: 12
+  failed_by_transformation: {copy: 0, second_report: 0, mixed_fields: 4, case_variant: 4, mixed_reversed: 4, independent: 0}
+  spurious_gate_flips: 3
+  decision: "FAIL on baseline. All three flips represent the same synthetic N=80 null."
+  exploratory_control: "0/24 failures using registry keys in the test only. Production unchanged."
