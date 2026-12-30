@@ -248,6 +248,53 @@ def outcome_label(claim) -> str:
 
 INTERVENTIONS = ("same", "same_kind", "component", "other")
 OUTCOMES = ("same", "narrower", "broader", "other")
+_VALID_INTERVENTION_MATCH = frozenset({
+    "exact", "dose_differs", "regimen_differs", "class", "same_class",
+    "related_compound", "category", "no", "different", "none", "other",
+})
+_MATCH_PLACEHOLDERS = frozenset({"?", "unknown"})
+
+
+def _classify_match_raw(raw: object, valid_values: frozenset[str] | tuple[str, ...]) -> tuple[str, str]:
+    """Classify a raw reader match value without collapsing missing/empty/unknown/invalid.
+
+    Returns `(state_label, cleaned_value)` where `state_label` is one of
+    `missing`, `empty`, `unknown`, `given`, or `invalid:<raw>`.
+    """
+    if raw is None:
+        return "missing", ""
+    s = str(raw).strip()
+    if not s:
+        return "empty", ""
+    if s.casefold() in _MATCH_PLACEHOLDERS:
+        return "unknown", s
+    if s in valid_values:
+        return "given", s
+    return f"invalid:{s}", s
+
+
+def _extract_match_fields(r: dict) -> tuple[dict[str, str], dict[str, str]]:
+    """Extract `qualifiers_match` and `match_state:*` audit entries without defaulting missing
+    to `exact` or silently dropping `unknown`/empty/invalid values (method-evolution.md #v62-i5)."""
+    qm: dict[str, str] = {}
+    states: dict[str, str] = {}
+    raw_qm = r.get("qualifiers_match")
+    if isinstance(raw_qm, dict):
+        for k, v in raw_qm.items():
+            if k == "intervention_match":
+                continue
+            st, val = _classify_match_raw(v, ("yes", "no", "n/a"))
+            states[f"match_state:{k}"] = st
+            if st != "missing":
+                qm[k] = val
+    if "intervention_match" in r:
+        st_im, val_im = _classify_match_raw(r.get("intervention_match"), _VALID_INTERVENTION_MATCH)
+        states["match_state:intervention_match"] = st_im
+        if st_im != "missing":
+            qm["intervention_match"] = val_im
+    else:
+        states["match_state:intervention_match"] = "missing"
+    return qm, states
 
 
 def paper_answers(value: dict) -> dict[str, dict]:
@@ -291,8 +338,19 @@ def v18_fields(rec: EvidenceRecord, r: dict, paper: dict, source: str) -> None:
     the effect numbers that are written in the abstract and the standardised difference code computes from them; a study of
     one part of the claim's combined intervention is the same class."""
     from hyparena.reading.effect_class import clean_numbers, d_from_numbers
-    om = r.get("outcome_match") if r.get("outcome_match") in OUTCOMES else paper.get("outcome")
-    rec.outcome_match = om if om in OUTCOMES else ""
+    raw_om_r = r.get("outcome_match")
+    raw_om_p = paper.get("outcome")
+    if raw_om_r in OUTCOMES:
+        rec.outcome_match = raw_om_r
+        rec.fields["match_state:outcome_match"] = "given"
+    elif raw_om_p in OUTCOMES:
+        rec.outcome_match = raw_om_p
+        rec.fields["match_state:outcome_match"] = "given"
+    else:
+        rec.outcome_match = ""
+        raw_om = raw_om_r if raw_om_r is not None else raw_om_p
+        st_om, _ = _classify_match_raw(raw_om, OUTCOMES)
+        rec.fields["match_state:outcome_match"] = st_om
     measure = _text(r.get("outcome_measure")) or _text(paper.get("outcome_measure"))
     rec.outcome_measure = measure if measure and _norm(measure) in _norm(source) else ""
     rec.effect_numbers = clean_numbers(r.get("effect_numbers"), source)
@@ -658,9 +716,8 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             rejected.append(pmid)
             continue                                      # never keep a quote that is not in the source
         review = pubmed.is_review(a)
-        qm = {k: str(v) for k, v in (r.get("qualifiers_match") or {}).items() if str(v) in ("yes", "no", "n/a")}
+        qm, match_states = _extract_match_fields(r)
         qm = _context_match(qm, claim, card, quote)
-        qm["intervention_match"] = r.get("intervention_match") or "exact"
         prog = r.get("program") or ""
         rec = EvidenceRecord(
             source="PubMed", record_id=f"PMID:{pmid}", epistemic_type="A_text",
@@ -673,6 +730,7 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             sex=_sex(r), strain=_text(r.get("strain")), dose=_text(r.get("dose")), age_at_start=_text(r.get("age_at_start")),
             human_rungs=[x for x in (r.get("human_rungs") or []) if x in HUMAN_RUNGS] if species_key(r.get("species") or "") == "human" else [],
             qualifiers_match=qm,
+            fields=match_states,
             program=ProgramInfo(name=prog) if prog in ("ITP", "CITP") else None,
             flags=[f for f in (r.get("flags") or []) if isinstance(f, str)], retrieved_at=a.get("year", ""),
             notes=f"extracted by {fam}" + (f"; source given by expert decision {by_expert[pmid]}" if pmid in by_expert else ""))
@@ -699,16 +757,20 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
         rec.design, rec.review_kind = design_from_pubtypes(rec.design, a.get("pubtypes", []))
         if rec.design == "meta_analysis":
             rec.certainty = certainty_from_abstract(a["abstract"])
-        if rec.qualifiers_match["intervention_match"] in ("exact", "dose_differs", "regimen_differs"):
+        im_cur = rec.qualifiers_match.get("intervention_match", "")
+        if im_cur in ("", "exact", "dose_differs", "regimen_differs"):
             if unresolved_compound_unmentioned(claim, card, a["title"] + " " + a["abstract"]):
                 rec.qualifiers_match["intervention_match"] = "other"
+                rec.fields["match_state:intervention_match"] = "overridden:other"
                 rec.notes += "; the abstract does not name the claim's compound: counted as unrelated"
             elif not names_in_source(claim, card, a["title"], a["abstract"], quote):
                 if subject_compounds(claim.subject.label, card):
                     rec.qualifiers_match["intervention_match"] = "related_compound"   # e.g. malate quoted for a claim about citrate
+                    rec.fields["match_state:intervention_match"] = "overridden:related_compound"
                     rec.notes += "; the quote and the title do not name the intervention: counted as a related compound"
                 else:                                         # a programme, visit or device: another one of the same kind (2026-11-02)
                     rec.qualifiers_match["intervention_match"] = "class"
+                    rec.fields["match_state:intervention_match"] = "overridden:class"
                     rec.notes += "; the quote and the title do not name the intervention: counted as the same class"
         stance = r.get("stance")
         if v18:

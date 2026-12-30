@@ -1091,11 +1091,13 @@ def render(rep: dict) -> str:
                 why = '<br><span class="star">★ </span><span class="muted" style="font-size:.82rem">' + t("сильные стороны: ", "strengths: ") + \
                       (", ".join(tn(IND_NAMES.get(ind, (ind, ind))) for ind, _ in ups) or "—") + '</span>'
             q = e((x["title"] + " " + h).lower())
+            std_v = (x.get("aspid_std") or {}).get(p)
+            std_html = f' <span class="muted" style="font-size:.78rem">± {fmt(std_v, 3)}</span>' if std_v is not None else ""
             out.append(f'<tr class="{"lead" if lead else ""}" data-type="{e(x.get("type"))}" data-q="{q}"><td class="n" data-v="{rk}">{rk}</td>'
                        f'<td class="title">' + evo_chip(x) +
                        f'<a href="#h-{e(h)}">{e(x["title"][:90])}</a><br><span class="muted mono">{e(h)}</span> · '
                        f'<span class="muted">{tn(TYPE_NAMES.get(x.get("type"), ("—","—")))}</span>{why}</td>'
-                       f'<td class="n" data-v="{x["aspid"][p]}">{fmt(x["aspid"][p], 3)}</td><td class="n" data-v="{x["p_top5"][p]}">{fmt(x["p_top5"][p])}</td>' +
+                       f'<td class="n" data-v="{x["aspid"][p]}">{fmt(x["aspid"][p], 3)}{std_html}</td><td class="n" data-v="{x["p_top5"][p]}">{fmt(x["p_top5"][p])}</td>' +
                        room_cell(x, p) +
                        "".join(cell(ind, x) for ind in inds) + '</tr>')
         out.append('</tbody></table></div><div class="pager"><button onclick="page(this,-1)">‹</button><span class="pinfo"></span>'
@@ -1161,6 +1163,9 @@ def render(rep: dict) -> str:
                 (t("Роль ИИ","AI role"), tn(AI_NAMES.get(x.get("ai_role") or "none"))),
                 (t("Места","Places"), " · ".join(f'{tn(PROFILE_NAMES[p])} {x["rank"].get(p, "—")}/{len(rep["ranks"][p])} ({t("топ-5","top 5")} {fmt(x["p_top5"].get(p))})' for p in profs))]
         out.append('<table class="tbl" style="max-width:760px">' + "".join(f'<tr><th style="position:static">{a}</th><td>{b}</td></tr>' for a, b in rows) + '</table>')
+        if x.get("v62_uncertainty"):
+            from hyparena.reports.uncertainty_report import render_uncertainty_block
+            out.append(render_uncertainty_block(x["v62_uncertainty"], profiles=profs))
         rl = next((c for c in x["chain"] if c["id"] == x.get("raise_link")), None)
         up = sorted({i for p in profs for i, _ in x["contrib"][p]["up"]})
         down = sorted({i for p in profs for i, _ in x["contrib"][p]["down"]})

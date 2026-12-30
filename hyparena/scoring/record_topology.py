@@ -40,6 +40,8 @@ class View:
 def _content(record: EvidenceRecord) -> dict:
     data = record.model_dump(mode="json", exclude=CLAIM_FIELDS | set(IDENTIFIERS))
     data["flags"] = sorted(set(data["flags"]) - ROUTING_FLAGS)
+    if isinstance(data.get("fields"), dict):
+        data["fields"] = {k: v for k, v in data["fields"].items() if not str(k).startswith("match_state:")}
     return data
 
 

@@ -179,7 +179,7 @@ def test_an_optional_claim_is_no_ground():
 def test_isolated_from_the_engine_and_from_safety():
     package = Path(exclusion.__file__).parents[1]
     users = [p.name for p in package.rglob("*.py") if re.search(r"scoring(\.| import .*)\bexclusion\b", p.read_text(encoding="utf-8"))]
-    assert users == []
+    assert users == ["v62_candidate.py"]  # experimental opt-in candidate; isolated in test_v62_candidate.py
     source = Path(exclusion.__file__).read_text(encoding="utf-8")
     assert not re.search("unsafe|safety_flag|irreversible", source)
     assert "excluded" not in Path(combined.__file__).read_text(encoding="utf-8")

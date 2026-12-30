@@ -117,7 +117,16 @@ class FieldState:
 
 def _raw(record: EvidenceRecord, name: str) -> set[str | None]:
     if name == "outcome":
-        return {record.outcome_match or None}      # the model does not keep apart absent, empty and invalid
+        if record.outcome_match:
+            return {record.outcome_match}
+        st = str((record.fields or {}).get("match_state:outcome_match", ""))
+        if st == "empty":
+            return {""}
+        if st == "unknown":
+            return {"unknown"}
+        if st.startswith("invalid:"):
+            return {st.split(":", 1)[1] or "invalid"}
+        return {None}
     keys = ("intervention_match",) if name == "intervention" else (name, f"{name}_match")
     return {record.qualifiers_match[k].strip() for k in keys if k in record.qualifiers_match} or {None}
 

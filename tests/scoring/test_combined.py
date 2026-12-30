@@ -441,6 +441,6 @@ def test_not_a_policy_and_computes_nothing():
     users = [p.name for p in package.rglob("*.py") if p.name != "combined.py"
              and re.search(r"scoring\.combined|hyparena\.scoring import [^\n]*\bcombined\b|from \. import [^\n]*\bcombined\b",
                            p.read_text(encoding="utf-8"))]
-    assert users == ["exclusion.py"]       # experimental as well, its own isolation is tested in test_exclusion.py
+    assert sorted(users) == ["exclusion.py", "v62_candidate.py"]  # experimental as well; isolated in their own tests
     states = [p.name for p in package.rglob("*.py") if "field_state" in p.read_text(encoding="utf-8")]
-    assert states == ["combined.py"]
+    assert sorted(states) == ["combined.py", "v62_candidate.py"]
