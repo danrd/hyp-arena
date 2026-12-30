@@ -1,0 +1,156 @@
+id: v62-combined-acceptance-2026-12-30-r11
+date: "2026-12-30"
+revision: 11
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 10, which stay as frozen. Agreed part of stage 4, written before the code.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml, sha256: f9e69ffa27b435d20ab20b34210e7f0ab97ca11e75d18a6d2e86f9263e5bb0a4}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml, sha256: 90002197ad125f4c006599b152ec5267d102c0d8cd9867f22300dbf3dbe9fbb5}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml, sha256: d2a62b46d9c77fc5184f758a0116a3fa1c2976217a8e901a211615183255e1de}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r9.yaml, sha256: 1bee03341aa4fbc720bb1319ce179be71edb3cdd3c11b87d412feb67aaf9eabc}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r10.yaml, sha256: 36ce663c8456212c689e18c6fb3758823ae239f08cc0e9faf88975fc81aff1fa}
+baseline: 4a9d4b1d2bb0bc800f3bba1ffec2dc61926736f8
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, unsafe_protocol, default_policy, old_policies, reader, row decisions of the assembly]
+
+module: hyparena/scoring/exclusion.py
+arithmetic: "hyparena/scoring/interval_claim.py as frozen in v62-boundaries-2026-12-29 (30/30). Nothing new is computed."
+
+inputs:                    # all given by the caller, checked, never derived, no defaults
+  margins: "By claim: operator, value, measure, kind difference | ratio, source_ref. An example parameter."
+  estimates: "By record reference: lower, upper, orientation, measure, kind, source_ref. Never from N. Describes the estimate, so all its reports."
+  necessity: "By background claim: necessary | not_necessary, source_ref. Which card field establishes it stays open."
+  balance: "By claim: plus, minus, source_ref. Weights are not computed here, the numbers only trigger the warning."
+
+predicate:                 # the same for a necessary background and a required link
+  direct: >
+    Same checks for both signs: direct label, not indirect or routed by D6, exact context, same outcome, rct or meta_analysis,
+    between_groups, usable, gate role not revoked. Design of a neighbour is not read.
+  refutes: "A direct minus vote whose whole interval excludes the target at the given margin, without a mark insufficient."
+  blocks: "A direct plus vote. No precision is asked, both sides and their N are shown."
+  result: "refuted | not_refuted | undecided. Undecided whenever an open question can change the answer, else the answer."
+  indifferent: "A question that cannot change the answer is not asked: no direct minus, or a clean direct plus."
+roles:
+  link: "Required link as in the present engine: outcome or mechanism role, or link engagement, pathway, effect, step, outcome. refuted = excluded."
+  background: "Necessary: refuted = excluded. Not necessary: never. Not declared: refuted or undecided = undecided, premise_necessity."
+  other: "Not a ground for exclusion."
+  card: "excluded if any claim is excluded, else undecided if any is undecided, else not_excluded. Says nothing about safety."
+warning: "outweighed_without_refutation when minus > plus and the claim is not excluded. It changes no result."
+
+questions:                 # open, reported, never chosen
+  null_precision: "No margin or no interval for a direct minus."
+  measure_mismatch: "Interval and margin in different measures. Nothing is converted."
+  interval_conflict: "Reports of one estimate give different intervals."
+  gap_role: "The deciding vote has a documented gap (Vote.gaps). Its role in an exclusion or block is not approved."
+  null_pooling: "Two or more direct nulls, none sufficient alone, all inconclusive. They are never combined here."
+  unclear_overlap_gate: "The deciding estimate has an unknown relation to another admitted estimate of the claim."
+  multiple_study_ids: "The deciding estimate names two studies."
+  premise_necessity: "See roles."
+  row questions: "A row that is technical or undecided could refute or block: pending_recovery or its own questions."
+  overlap_choice: "Not asked if every estimate that may be chosen refutes."
+clarified: "Revision 1 reports a background of unestablished necessity as undecided. That holds only if the predicate does not already say not_refuted."
+
+# Reuse of revision 1: pass = not_excluded, filtered = excluded, both = undecided with at least the questions of open.gate.
+from_revision_1:
+  families: {F1_identity: 6, F2_applicability: 3, F3_overlap: 18, T14_routes: 5, F4_gate: 20, F4_on_background: 19, neighbour_grid: 24}
+  mirrored: 25
+  not_reused: {safety: "4 cases. unsafe_protocol belongs to the mode, which does not exist."}
+  compared: "gate, blocked and warning. Retained rows and weights are not."
+  intervals: "d of the kind plus or minus half_width of N, from revision 1. n5000_no_interval has none."
+  background: necessary
+
+records:
+  d40_direct: [plus, direct, rct, plus, 40, 6, od, [D], 0]
+# Keys of revisions 7 to 9. margin: numeric (default), absent, or a value. result: [outcome, questions], excluded and not_excluded without questions.
+# background: necessity by default necessary. blocked: true = both sides shown. gaps_seen: gaps reported by stage 4.
+cases:
+  pair_minus_full: {outcome: [a160], result: [excluded]}
+  pair_minus_gap: {outcome: [a160], none: {a160: [population]}, critical: {outcome: {population: not_essential}}, result: [undecided, gap_role],
+                   gaps_seen: {a160: [population]}}
+  pair_plus_full: {outcome: [c160, b160_direct], result: [not_excluded], blocked: true}
+  pair_plus_gap: {outcome: [c160, b160_direct], none: {b160_direct: [population]}, critical: {outcome: {population: not_essential}},
+                  result: [undecided, gap_role], gaps_seen: {b160_direct: [population]}}
+  pair_weak_full: {outcome: [a40], result: [not_excluded]}
+  pair_weak_gap: {outcome: [a40], none: {a40: [population]}, critical: {outcome: {population: not_essential}}, result: [not_excluded],
+                  gaps_seen: {a40: [population]}}
+  pair_background_full: {background: [a160], result_background: [excluded]}
+  pair_background_gap: {background: [a160], none: {a160: [population]}, critical: {background: {population: not_essential}},
+                        result_background: [undecided, gap_role], gaps_seen: {a160: [population]}}
+  gap_beside_full_minus: {outcome: [a160, c160], none: {a160: [population]}, critical: {outcome: {population: not_essential}}, result: [excluded],
+                          gaps_seen: {a160: [population]}}
+  gap_beside_full_plus: {outcome: [c160, b160_direct, d40_direct], none: {b160_direct: [population]}, critical: {outcome: {population: not_essential}},
+                         result: [not_excluded], blocked: true, gaps_seen: {b160_direct: [population]}}
+  gap_on_indirect: {outcome: [c160, b40_indirect], none: {b40_indirect: [population]}, critical: {outcome: {population: not_essential}},
+                    result: [excluded], gaps_seen: {b40_indirect: [population]}}
+  margin_absent: {outcome: [a160], margin: absent, result: [undecided, null_precision]}
+  margin_absent_background: {background: [a160], margin: absent, result_background: [undecided, null_precision, premise_necessity], necessity: absent}
+  margin_absent_direct_plus: {outcome: [a160, b160_direct], margin: absent, result: [not_excluded]}
+  margin_absent_indirect_only: {outcome: [ind1], margin: absent, result: [not_excluded]}
+  margin_smaller: {outcome: [a160], margin: "0.2", result: [not_excluded]}
+  margin_at_the_bound: {outcome: [a160], margin: "0.3099", result: [not_excluded]}
+  margin_just_above: {outcome: [a160], margin: "0.31", result: [excluded]}
+  margin_of_another_claim: {outcome: [a160], background: [c160], margin: background_only, result: [undecided, null_precision], result_background: [excluded]}
+  margin_other_measure: {outcome: [a160], margin: other_measure, result: [undecided, measure_mismatch]}
+  interval_of_another_report: {outcome: [a160, other_report], interval: {a160: null}, result: [excluded]}
+  interval_of_reports_differs: {outcome: [a160, other_report], interval: {other_report: ["-0.1", "0.1"]}, result: [undecided, interval_conflict]}
+  marked_insufficient: {outcome: [a160], marks: {a160: insufficient}, result: [not_excluded]}
+  necessity_absent: {background: [a160], necessity: absent, result_background: [undecided, premise_necessity]}
+  necessity_denied: {background: [a160], necessity: not_necessary, result_background: [not_excluded]}
+  necessity_absent_weak: {background: [a40], necessity: absent, result_background: [not_excluded]}
+  technical_minus: {outcome: [a160], record: {a160: {intervention: null}}, result: [undecided, pending_recovery]}
+  technical_minus_blocked: {outcome: [a160, b160_direct], record: {a160: {intervention: null}}, result: [not_excluded]}
+  technical_plus: {outcome: [c160, b160_direct], record: {b160_direct: {intervention: null}}, result: [undecided, pending_recovery]}
+  technical_plus_weak: {outcome: [a40, b160_direct], record: {b160_direct: {intervention: null}}, result: [not_excluded]}
+  technical_indirect: {outcome: [c160, b40_indirect], record: {b40_indirect: {population: null}}, result: [excluded]}
+  reference_minus: {outcome: [a160], none: {a160: [outcome]}, result: [not_excluded]}
+  reference_plus: {outcome: [c160, b160_direct], none: {b160_direct: [outcome]}, result: [excluded]}
+  undeclared_minus: {outcome: [a160], none: {a160: [population]}, result: [undecided, criticality]}
+  undeclared_plus: {outcome: [c160, b160_direct], none: {b160_direct: [population]}, result: [undecided, criticality]}
+  silent_direct: {outcome: [target_unread], result: [not_excluded]}
+  both_claims: {outcome: [a40], background: [c160], result: [not_excluded], result_background: [excluded], card: excluded}
+  one_undecided: {outcome: [c160], background: [a160], necessity: absent, result: [excluded], result_background: [undecided, premise_necessity], card: excluded}
+  outweighed_link: {outcome: [obs1, obs2, obs3], balance: ["1", "3"], result: [not_excluded], warning: true}
+  outweighed_slightly: {background: [obs1], balance: ["1", "1.0001"], result_background: [not_excluded], warning: true}
+  balanced: {outcome: [obs1], balance: ["2", "2"], result: [not_excluded], warning: false}
+  outweighed_undecided: {outcome: [a160], margin: absent, balance: ["0", "9"], result: [undecided, null_precision], warning: true}
+  outweighed_and_refuted: {outcome: [a160], balance: ["1", "3"], result: [excluded], warning: false}
+
+refused_inputs: [margin_without_source, margin_unknown_operator, margin_without_value, interval_without_source, interval_unordered,
+                 interval_not_finite, ratio_not_positive, necessity_without_source, unknown_necessity, balance_without_source, balance_negative]
+
+checks:
+  replay: "Same output twice, inputs and the assembly unchanged."
+  orders: "Reversed rows and claims: same result."
+  parity: "The rows of the outcome filed under the necessary background give the same predicate result. Not for cases with D6."
+  balance: "Any balance (0:9, 9:0, 1:1) leaves every result unchanged."
+  pairs: "Each pair_*_gap differs from pair_*_full only in the gap: same votes, sides and assessed intervals."
+  isolation: "No engine module imports exclusion. It names no safety flag."
+
+acceptance: {from_revision_1: 120, cases: 43, refused_inputs: 11, allowed_failures: 0}
+must_catch:
+  gap_not_seen: [pair_minus_gap, pair_plus_gap, pair_background_gap]
+  gap_never_excludes: [pair_minus_gap]
+  default_margin: [margin_absent, no_threshold]
+  sample_size_instead_of_interval: [T9_small_effect, margin_smaller]
+  weight_margin_excludes: [outweighed_link, outweighed_slightly, outweighed_design]
+  background_without_necessity: [necessity_absent, necessity_denied]
+  background_exempt: [pair_background_full]
+  meta_exempt_from_precision: [T10_small_meta]
+  direct_plus_ignored: [pair_plus_full, small_direct_plus]
+  indirect_plus_blocks: [T10_indirect_plus, K2_known_b]
+  plus_needs_precision: [small_direct_plus]
+  nulls_pooled: [T9_two_by_60]
+  unclear_overlap_ignored: [K1, K8]
+  pending_rows_ignored: [technical_minus, technical_plus, undeclared_plus]
+  insufficient_mark_ignored: [marked_insufficient]
+  never_exclude: [T9_n97, K7]
+limits: >
+  Predicate on invented rows with given margins, intervals and necessity. No weight, no pooling, no independence rule, no policy.
+  Who supplies margin, interval and necessity for real cards is open. An exclusion that rests on a gap stays undecided.
