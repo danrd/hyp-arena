@@ -140,6 +140,7 @@ def build_uncertainty_json(
             "aspid": aspid_out,
             "links": d.get("links") or {},
             "layer1_summary": d.get("layer1_summary") or {},
+            "sensitivity": d.get("sensitivity") or {},
         }
 
     return {
@@ -225,6 +226,31 @@ def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[
                 '</tr>'
             )
         parts.append('</tbody></table>')
+
+    l1 = hyp_data.get("layer1_summary") or {}
+    shared = l1.get("shared_units_across_links") or {}
+    if shared:
+        shared_txt = "; ".join(f'{_esc(u[:12])} ({", ".join(_esc(c) for c in cids)})' for u, cids in shared.items())
+        parts.append(
+            '<p class="muted" data-flag="shared-units" style="font-size:.82rem;margin-top:6px">'
+            + _bi("Повторное использование одной записи на звеньях (S2): ", "Unit reused across chain links (S2): ")
+            + f'<code>{shared_txt}</code></p>'
+        )
+
+    sens = hyp_data.get("sensitivity") or {}
+    if sens.get("n_units_tested"):
+        dep_badge = (
+            ' · <b>' + _bi("зависит от 1 исследования", "single-study dependent") + '</b>'
+            if sens.get("single_unit_dependent") else ""
+        )
+        parts.append(
+            '<p class="muted" data-flag="sensitivity" style="font-size:.82rem;margin-top:4px">'
+            + _bi("Чувствительность (снятие 1 наблюдения, T15): ", "Leave-one-unit-out sensitivity (T15): ")
+            + f'max |Δchain|={float(sens.get("max_abs_delta_chain_state", 0.0)):.3f}, '
+            + f'max |ΔI|={float(sens.get("max_abs_delta_I", 0.0)):.3f}'
+            + dep_badge
+            + '</p>'
+        )
 
     warnings = hyp_data.get("warnings") or []
     if warnings:

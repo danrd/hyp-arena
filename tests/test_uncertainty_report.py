@@ -157,6 +157,8 @@ def test_report_html_renders_optional_v62_uncertainty_and_keeps_legacy_clean():
         "aspid": {
             "evidence": {"rank": 1, "expected": 0.612, "std": 0.048, "quantiles": {"p05": 0.530, "p50": 0.612, "p95": 0.690}, "p_topk": 0.99}
         },
+        "layer1_summary": {"shared_units_across_links": {"u_shared_0001": ["c1", "c2"]}},
+        "sensitivity": {"n_units_tested": 2, "max_abs_delta_chain_state": 0.35, "max_abs_delta_I": 0.05, "single_unit_dependent": True},
         "warnings": ["outweighed_without_refutation:c1"],
     }
 
@@ -209,4 +211,6 @@ def test_report_html_renders_optional_v62_uncertainty_and_keeps_legacy_clean():
     assert 'data-u="u_search"' in v62_html
     assert 'data-u="u_inputs"' in v62_html
     assert 'data-u="u_dispersion"' in v62_html
+    assert 'data-flag="shared-units"' in v62_html
+    assert 'data-flag="sensitivity"' in v62_html
     assert "missing_n_total" in v62_html

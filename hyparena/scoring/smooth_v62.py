@@ -94,6 +94,8 @@ class SmoothConfig:
     delta_scale: str = "difference"
     delta_operator: str = ">="
     delta_orientation: str = "forward"
+    default_margin_smd: Optional[float] = None
+    indirect_side_cap: Optional[float] = 0.60
     weak_block_n_ratio: float = 0.10
 
 

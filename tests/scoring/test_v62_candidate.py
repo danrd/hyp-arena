@@ -13,6 +13,7 @@ from hyparena.card.models import (
     Entity,
     EvidenceRecord,
     HypothesisCard,
+    ProposedAlternative,
 )
 from hyparena.normalization.group_topology import Statement
 from hyparena.scoring import rules_v5, smooth_v62, v62_candidate
@@ -304,6 +305,142 @@ def test_j1_monotonicity_without_plan_and_real_unannotated_ranking():
     assert agg is not None
     assert agg.expected["both"] >= agg.expected["meta"]
     assert agg.std["sparse"] > agg.std["meta"]
+
+
+def test_s9_indirect_accumulation_is_capped_moderately():
+    """S9: Even 20 disjoint indirect (`related`) records cannot exceed `indirect_side_cap`."""
+    card = _card()
+    cfg = smooth_v62.SmoothConfig(indirect_side_cap=0.60)
+    recs = [
+        _rec(
+            f"PMID:{6000 + i}",
+            trial=f"NCT{60000000 + i}",
+            relation="related",
+            design="rct",
+            n_total=300,
+            effect_reported="SMD = -0.80",
+            effect_class="large",
+            qualifiers_match={"intervention_match": "class", "species": "yes", "population": "yes", "comparator": "yes"},
+        )
+        for i in range(20)
+    ]
+    plan = {
+        r.record_id: dict(source_ref=f"t{i}", observation=f"o{i}", blocks=[f"G{i}"])
+        for i, r in enumerate(recs)
+    }
+    res_1 = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", evidence=recs[:1])], participant_plan={recs[0].record_id: plan[recs[0].record_id]}, cfg=cfg)
+    res_20 = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", evidence=recs)], participant_plan=plan, cfg=cfg)
+    assert res_20.links["c1"]["F"] <= cfg.indirect_side_cap + 1e-4
+    assert res_20.links["c1"]["F_hi"] <= cfg.indirect_side_cap + 1e-4
+    assert res_20.links["c1"]["indirect_capped"] is True
+    assert res_20.links["c1"]["F"] >= res_1.links["c1"]["F"]
+
+
+def test_s2_shared_unit_flag_and_t15_leave_one_unit_out_sensitivity_across_claims_and_alternatives():
+    """S2 + T15 + Layer 1 alternatives: same unit reused across c1, c2, and alt1 is flagged
+    without reducing link weight, and leave-one-unit-out removes it from ALL paths at once."""
+    c1 = Claim(
+        id="c1",
+        subject=Entity(label="DrugX", type="intervention"),
+        relation="suppresses",
+        object=Entity(label="MarkerM", type="biomarker"),
+        role="mechanism",
+        link="pathway",
+        part="chain",
+    )
+    c2 = Claim(
+        id="c2",
+        subject=Entity(label="DrugX", type="intervention"),
+        relation="suppresses",
+        object=Entity(label="EndpointY", type="outcome", hallmark="cellular_senescence"),
+        role="outcome",
+        link="outcome",
+        part="chain",
+    )
+    alt = ProposedAlternative(
+        id="alt1",
+        subject=Entity(label="AutophagyFlux", type="pathway"),
+        relation="suppresses",
+        object=Entity(label="EndpointY", type="outcome"),
+        on_positive="eliminated",
+        on_negative="unchanged",
+    )
+    card = _card(claims=[c1, c2])
+    card.proposed_alternatives = [alt]
+
+    # Same study record used on c1, c2, and alt1 (plus a second independent study on alt1 with unknown overlap)
+    shared_rec = _rec("PMID:7001", trial="NCT00007001", n_total=150)
+    alt_extra = _rec("PMID:7002", trial="NCT00007002", n_total=150)
+
+    res = v62_candidate.evaluate_candidate(
+        card,
+        [
+            ClaimVerification(id="c1", evidence=[shared_rec]),
+            ClaimVerification(id="c2", evidence=[shared_rec]),
+        ],
+        alt_verifications={"alt1": ClaimVerification(id="alt1", evidence=[shared_rec, alt_extra])},
+        include_sensitivity=True,
+    )
+
+    # S2: shared unit across c1 & c2 is explicitly flagged (both links still keep their weight)
+    assert len(res.layer1_summary["shared_units_across_links"]) == 1
+    assert any(w.startswith("shared_unit_across_links:") for w in res.warnings)
+    assert res.links["c1"]["F"] > 0.0 and res.links["c2"]["F"] > 0.0
+
+    # Layer 1 alternatives: unknown overlap between PMID:7001 and PMID:7002 on alt1 propagates into I interval & u_dispersion
+    assert res.axes["I"].u_dispersion > 0.0
+    assert res.axes["I"].hi > res.axes["I"].lo
+
+    # T15 leave-one-unit-out: removing the shared unit drops BOTH c1 & c2 (coverage -> 0) AND shifts I simultaneously
+    sens = res.sensitivity
+    assert sens["n_units_tested"] == 2
+    assert sens["single_unit_dependent"] is True
+    shared_entry = next(x for x in sens["by_unit"] if "PMID:7001" in x["references"])
+    assert shared_entry["n_paths_removed"] == 3
+    assert set(shared_entry["claim_ids"]) == {"c1", "c2", "alt1"}
+    assert shared_entry["coverage_after"] == 0.0
+    assert shared_entry["delta_chain_state"] < 0.0
+    assert shared_entry["delta_I"] != 0.0
+
+
+def test_optional_default_margin_smd_fires_with_flag_without_touching_exclusion_defaults():
+    """Configurable fallback `default_margin_smd` enables exclusion when margin is absent and flags it."""
+    card = _card()
+    null_rct = _rec(
+        "PMID:8001",
+        effect="no_effect",
+        relation="direct_contradiction",
+        effect_reported="SMD = 0.01 (95% CI -0.10 to 0.12)",
+        effect_class="none",
+        trial="NCT00008001",
+        n_total=250,
+    )
+    est = {"PMID:8001": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="table2")}
+    readings = {
+        "c1": {
+            "PMID:8001": dict(
+                fields={k: dict(state="given") for k in ("intervention", "outcome", "species", "population", "comparator")}
+            )
+        }
+    }
+
+    # Default SmoothConfig has default_margin_smd=None -> does not exclude without explicit margin
+    res_strict = v62_candidate.evaluate_candidate(
+        card, [ClaimVerification(id="c1", counterevidence=[null_rct])], readings=readings, estimates=est
+    )
+    assert res_strict.gate == "pass"
+
+    # With moderate fallback default_margin_smd=0.30 -> CI [-0.10, 0.12] excludes >= 0.30 and emits flag
+    res_fb = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[null_rct])],
+        readings=readings,
+        estimates=est,
+        cfg=smooth_v62.SmoothConfig(default_margin_smd=0.30),
+    )
+    assert res_fb.gate == "filtered"
+    assert res_fb.gate_reason == "refuted_chain"
+    assert "default_margin_used:c1" in res_fb.warnings
 
 
 def test_candidate_is_strictly_isolated_from_production_policies():

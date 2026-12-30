@@ -23,6 +23,7 @@ from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
 
+from hyparena.alternatives import alternatives_v3
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
 from hyparena.normalization.group_topology import Statement
 from hyparena.reading import implementation as impl_mod
@@ -57,6 +58,7 @@ class CandidateResult:
     uncertainty_summary: dict[str, float] = field(default_factory=dict)
     links: dict[str, dict[str, Any]] = field(default_factory=dict)
     layer1_summary: dict[str, Any] = field(default_factory=dict)
+    sensitivity: dict[str, Any] = field(default_factory=dict)
     config: dict[str, Any] = field(default_factory=dict)
 
     def as_dict(self) -> dict[str, Any]:
@@ -116,6 +118,8 @@ def _max_weight_clique(
 def pairwise_weight_bounds(
     unit_weights: Mapping[str, dict[str, Any]],
     relations: Mapping[frozenset[str], str],
+    *,
+    indirect_cap: Optional[float] = None,
 ) -> dict[str, Any]:
     """Compute exact conservative (`disjoint`-only) and optimistic (non-`overlap`) weight bounds.
 
@@ -126,6 +130,8 @@ def pairwise_weight_bounds(
       per-unit `hi` weights. Confirmed `overlap` pairs are NEVER summed.
     - `mu`: midpoint `(c_mu + o_mu) / 2` between conservative and optimistic totals on
       per-unit `mu` weights (`lo <= mu <= hi` always holds).
+    - `indirect_cap` (`S9`): caps incremental weight contributed by indirect (`related`/D6)
+      units above direct units on one side of a claim.
     - `u_overlap`: normalized overlap spread in `[0, 1]` driven by `unknown` pairs.
     """
     units = sorted(unit_weights.keys())
@@ -139,35 +145,57 @@ def pairwise_weight_bounds(
             n_units=0,
             n_disjoint_max=0,
             u_overlap=0.0,
+            indirect_capped=False,
             conservative_units=(),
             optimistic_units=(),
         )
 
-    disjoint_adj: dict[str, frozenset[str]] = {}
-    non_overlap_adj: dict[str, frozenset[str]] = {}
-    for u in units:
-        d_nbrs = set()
-        no_nbrs = set()
-        for v in units:
-            if u == v:
-                continue
-            rel = relations.get(frozenset((u, v)), "unknown")
-            if rel == "disjoint":
-                d_nbrs.add(v)
-                no_nbrs.add(v)
-            elif rel != "overlap":
-                no_nbrs.add(v)
-        disjoint_adj[u] = frozenset(d_nbrs)
-        non_overlap_adj[u] = frozenset(no_nbrs)
+    def _raw_bounds(sub_units: list[str]) -> tuple[float, float, float, float, tuple[str, ...], tuple[str, ...]]:
+        if not sub_units:
+            return 0.0, 0.0, 0.0, 0.0, (), ()
+        disjoint_adj: dict[str, frozenset[str]] = {}
+        non_overlap_adj: dict[str, frozenset[str]] = {}
+        for u in sub_units:
+            d_nbrs = set()
+            no_nbrs = set()
+            for v in sub_units:
+                if u == v:
+                    continue
+                rel = relations.get(frozenset((u, v)), "unknown")
+                if rel == "disjoint":
+                    d_nbrs.add(v)
+                    no_nbrs.add(v)
+                elif rel != "overlap":
+                    no_nbrs.add(v)
+            disjoint_adj[u] = frozenset(d_nbrs)
+            non_overlap_adj[u] = frozenset(no_nbrs)
 
-    w_lo = {u: float(unit_weights[u]["lo"]) for u in units}
-    w_mu = {u: float(unit_weights[u]["mu"]) for u in units}
-    w_hi = {u: float(unit_weights[u]["hi"]) for u in units}
+        w_lo = {u: float(unit_weights[u]["lo"]) for u in sub_units}
+        w_mu = {u: float(unit_weights[u]["mu"]) for u in sub_units}
+        w_hi = {u: float(unit_weights[u]["hi"]) for u in sub_units}
 
-    sum_lo, lo_units = _max_weight_clique(units, w_lo, disjoint_adj)
-    c_mu, c_units = _max_weight_clique(units, w_mu, disjoint_adj)
-    o_mu, o_units = _max_weight_clique(units, w_mu, non_overlap_adj)
-    sum_hi, hi_units = _max_weight_clique(units, w_hi, non_overlap_adj)
+        s_lo, _ = _max_weight_clique(sub_units, w_lo, disjoint_adj)
+        c_m, c_u = _max_weight_clique(sub_units, w_mu, disjoint_adj)
+        o_m, o_u = _max_weight_clique(sub_units, w_mu, non_overlap_adj)
+        s_hi, _ = _max_weight_clique(sub_units, w_hi, non_overlap_adj)
+        return s_lo, c_m, o_m, s_hi, c_u, o_u
+
+    sum_lo, c_mu, o_mu, sum_hi, c_units, o_units = _raw_bounds(units)
+    indirect_capped = False
+    if indirect_cap is not None and any(unit_weights[u].get("is_indirect") for u in units):
+        cap = max(0.0, float(indirect_cap))
+        direct_units = [u for u in units if not unit_weights[u].get("is_indirect")]
+        d_lo, d_c_mu, d_o_mu, d_hi, _, _ = _raw_bounds(direct_units)
+        inc_lo = max(0.0, sum_lo - d_lo)
+        inc_c = max(0.0, c_mu - d_c_mu)
+        inc_o = max(0.0, o_mu - d_o_mu)
+        inc_hi = max(0.0, sum_hi - d_hi)
+        if inc_hi > cap + 1e-9 or inc_o > cap + 1e-9:
+            indirect_capped = True
+        sum_lo = d_lo + min(inc_lo, cap)
+        c_mu = d_c_mu + min(inc_c, cap)
+        o_mu = d_o_mu + min(inc_o, cap)
+        sum_hi = d_hi + min(inc_hi, cap)
 
     sum_mu = (c_mu + o_mu) / 2.0
     sum_lo = min(sum_lo, sum_mu)
@@ -183,6 +211,7 @@ def pairwise_weight_bounds(
         n_units=len(units),
         n_disjoint_max=len(c_units),
         u_overlap=_clamp(u_overlap),
+        indirect_capped=indirect_capped,
         conservative_units=c_units,
         optimistic_units=o_units,
     )
@@ -240,11 +269,13 @@ def _apply_layer1_modifiers(
             reasons.append("d6_indirect_copy")
         direct_exact = False
 
+    is_indirect = bool(is_d6_copy or "related_adjacent" in reasons)
     return dict(
         mu=mu,
         lo=lo,
         hi=hi,
         direct_exact=direct_exact,
+        is_indirect=is_indirect,
         u_criterion=u_crit,
         u_inputs=u_in,
         reasons=tuple(dict.fromkeys(reasons)),
@@ -257,8 +288,10 @@ def _extract_claim_units(
     fields_by_path: Mapping[str, tuple[field_state.FieldState, ...]],
     upstream_pmids: set[str],
     cfg: SmoothConfig,
+    *,
+    is_alternative: bool = False,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, dict[str, Any]], list[EvidenceRecord], list[EvidenceRecord]]:
-    """Collect deduplicated per-unit smooth weights on `claim` from Layer 1 `assembly`.
+    """Collect deduplicated per-unit smooth weights on `claim` (or alternative) from Layer 1 `assembly`.
 
     Respects every Layer 1 semantic refusal (`other_outcome`, `transfer_not_verified`,
     `sign_conflict`, `stage_filter`, `extraction_conflict`, `confirmed_overlap`,
@@ -267,9 +300,13 @@ def _extract_claim_units(
     propagate to ASPID instead of stopping), and applicability-stage unrecovered
     rows (`technical`/`undecided`) with explicit `u_inputs` widening.
     """
-    claim_votes = {v.path: v for v in assembly.votes if not v.place.startswith("alternatives[") and (
-        v.path.endswith(f" -> {claim.id}") or _decision_claim_id(assembly, v.path) == claim.id
-    )}
+    alt_prefix = f"alternatives[{claim.id}]."
+    if is_alternative:
+        claim_votes = {v.path: v for v in assembly.votes if v.path.startswith(alt_prefix)}
+    else:
+        claim_votes = {v.path: v for v in assembly.votes if not v.place.startswith("alternatives[") and (
+            v.path.endswith(f" -> {claim.id}") or _decision_claim_id(assembly, v.path) == claim.id
+        )}
 
     # Collect eligible candidate readings per (side, unit)
     per_side: dict[str, dict[str, list[tuple[int, dict[str, Any], EvidenceRecord]]]] = {
@@ -278,8 +315,12 @@ def _extract_claim_units(
     }
 
     for dec in assembly.decisions:
-        if dec.claim_id != claim.id or dec.path.startswith("alternatives["):
-            continue
+        if is_alternative:
+            if not dec.path.startswith(alt_prefix):
+                continue
+        else:
+            if dec.claim_id != claim.id or dec.path.startswith("alternatives["):
+                continue
         if dec.outcome in ("refused", "repeat", "silent", "reference"):
             continue
         # Only `vote`, `selection/undecided`, or `applicability/(technical|undecided)` proceed
@@ -373,8 +414,8 @@ def _claim_state_bounds(
             cross_side_overlap=False,
         )
 
-    f_bounds = pairwise_weight_bounds(f_units, relations)
-    a_bounds = pairwise_weight_bounds(a_units, relations)
+    f_bounds = pairwise_weight_bounds(f_units, relations, indirect_cap=cfg.indirect_side_cap)
+    a_bounds = pairwise_weight_bounds(a_units, relations, indirect_cap=cfg.indirect_side_cap)
 
     # Check cross-side confirmed overlap (e.g. equal-priority overlapping opposite-sign analyses)
     cross_overlap_f = {
@@ -391,10 +432,12 @@ def _claim_state_bounds(
         f_no_cross = pairwise_weight_bounds(
             {u: w for u, w in f_units.items() if u not in cross_overlap_f},
             relations,
+            indirect_cap=cfg.indirect_side_cap,
         )
         a_no_cross = pairwise_weight_bounds(
             {v: w for v, w in a_units.items() if v not in cross_overlap_a},
             relations,
+            indirect_cap=cfg.indirect_side_cap,
         )
         s_lo = 2.0 * r32.link_point(f_no_cross["lo"], a_bounds["hi"]) - 1.0
         s_hi = 2.0 * r32.link_point(f_bounds["hi"], a_no_cross["lo"]) - 1.0
@@ -434,6 +477,132 @@ def _claim_state_bounds(
     )
 
 
+def _candidate_informativeness(
+    card: HypothesisCard,
+    assembly: combined.Assembly,
+    fields_by_path: Mapping[str, tuple[field_state.FieldState, ...]],
+    relations: Mapping[frozenset[str], str],
+    alt_verifications: Optional[dict[str, ClaimVerification]],
+    impl_eff: Optional[dict],
+    cfg: SmoothConfig,
+) -> AxisEstimate:
+    """Layer 1 + Layer 2 trial informativeness `I` using `assembly` topology and `field_state`."""
+    sys_name = str(card.decisive_experiment.system or "unknown").lower()
+    mech_ctx = sys_name not in ("human", "unknown") or v3_extra.is_human_ex_vivo(card, impl_eff)
+    raw_alts = [
+        alt for alt in (card.proposed_alternatives or [])
+        if not alternatives_v3.is_methodological(alt)
+    ]
+    if not raw_alts:
+        return AxisEstimate(mu=0.5, lo=0.0, hi=1.0, u_search=1.0, reasons=("no_alternatives_proposed",))
+
+    groups = alternatives_v3.deduplicate_alternatives(
+        raw_alts,
+        alt_verifications,
+        dedup=True,
+        exclude_methodological=False,
+        mechanistic_context=mech_ctx,
+    )
+    if not groups:
+        return AxisEstimate(mu=0.5, lo=0.0, hi=1.0, u_search=1.0, reasons=("no_alternatives_proposed",))
+
+    n_supported = 0
+    active = []
+    u_crit = 0.0
+    u_in = 0.0
+    u_disp = 0.0
+    reasons: list[str] = []
+
+    for g in groups:
+        a_mu = a_lo = a_hi = 0.0
+        for aid in g.get("ids") or [g["id"]]:
+            if not alt_verifications or aid not in alt_verifications:
+                continue
+            alt_obj = next((x for x in raw_alts if x.id == aid), None)
+            if alt_obj is None:
+                continue
+            a_claim = Claim(
+                id=aid,
+                subject=alt_obj.subject,
+                relation=alt_obj.relation,
+                object=alt_obj.object,
+                qualifiers=alt_obj.qualifiers,
+                role="premise",
+                source_span="",
+            )
+            f_u, a_u, _, _ = _extract_claim_units(
+                a_claim, assembly, fields_by_path, set(), cfg, is_alternative=True
+            )
+            if not (f_u or a_u):
+                continue
+            b = _claim_state_bounds(f_u, a_u, relations, cfg)
+            a_mu = max(a_mu, max(0.0, b["s_mu"]))
+            a_lo = max(a_lo, max(0.0, b["s_lo"]))
+            a_hi = max(a_hi, max(0.0, b["s_hi"]))
+            u_crit = max(u_crit, *(w["u_criterion"] for w in (*f_u.values(), *a_u.values())))
+            u_in = max(u_in, *(w["u_inputs"] for w in (*f_u.values(), *a_u.values())))
+            u_disp = max(u_disp, b["u_disp"])
+            if b["f_bounds"]["u_overlap"] > 0.0 or b["a_bounds"]["u_overlap"] > 0.0:
+                reasons.append(f"alt_overlap_uncertainty:{aid}")
+            for w in (*f_u.values(), *a_u.values()):
+                reasons.extend(w["reasons"])
+
+        if a_hi > 0.0:
+            n_supported += 1
+        active.append({
+            **g,
+            "a": max(a_mu, cfg.alt_prior_a),
+            "a_lo": max(a_lo, cfg.alt_prior_a),
+            "a_hi": max(a_hi, cfg.alt_prior_a),
+        })
+
+    closed_or_weak = sorted(
+        [g for g in active if g["d"] > 0.0],
+        key=lambda g: (-g["a"], g["d"], g["id"]),
+    )[:alternatives_v3.I_TRIAL_TOP_K]
+    fully_open = sorted(
+        [g for g in active if g["d"] == 0.0],
+        key=lambda g: (-g["a"], g["id"]),
+    )
+    used = [*closed_or_weak, *fully_open]
+
+    def _i_of(key: str) -> float:
+        tot = sum(g[key] for g in used)
+        disc = sum(g[key] * g["d"] for g in used)
+        denom = tot + alternatives_v3.I_TRIAL_A_REF
+        return disc / denom if denom > 0.0 else 0.0
+
+    i_mu = _i_of("a")
+    if n_supported == 0:
+        mu = round(min(i_mu, cfg.alt_fallback_cap), 4)
+        lo = 0.0
+        hi = round(min(cfg.alt_fallback_cap, 2.0 * mu), 4)
+        return AxisEstimate(mu=mu, lo=lo, hi=hi, u_search=0.70, reasons=("proposed_prior_fallback",))
+
+    # Conservative/optimistic I across admissible alternative-support bounds
+    i_candidates = [i_mu, _i_of("a_lo"), _i_of("a_hi")]
+    # Also evaluate extremes where discriminated alternatives are high and open ones are low (and vice versa)
+    tot_hi_disc = sum((g["a_hi"] if g["d"] > 0 else g["a_lo"]) for g in used)
+    disc_hi = sum(g["a_hi"] * g["d"] for g in used if g["d"] > 0)
+    tot_lo_disc = sum((g["a_lo"] if g["d"] > 0 else g["a_hi"]) for g in used)
+    disc_lo = sum(g["a_lo"] * g["d"] for g in used if g["d"] > 0)
+    if tot_hi_disc + alternatives_v3.I_TRIAL_A_REF > 0:
+        i_candidates.append(disc_hi / (tot_hi_disc + alternatives_v3.I_TRIAL_A_REF))
+    if tot_lo_disc + alternatives_v3.I_TRIAL_A_REF > 0:
+        i_candidates.append(disc_lo / (tot_lo_disc + alternatives_v3.I_TRIAL_A_REF))
+
+    return AxisEstimate(
+        mu=round(i_mu, 4),
+        lo=round(min(i_candidates), 4),
+        hi=round(max(i_candidates), 4),
+        u_criterion=round(u_crit, 4),
+        u_search=0.0,
+        u_inputs=round(u_in, 4),
+        u_dispersion=round(u_disp, 4),
+        reasons=tuple(dict.fromkeys(("literature_supported", *reasons))),
+    )
+
+
 def evaluate_candidate(
     card: HypothesisCard,
     ver_claims: list[ClaimVerification],
@@ -451,6 +620,7 @@ def evaluate_candidate(
     margins: Optional[dict] = None,
     estimates: Optional[dict] = None,
     necessity: Optional[dict] = None,
+    include_sensitivity: bool = False,
     cfg: SmoothConfig = SmoothConfig(),
 ) -> CandidateResult:
     """Evaluate one hypothesis under the unified opt-in Layer 1 + Layer 2 candidate."""
@@ -512,6 +682,7 @@ def evaluate_candidate(
     links_out: dict[str, dict[str, Any]] = {}
     balance_for_exclusion: dict[str, dict[str, str]] = {}
     direct_by_claim: dict[str, tuple[list[EvidenceRecord], list[EvidenceRecord]]] = {}
+    unit_to_chain_claims: dict[str, set[str]] = defaultdict(set)
 
     for cl in [*bg_claims, *chain_claims]:
         is_bg = rules_v4._is_pure_background(cl)
@@ -538,6 +709,8 @@ def evaluate_candidate(
             rsn_cl.append(f"overlap_uncertainty:{cl.id}")
         if bounds["cross_side_overlap"]:
             rsn_cl.append(f"cross_side_overlap:{cl.id}")
+        if f_b.get("indirect_capped") or a_b.get("indirect_capped"):
+            rsn_cl.append(f"indirect_side_capped:{cl.id}")
 
         links_out[cl.id] = dict(
             is_background=is_bg,
@@ -553,11 +726,14 @@ def evaluate_candidate(
             state_hi=round(bounds["s_hi"], 4),
             conflict=round(bounds["conflict"], 4),
             u_overlap=round(max(f_b["u_overlap"], a_b["u_overlap"]), 4),
+            indirect_capped=bool(f_b.get("indirect_capped") or a_b.get("indirect_capped")),
             n_units_plus=f_b["n_units"],
             n_units_minus=a_b["n_units"],
         )
 
         if not is_bg:
+            for u_key in (*f_units.keys(), *a_units.keys()):
+                unit_to_chain_claims[u_key].add(cl.id)
             slot_mus.append(bounds["s_mu"])
             slot_los.append(bounds["s_lo"])
             slot_his.append(bounds["s_hi"])
@@ -576,11 +752,33 @@ def evaluate_candidate(
                 scope_candidates_lo.append(mult * max(0.0, bounds["s_lo"]))
                 scope_candidates_hi.append(mult * max(0.0, bounds["s_hi"]))
 
+    # S2: flag units reused across multiple chain claims (weight stays unchanged; surfaced via flag + sensitivity)
+    shared_units_across_links = {
+        u_key: sorted(cids)
+        for u_key, cids in sorted(unit_to_chain_claims.items())
+        if len(cids) >= 2
+    }
+    for u_key in shared_units_across_links:
+        warnings.append(f"shared_unit_across_links:{u_key[:12]}")
+
     # 4. Layer 1 strict exclusion evaluation (margins + estimates + necessity + balance warnings)
+    eff_margins = dict(margins or {})
+    default_margin_claims: set[str] = set()
+    if cfg.default_margin_smd is not None and estimates:
+        for cl in [*bg_claims, *chain_claims]:
+            if cl.id not in eff_margins:
+                eff_margins[cl.id] = {
+                    "operator": ">=",
+                    "value": str(cfg.default_margin_smd),
+                    "measure": "smd",
+                    "source_ref": "config:default_margin_smd",
+                }
+                default_margin_claims.add(cl.id)
+
     excl = exclusion.evaluate(
         c_copy,
         assembly,
-        margins=margins,
+        margins=eff_margins or None,
         estimates=estimates,
         necessity=necessity,
         balance=balance_for_exclusion,
@@ -588,6 +786,8 @@ def evaluate_candidate(
     for cr in excl.claims:
         for w_name in cr.warnings:
             warnings.append(f"{w_name}:{cr.claim_id}")
+        if cr.claim_id in default_margin_claims and (cr.refuting or cr.outcome == "excluded" or cr.blocked_by_direct_plus):
+            warnings.append(f"default_margin_used:{cr.claim_id}")
         if cr.blocked_by_direct_plus:
             warnings.append(f"blocked_by_direct_plus:{cr.claim_id}")
             max_plus_n = max((n or 0 for _, n in cr.blocking), default=0)
@@ -650,7 +850,9 @@ def evaluate_candidate(
         hi=round(max(scope_candidates_hi, default=0.0), 4),
         u_search=chain_u_search,
     )
-    i_axis = smooth_v62._smooth_informativeness(c_copy, alt_verifications, impl_eff, cfg)
+    i_axis = _candidate_informativeness(
+        c_copy, assembly, fields_by_path, relations, alt_verifications, impl_eff, cfg
+    )
     adq_axis, adq_label = smooth_v62._smooth_adequacy(c_copy, impl_eff, exp_txt, cfg)
     feas_axis = smooth_v62._smooth_feasibility(c_copy, as_of, impl_eff, exp_txt, cfg)
     nov_axis = novelty_estimate if novelty_estimate is not None else AxisEstimate(
@@ -679,6 +881,7 @@ def evaluate_candidate(
         "n_technical": len(assembly.technical),
         "n_unattested": len(assembly.unattested),
         "n_multi_study_units": sum(1 for u in assembly.view.topology.index.units if len(u.study_ids) > 1),
+        "shared_units_across_links": shared_units_across_links,
         "exclusion_claims": [
             {
                 "claim_id": c.claim_id,
@@ -692,6 +895,34 @@ def evaluate_candidate(
             for c in excl.claims
         ],
     }
+
+    sensitivity_out: dict[str, Any] = {}
+    if include_sensitivity:
+        sensitivity_out = _leave_one_unit_out_from_assembly(
+            assembly,
+            c_copy,
+            ver_list,
+            alt_verifications,
+            base_chain=chain_axis.mu,
+            base_i=i_axis.mu,
+            base_cov=coverage,
+            base_gate=gate,
+            eval_kwargs=dict(
+                implementation=implementation,
+                as_of=as_of,
+                experiment_text=experiment_text,
+                novelty_estimate=novelty_estimate,
+                participant_plan=participant_plan,
+                statements=tuple(statements),
+                precision=precision,
+                readings=readings,
+                criticality=criticality,
+                margins=margins,
+                estimates=estimates,
+                necessity=necessity,
+                cfg=cfg,
+            ),
+        )
 
     return CandidateResult(
         gate=gate,
@@ -710,8 +941,121 @@ def evaluate_candidate(
         uncertainty_summary=uncertainty_summary,
         links=links_out,
         layer1_summary=layer1_summary,
+        sensitivity=sensitivity_out,
         config=asdict(cfg),
     )
+
+
+def _filter_paths(
+    ver_claims: list[ClaimVerification],
+    alt_verifications: Optional[dict[str, ClaimVerification]],
+    drop_paths: frozenset[str],
+) -> tuple[list[ClaimVerification], Optional[dict[str, ClaimVerification]]]:
+    """Return copies of `ver_claims` and `alt_verifications` with every path in `drop_paths` removed."""
+    new_claims: list[ClaimVerification] = []
+    for i, cv in enumerate(ver_claims):
+        updates = {}
+        for side in ("evidence", "counterevidence", "no_stance"):
+            kept = [
+                rec for j, rec in enumerate(getattr(cv, side))
+                if f"claims[{i}].{side}[{j}]" not in drop_paths
+            ]
+            updates[side] = kept
+        new_claims.append(cv.model_copy(update=updates))
+
+    new_alts: Optional[dict[str, ClaimVerification]] = None
+    if alt_verifications is not None:
+        new_alts = {}
+        for name in sorted(alt_verifications.keys()):
+            cv = alt_verifications[name]
+            updates = {}
+            for side in ("evidence", "counterevidence", "no_stance"):
+                kept = [
+                    rec for j, rec in enumerate(getattr(cv, side))
+                    if f"alternatives[{name}].{side}[{j}]" not in drop_paths
+                ]
+                updates[side] = kept
+            new_alts[name] = cv.model_copy(update=updates)
+    return new_claims, new_alts
+
+
+def _leave_one_unit_out_from_assembly(
+    assembly: combined.Assembly,
+    card: HypothesisCard,
+    ver_claims: list[ClaimVerification],
+    alt_verifications: Optional[dict[str, ClaimVerification]],
+    *,
+    base_chain: float,
+    base_i: float,
+    base_cov: float,
+    base_gate: str,
+    eval_kwargs: dict[str, Any],
+) -> dict[str, Any]:
+    """Remove each observation unit across ALL claims and alternatives simultaneously (`T15` / `S2`)."""
+    places_by_path = {p.path: p for p in assembly.view.places}
+    by_unit: list[dict[str, Any]] = []
+    for unit in assembly.view.topology.index.units:
+        drop = frozenset(unit.parents)
+        if not drop:
+            continue
+        f_claims, f_alts = _filter_paths(ver_claims, alt_verifications, drop)
+        res = evaluate_candidate(card, f_claims, f_alts, include_sensitivity=False, **eval_kwargs)
+        d_cs = round(res.chain_state - base_chain, 4)
+        d_i = round(res.I - base_i, 4)
+        d_cov = round(res.coverage - base_cov, 4)
+        gate_changed = res.gate != base_gate
+        refs = sorted({places_by_path[p].reference for p in unit.parents if p in places_by_path})
+        claim_ids = sorted({places_by_path[p].claim_id for p in unit.parents if p in places_by_path})
+        by_unit.append({
+            "unit": unit.key,
+            "references": refs,
+            "claim_ids": claim_ids,
+            "n_paths_removed": len(drop),
+            "delta_chain_state": d_cs,
+            "delta_I": d_i,
+            "delta_coverage": d_cov,
+            "gate_changed": gate_changed,
+            "chain_state_after": res.chain_state,
+            "I_after": res.I,
+            "coverage_after": res.coverage,
+        })
+
+    by_unit.sort(key=lambda x: (-max(abs(x["delta_chain_state"]), abs(x["delta_I"])), x["unit"]))
+    max_d_cs = max((abs(x["delta_chain_state"]) for x in by_unit), default=0.0)
+    max_d_i = max((abs(x["delta_I"]) for x in by_unit), default=0.0)
+    any_gate = any(x["gate_changed"] for x in by_unit)
+    single_dep = any(
+        (base_cov > 0.0 and x["coverage_after"] == 0.0)
+        or abs(x["delta_chain_state"]) >= 0.20
+        or x["gate_changed"]
+        for x in by_unit
+    )
+    return {
+        "n_units_tested": len(by_unit),
+        "max_abs_delta_chain_state": round(max_d_cs, 4),
+        "max_abs_delta_I": round(max_d_i, 4),
+        "any_gate_flip": any_gate,
+        "single_unit_dependent": single_dep,
+        "critical_unit": by_unit[0]["unit"] if by_unit else None,
+        "by_unit": by_unit,
+    }
+
+
+def leave_one_unit_out_sensitivity(
+    card: HypothesisCard,
+    ver_claims: list[ClaimVerification],
+    alt_verifications: Optional[dict[str, ClaimVerification]] = None,
+    **eval_kwargs: Any,
+) -> dict[str, Any]:
+    """Run full single-unit removal across every claim and alternative path (`T15` / `S2`)."""
+    res = evaluate_candidate(
+        card,
+        ver_claims,
+        alt_verifications,
+        include_sensitivity=True,
+        **eval_kwargs,
+    )
+    return res.sensitivity
 
 
 def rank_candidate(
