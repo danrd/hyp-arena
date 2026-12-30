@@ -1,0 +1,77 @@
+id: v62-score-jumps-2026-12-30
+date: "2026-12-30"
+stage: scoring
+status: planned
+method_version: v6.2-smooth-proto
+spec: docs/spec/method-evolution.md#v62-jumps
+baseline:
+  commit: 9c43cb86
+  name: v6.1
+  policy_id: legacy
+  preserve: [legacy, identity_only, participants, v62a]
+execution:
+  offline: true
+  paid_calls: 0
+  model_calls: 0
+  before_data: hyparena.prespec.begin
+  runner: scripts/validation/score_jumps_grid.py
+  profiles: [evidence, funding, frontier]
+  K: 2000
+  seed: 0
+  k_top: 5
+  privacy: "Synthetic invented card and 7 synthetic anchor cards only. No real cards, keys, or network."
+open_parameters:
+  note: "Exploratory prototype defaults only; not calibrated on real outcomes."
+  d_half: 0.35
+  n_half: 100.0
+  n_unknown_bounds: [10, 150]
+  alt_prior_a: 0.025
+  alt_fallback_cap: 0.15
+  mde_half: 0.65
+  novelty_rct_tau: 4.0
+  novelty_xy_tau: 60.0
+  novelty_animal_tau: 20.0
+  slot_prior: 0.0
+  delta: null
+anchors:
+  # Fixed 7-anchor synthetic pool without ties at baseline (cs, feas, I, adequacy_score, scope_score, N_score)
+  - {id: A1, cs: 0.70, feas: 0.80, I: 0.70, adq: 0.95, W: 0.90, N: 0.75}
+  - {id: A2, cs: 0.55, feas: 0.75, I: 0.55, adq: 0.90, W: 0.60, N: 0.60}
+  - {id: A3, cs: 0.45, feas: 0.70, I: 0.45, adq: 0.80, W: 0.50, N: 0.50}
+  - {id: A4, cs: 0.35, feas: 0.65, I: 0.35, adq: 0.75, W: 0.20, N: 0.40}
+  - {id: A5, cs: 0.20, feas: 0.60, I: 0.25, adq: 0.50, W: 0.10, N: 0.35}
+  - {id: A6, cs: 0.05, feas: 0.55, I: 0.15, adq: 0.25, W: 0.05, N: 0.25}
+  - {id: A7, cs: -0.20, feas: 0.45, I: 0.10, adq: 0.00, W: 0.00, N: 0.15}
+families:
+  class_a_monotonicity_and_unknowns:
+    - {id: J1_meta_plus_rct, expect: "Adding same-sign RCT to meta-analysis never decreases chain_state or ASPID expected"}
+    - {id: J1_meta_minus_rct, expect: "Adding same-sign null RCT to null meta-analysis never increases chain_state"}
+    - {id: J2_slots_add_positive, expect: "Adding positive support on any uncovered chain slot strictly increases chain_state (both req=False and req=True)"}
+    - {id: J3_alt_fallback_to_weak_lit, expect: "Adding real weak literature support to a discriminated alternative never decreases I"}
+    - {id: J4_unknown_qualifiers_not_exact, expect: "Empty or unknown qualifiers_match never grants exact weight or triggers gate exclusion, and raises u_inputs"}
+    - {id: J4_null_n_none_not_harsher_than_n10, expect: "null N=None never outweighs explicit null N=10 and widens interval"}
+    - {id: J4_system_duration_unknown_not_above_known, expect: "system=unknown never yields higher feasibility midpoint than mouse; duration=unknown never beats months; widens interval"}
+    - {id: J4_tested_scope_none_not_optimistic, expect: "tested_scope=None never equals direct_rigorous point without uncertainty interval"}
+    - {id: J5_readiness_none_not_zero_penalty, expect: "readiness=None never triggers readiness=0 penalty and produces admissible interval [0, 1]"}
+    - {id: J5_missing_novelty_and_i_unassessed, expect: "Missing N or i_unassessed passes admissible [0, 1] interval to ASPID instead of 0.0 penalty"}
+    - {id: J6_no_readiness_double_penalty, expect: "readiness 0.0 -> 0.25 changes only feasibility smoothly without flipping adequacy to flawed"}
+  class_b_smooth_thresholds:
+    - {id: J7_effect_smd_step, max_abs_delta_cs: 0.02, expect: "SMD 0.349 -> 0.350 is smooth; SMD 0.80 strictly exceeds SMD 0.35"}
+    - {id: J7_effect_rr_step, max_abs_delta_cs: 0.02, expect: "RR 1.32 -> 1.33 is smooth without binary jump"}
+    - {id: J8_gate_null_n96_n97, max_abs_delta_cs: 0.02, expect: "N=96 -> 97 without explicit CI+delta causes no gate flip and moves chain_state smoothly"}
+    - {id: J8_background_n146_n150, expect: "Background RCT N=146 -> 150 without explicit CI+delta does not fire refuted_background"}
+    - {id: J8_explicit_ci_gate, expect: "Explicit 95% CI outside delta on direct RCT triggers filtered; direct positive blocks it with warning if weak"}
+    - {id: J9_adequacy_n74_n76, max_abs_delta_adq: 0.02, expect: "n_planned 74 -> 76 increases adequacy smoothly without tier jump"}
+    - {id: J10_novelty_maturity_steps, max_abs_delta_n: 0.05, expect: "n_xy_rct 4->5, n_xy 99->100, animal n_xy 29->30 decrease novelty smoothly"}
+    - {id: J11_scope_n99_n100, max_abs_delta_w: 0.05, expect: "Hallmark link N=99 -> 100 increases scope smoothly without discrete jump"}
+    - {id: J12_symmetric_precision_n, expect: "Same N gives identical precision weight for positive and negative findings; N=3000 > N=300 > N=100 > N=4 > N=2"}
+    - {id: J13_readiness_zero_slope, max_abs_delta_feas: 0.06, expect: "readiness 0.0 -> 0.25 changes feasibility by uniform +0.05 step"}
+  class_c_preserved_boundaries:
+    - {id: J14_unsafe_protocol_filtered, expect: "irreversible_no_ltfu in living human still triggers gate=filtered (unsafe_protocol)"}
+    - {id: J15_translational_and_applicability, expect: "mouse < ex_vivo < human on human outcome; unrelated intervention gets 0 weight"}
+    - {id: J16_structural_flaws, expect: "no_control_arm, pseudoreplication_risk, and violated threat still map adequacy to flawed (0.0)"}
+  uncertainty_model:
+    - {id: U1_missingness_widens_spread, expect: "Replacing known fields with unknown/None strictly increases ASPID std and u_inputs/u_search without making mu negative"}
+    - {id: U2_conflict_raises_dispersion, expect: "Adding opposing direct evidence raises u_dispersion and widens chain_state interval"}
+    - {id: U3_unknown_never_beats_proven_high, expect: "An unknown card never beats a proven strong card on P(win) in ASPID"}
+acceptance: "Zero Class A violations, all Class B smoothness bounds satisfied, all Class C boundaries preserved, all U1-U3 uncertainty invariants pass, and existing legacy/v62a outputs unchanged."
