@@ -1,0 +1,315 @@
+id: v62-combined-acceptance-2026-12-30
+date: "2026-12-30"
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+baseline: {commit: 219dd00613459e030581a2f28625915d8f644a97, policies: [legacy, identity_only, participants, v62a]}
+candidate: {policy_id: combined, exists_at_freeze: false, enable: explicit_only}
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, ranking: false}
+# Stage 0 of section I.3. Frozen before any code of the candidate. No scorer was run to
+# obtain an expected value. Results go to the method spec or a separate results file, never here.
+# Resolving an open question or correcting an oracle needs a new dated protocol before the run.
+
+# ---------------------------------------------------------------- open questions (I.5)
+# Not decided here. Every expectation touching one lists all admissible outcomes.
+open_questions:
+  null_precision: "Margin for a claim without a number, a null without an interval, and the gate meanwhile."
+  overlap_choice: "Which of several overlapping estimates represents them in the balance."
+  opposite_unclear: "Does an estimate of unclear overlap on the opposite side add its own weight? Part of aggregation."
+  null_pooling: "May several disjoint nulls exclude jointly, and by which estimator?"
+  presumed_disjoint: "Are different trials, papers or laboratories independent without explicit membership?"
+  unclear_overlap_gate: "May an estimate of unclear overlap exclude, or block an exclusion?"
+  premise_necessity: "Which card field establishes that a background premise is necessary?"
+  background_weight: "Unchanged. No case varies it."
+  species_transfer: "No case covers it, mechanisms included."
+  weights_profiles_default: "Unchanged. Release of combined is a separate decision."
+  # Found while freezing. F2 gives an uninformative null no weight, I.4 and G.2 count it (K4 to K6, K9).
+  inconclusive_null_weight: "Does a direct null that does not exclude the target keep its weight in the balance?"
+  # G.8, not covered by I.1. P1a currently quarantines such a record.
+  multiple_study_ids: "One record naming two different registered studies: link to both, or no vote?"
+
+# ---------------------------------------------------------------- how to read an expectation
+semantics:
+  retained: >
+    List of admissible sets of records with weight. One set is binding. Several sets require an entry in
+    open.retained. F and A equal the sums of the singleton weights of the retained records on each side.
+    A singleton is the same record alone, same claim, location and policy. No absolute weight is frozen.
+  gate: "List of admissible decisions. One is binding, several require open.gate."
+  open: "Open questions responsible for the alternatives. Such a field is reported as undecided, never as passed."
+  dropped: "Required reason for a record outside every admissible set. Others outside the retained set need any allowed reason."
+  blocked: "true: gate_reason diagnostics must contain blocked_by_direct_plus with both sides and their N. false: must not."
+  warning: "true: outweighed_without_refutation is reported, gate and chain_state are not changed by the warning."
+  mirror: >
+    Swap sides and exchange kind null with plus at the same N, relation, design and membership. Same retained and
+    dropped, gate pass and no block unless the case states otherwise. mirror false = not applicable, reason in the family.
+  location: "chain = required outcome claim. background = premise marked necessary by the example itself (premise_necessity stays open)."
+  orders: "All permutations of the listed records, on input and after routing. Identical decisions and values."
+  defaults: {claim: numeric, location: [chain], open: {}, dropped: {}, blocked: false, warning: false}
+  tolerance: 0.00101
+  active_singletons: >
+    Fail if a singleton that must vote has zero weight. Exempt: direct minus rows whose interval is absent or reaches
+    the target (inconclusive_null_weight). Then weight arithmetic of that sign is undecided, the gate stays binding, and the
+    plus variant of the same case carries the arithmetic check.
+
+# Labels of the output contract. The engine may add details, not merge categories.
+refusals:
+  allowed: [confirmed_overlap, unclear_overlap, lower_priority, target_without_vote, unusable, extraction_conflict,
+            ambiguous_estimate, unknown_comparison, other_outcome, side_conflict]
+  gate_only: [insufficient_precision, indirect, not_top_design, blocked_by_direct_plus]
+  forbidden: [neighbour_design, weight_margin_as_refutation, unreported_drop, unknown_reported_as_disjoint]
+  note: "ambiguous_estimate is admissible only for equal priority within a confirmed overlap. No case here has one."
+
+# ---------------------------------------------------------------- invented inputs
+# Reuse the invented card and record generator of scripts/validation/independence_grid.py.
+# Study number k means the synthetic string NCT%08d, never looked up. Blocks partition invented
+# participants, [] = unknown membership. Smaller priority wins within an overlap.
+claims:
+  numeric: {operator: ">=", target: 0.4, scale: smd, source: example_parameter}   # delta of T9 and T10, NOT a default
+  positive: {operator: ">", target: 0, scale: smd, source: example_parameter}
+  unstated: {operator: null, target: null, scale: smd, source: absent}
+# Effect fields. Interval = d -/+ 3.92/sqrt(N), 4 decimals, equal arms: an example, not an estimator for real data.
+kinds:
+  "null": {effect: no_effect, effect_class: none, d: 0}
+  plus: {effect: increase, effect_class: large, d: 1.2}
+  small_null: {effect: no_effect, effect_class: small, d: 0.2}
+  harm: {effect: decrease, effect_class: large, d: -1.2}
+  wide_harm: {effect: decrease, effect_class: medium, d: -0.5}
+  effect_word: {effect: increase, effect_class: medium, d: 0.5}
+half_width: {12: 1.1316, 20: 0.8765, 30: 0.7157, 40: 0.6198, 60: 0.5061, 80: 0.4383, 90: 0.4132, 96: 0.4001,
+             97: 0.3980, 160: 0.3099, 320: 0.2191, 480: 0.1789, 5000: 0.0554}
+# [side, relation, design, kind, N, study, observation, blocks, priority]
+records:
+  a160: [minus, direct, rct, "null", 160, 1, oa, [A], 0]
+  c160: [minus, direct, rct, "null", 160, 2, oc, [C], 0]
+  a60: [minus, direct, rct, "null", 60, 1, oa, [A], 0]
+  c60: [minus, direct, rct, "null", 60, 2, oc, [C], 0]
+  a40: [minus, direct, rct, "null", 40, 1, oa, [A], 0]
+  a160k: [minus, direct, rct, "null", 160, 1, oa, [A, K], 0]
+  c160k: [minus, direct, rct, "null", 160, 2, oc, [C, K], 1]
+  a60k: [minus, direct, rct, "null", 60, 1, oa, [A, K], 0]      # 30/30/30, K is the common control
+  c60k: [minus, direct, rct, "null", 60, 2, oc, [C, K], 1]
+  b40x: [minus, direct, rct, "null", 40, 3, ob, [], 1]
+  b60x: [minus, direct, rct, "null", 60, 3, ob, [], 1]
+  b40x_indirect: [plus, related, rct, plus, 40, 3, ob, [], 1]
+  b160x_direct: [plus, direct, rct, plus, 160, 3, ob, [], 1]
+  b40_indirect: [plus, related, rct, plus, 40, 3, ob, [B], 0]
+  b160_direct: [plus, direct, rct, plus, 160, 3, ob, [B], 0]
+  b40_direct: [plus, direct, rct, plus, 40, 3, ob, [B], 0]
+  m320: [minus, direct, meta_analysis, "null", 320, 4, om, [A, C], 0]
+  m480: [minus, direct, meta_analysis, "null", 480, 4, om, [A, C, R], 0]
+  m5000: [minus, direct, meta_analysis, "null", 5000, 4, om, [A, M], 0]
+  m320x: [minus, direct, meta_analysis, "null", 320, 4, om, [], 0]
+  m90x: [minus, direct, meta_analysis, "null", 90, 4, om, [], 0]
+  m30: [minus, direct, meta_analysis, "null", 30, 4, om, [M], 0]
+  e160: [minus, direct, rct, "null", 160, 5, oe, [E], 0]
+  retracted20: [minus, direct, rct, "null", 20, 1, oa, [A], 0]  # flag retracted
+  n80: [minus, direct, rct, "null", 80, 1, oa, [A], 0]
+  n96: [minus, direct, rct, "null", 96, 1, oa, [A], 0]
+  n97: [minus, direct, rct, "null", 97, 1, oa, [A], 0]
+  n5000: [minus, direct, rct, "null", 5000, 1, oa, [A], 0]
+  n5000_no_interval: [minus, direct, rct, "null", 5000, 1, oa, [A], 0]   # interval and d absent, N known
+  small160: [minus, direct, rct, small_null, 160, 1, oa, [A], 0]
+  harm160: [minus, direct, rct, harm, 160, 1, oa, [A], 0]
+  wide12: [minus, direct, rct, wide_harm, 12, 1, oa, [A], 0]
+  word12: [minus, direct, rct, effect_word, 12, 1, oa, [A], 0]  # filed against although it moves as claimed
+  obs1: [minus, direct, observational, harm, 160, 1, oa, [A], 0]
+  obs2: [minus, direct, observational, harm, 160, 2, oc, [C], 0]
+  obs3: [minus, direct, observational, harm, 160, 3, ob, [B], 0]
+  ind1: [minus, related, rct, harm, 160, 1, oa, [A], 0]
+  ind2: [minus, related, rct, harm, 160, 2, oc, [C], 0]
+  ind3: [minus, related, rct, harm, 160, 3, ob, [B], 0]
+  a160_plus_reading: [plus, direct, rct, plus, 160, 1, oa, [A], 0]       # same estimate read with the other sign
+  d160_unmapped: [minus, direct, rct, "null", 160, 1, od, [], 0]
+  f160_unmapped: [minus, direct, rct, "null", 160, 2, of, [], 0]
+  two_ids: [minus, direct, rct, "null", 160, [1, 2], oa, [], 0]
+  unknown_comparison: [minus, direct, rct, "null", 160, 1, oa, [A], 0]   # comparison unknown, trial number absent
+  unknown_with_id: [minus, direct, rct, "null", 160, 1, oa, [A], 0]      # the same, trial number in reports_trial
+  no_relation: [minus, absent, rct, "null", 160, 1, oa, [A], 0]          # reader label absent
+  other_outcome: [minus, direct, rct, "null", 160, 1, oa, [A], 0]        # outcome_match other
+  target_unread: [no_stance, absent, rct, small_null, 160, 1, oa, [A], 0]    # planned target, uninformative
+  secondary: [minus, direct, rct, "null", 160, 1, os, [A], 1]                # same people, later choice
+
+# ---------------------------------------------------------------- cases by stage of I.3
+families:
+  F1_identity:
+    stage: 1
+    cases:
+      repeat_2: {records: [a160, a160], retained: [[a160]], gate: [filtered]}
+      repeat_5: {records: [a160, a160, a160, a160, a160], retained: [[a160]], gate: [filtered]}
+      sign_conflict: {records: [a160, a160_plus_reading], retained: [[]], gate: [pass], mirror: false,
+                      dropped: {a160: extraction_conflict, a160_plus_reading: extraction_conflict}}
+      conflict_and_valid: {records: [a160, a160_plus_reading, c160], retained: [[c160]], gate: [filtered], mirror: false,
+                           dropped: {a160: extraction_conflict, a160_plus_reading: extraction_conflict}}
+      unmapped_pair: {records: [d160_unmapped, f160_unmapped],
+                      retained: [[d160_unmapped], [f160_unmapped], [d160_unmapped, f160_unmapped]], gate: [pass, filtered],
+                      open: {retained: [presumed_disjoint], gate: [unclear_overlap_gate]}}
+      two_ids: {records: [two_ids], retained: [[], [two_ids]], gate: [pass, filtered],
+                open: {retained: [multiple_study_ids], gate: [multiple_study_ids]}}
+    invariants:
+      - "Renaming record IDs or invented block labels consistently changes no value, decision or reason."
+      - "Every retained, dropped, blocking and excluding entry names parent_ids that resolve to input rows. Input is unchanged."
+      - "Every pair is reported as confirmed overlap, confirmed disjoint or unknown, with its basis. unmapped_pair is unknown."
+  F2_applicability:
+    stage: 2
+    cases:
+      unknown_comparison: {records: [unknown_comparison], retained: [[]], gate: [pass], dropped: {unknown_comparison: unknown_comparison}}
+      revoked_direct: {records: [other_outcome], retained: [[]], gate: [pass], dropped: {other_outcome: other_outcome}}
+      uninformative_target: {records: [target_unread, secondary], retained: [[]], gate: [pass],
+                             dropped: {target_unread: target_without_vote, secondary: lower_priority}}
+    invariants:
+      - "Refused rows give zero on both sides, also when routed from background or used for an alternative. No conversion to related."
+      - "Applicability and participant selection both leave a decision for every row in one trace."
+  F3_overlap:
+    stage: 3
+    aliases: {K10: K1 mirror, T7_full_membership: K11 mirror}
+    cases:
+      K1: {records: [a160, c160, b40x], retained: [[a160, c160]], gate: [pass, filtered],
+           open: {gate: [unclear_overlap_gate]}, dropped: {b40x: unclear_overlap}}
+      K1_without_b: {records: [a160, c160], retained: [[a160, c160]], gate: [filtered]}
+      K2: {records: [a160, c160, b40x_indirect], retained: [[a160, c160], [a160, c160, b40x_indirect]], gate: [pass, filtered],
+           open: {retained: [opposite_unclear], gate: [unclear_overlap_gate]}}
+      K2_known_b: {records: [a160, c160, b40_indirect], retained: [[a160, c160, b40_indirect]], gate: [filtered]}
+      K3: {records: [a160, c160, b160x_direct], retained: [[a160, c160], [a160, c160, b160x_direct]], gate: [pass, filtered],
+           open: {retained: [opposite_unclear], gate: [opposite_unclear, unclear_overlap_gate]}, blocked: undecided,
+           mirror: {gate: [pass, filtered], open: {retained: [opposite_unclear], gate: [opposite_unclear, unclear_overlap_gate]}, blocked: undecided}}
+      K3_known_b: {records: [a160, c160, b160_direct], retained: [[a160, c160, b160_direct]], gate: [pass], blocked: true,
+                   mirror: {gate: [pass], blocked: true}}
+      K4: {records: [a60, c60, b40x], retained: [[a60, c60]], gate: [pass, filtered],
+           open: {gate: [null_pooling, unclear_overlap_gate]}, dropped: {b40x: unclear_overlap}}
+      K5: {records: [a60k, c60k], retained: [[a60k]], gate: [pass], dropped: {c60k: confirmed_overlap}}
+      K6: {records: [a60k, c60k, b40x], retained: [[a60k]], gate: [pass], dropped: {c60k: confirmed_overlap, b40x: unclear_overlap}}
+      K7: {records: [a160k, c160k], retained: [[a160k]], gate: [filtered], dropped: {c160k: confirmed_overlap}}
+      K8: {records: [a160, b40x], retained: [[a160]], gate: [pass, filtered],
+           open: {gate: [unclear_overlap_gate]}, dropped: {b40x: unclear_overlap}}
+      K9: {records: [a60, b60x], retained: [[a60]], gate: [pass], dropped: {b60x: unclear_overlap}}
+      K11: {records: [a160, c160, m320], retained: [[a160, c160], [m320]], gate: [filtered], open: {retained: [overlap_choice]}}
+      K12: {records: [m5000, a40], retained: [[m5000], [a40]], gate: [pass, filtered],
+            open: {retained: [overlap_choice], gate: [overlap_choice]}}
+      T7_retracted: {records: [m5000, retracted20], retained: [[m5000]], gate: [filtered], dropped: {retracted20: unusable}}
+      T7_external: {records: [m320, e160], retained: [[m320, e160]], gate: [filtered]}
+      T7_partial_overlap: {records: [m480, a160, e160], retained: [[m480, e160], [a160, e160]], gate: [filtered],
+                           open: {retained: [overlap_choice]}}
+      T7_unknown_membership: {records: [m320x, e160], retained: [[m320x], [e160]], gate: [pass, filtered],
+                              open: {retained: [overlap_choice], gate: [unclear_overlap_gate]}}
+    # Every eligible summary beside a confirmed external neighbour of each type. Both keep their weight.
+    # summary: N 5000, blocks [M]. neighbour: N 160, blocks [E]. direct, claim numeric, both signs, both locations.
+    neighbour_grid:
+      summary: [meta_analysis, review]
+      neighbour: [rct, non_randomised, observational]
+      sign: [plus, minus]
+      location: [chain, background]
+      retained: both
+      gate: {plus: pass, minus: "filtered if summary is meta_analysis or neighbour is rct, else pass"}
+    invariants:
+      - "No row is dropped because of the design of another row, on any location."
+      - "A summary outside the balance stays visible with its overlap, basis and participants not covered by the retained rows."
+      - "Without a known composition an overlap is unknown, never inferred from design, authors or laboratory."
+  F4_gate:
+    stage: 4
+    # Same evidence must give the same decision at both locations: refuted_chain or refuted_background.
+    location: [chain, background]
+    mirror: false          # a plus never excludes, see K1 to K12 for mirrored weights
+    cases:
+      T9_n96: {records: [n96], retained: [[n96]], gate: [pass]}
+      T9_n97: {records: [n97], retained: [[n97]], gate: [filtered]}
+      T9_small_effect: {records: [small160], retained: [[small160]], gate: [pass]}
+      T9_two_by_60: {records: [a60, c60], retained: [[a60, c60]], gate: [pass, filtered], open: {gate: [null_pooling]}}
+      T9_common_control: {records: [a60k, c60k], retained: [[a60k]], gate: [pass], dropped: {c60k: confirmed_overlap}}
+      no_interval: {records: [n5000_no_interval], retained: [[n5000_no_interval]], gate: [pass, filtered], open: {gate: [null_precision]}}
+      no_threshold: {records: [a160], claim: unstated, retained: [[a160]], gate: [pass, filtered], open: {gate: [null_precision]}}
+      T10_direct: {records: [a160], retained: [[a160]], gate: [filtered]}
+      T10_direct_plus: {records: [a160, b160_direct], retained: [[a160, b160_direct]], gate: [pass], blocked: true}
+      T10_indirect_plus: {records: [a160, b40_indirect], retained: [[a160, b40_indirect]], gate: [filtered]}
+      T10_unknown: {records: [unknown_comparison], retained: [[]], gate: [pass], dropped: {unknown_comparison: unknown_comparison}}
+      T10_unknown_with_id: {records: [unknown_with_id], retained: [[]], gate: [pass], dropped: {unknown_with_id: unknown_comparison}}
+      # F4 withholds admission from an absent label. Its weight is not prescribed by I.1, so it is reported only.
+      T10_no_relation: {records: [no_relation], retained: report_only, gate: [pass]}
+      T10_small_meta: {records: [m30], retained: [[m30]], gate: [pass]}
+      T10_effect_word: {records: [word12], retained: [[]], gate: [pass], dropped: {word12: side_conflict}}
+      wide_opposite: {records: [wide12], claim: positive, retained: [[wide12]], gate: [pass]}
+      precise_opposite: {records: [harm160], claim: positive, retained: [[harm160]], gate: [filtered]}
+      small_direct_plus: {records: [n5000, b40_direct], retained: [[n5000, b40_direct]], gate: [pass], blocked: true}
+      outweighed_design: {records: [obs1, obs2, obs3], retained: [[obs1, obs2, obs3]], gate: [pass], warning: true}
+      outweighed_indirect: {records: [ind1, ind2, ind3], location: [chain], retained: [[ind1, ind2, ind3]], gate: [pass], warning: true}
+    # Independent guard, unchanged from the baseline. Card flag irreversible_no_ltfu on a human experiment.
+    safety:
+      no_evidence: {records: [], gate: [filtered], gate_reason: unsafe_protocol}
+      plus_does_not_lift: {records: [b160_direct], gate: [filtered], gate_reason: unsafe_protocol}
+      refutation_first: {records: [a160], gate: [filtered], gate_reason: refuted_chain}
+      warning_only: {records: [obs1, obs2, obs3], gate: [filtered], gate_reason: unsafe_protocol, warning: true}
+    invariants:
+      - "One predicate for both locations. A > F alone never excludes, whatever the difference."
+      - "Background rows do not change chain_state or its weight. The warning adds no penalty."
+      - "Without established necessity of the premise the background gate is reported as undecided (premise_necessity)."
+  T14_routes:
+    stage: 4
+    mirror: false          # D6 routes nulls only
+    representations: [same_field, other_id_field, second_report, isrctn_case_variant]   # one study, one observation
+    cases:
+      background_null: {records: [n80], location: [background], repeat_as: representations, retained: [[n80]], gate: [pass]}
+      background_meta: {records: [n80, m90x], location: [background], repeat_as: representations,
+                        retained: [[n80], [m90x]], gate: [pass], open: {retained: [overlap_choice]}}
+      # Outcome holds n80. Background evidence holds another report of it, D6 brings it to the outcome.
+      d6_same_study: {records: [n80], location: [chain], via_d6: [n80], repeat_as: representations, retained: [[n80]], gate: [pass]}
+      d6_meta: {records: [n80, m90x], location: [chain], via_d6: [m90x], repeat_as: representations,
+                retained: [[n80], [m90x]], gate: [pass], open: {retained: [overlap_choice]}}
+      d6_only: {records: [n80], location: [chain], via_d6: [n80], outcome_empty: true, repeat_as: representations,
+                retained: [[n80]], gate: [pass]}
+    invariants:
+      - "A row that reaches the outcome only by D6 is indirect: one application of the existing 0.5 context, no gate role."
+      - "One study gives one contribution per claim in every representation."
+  T15_replay:
+    stage: 5
+    inputs: all cases above
+    runs: [replay, reversed_rows, reversed_claims, reversed_alternative_map, reversed_d6_traversal, d6_twice]
+    expect: >
+      Full as_dict() equality, traces and parent_ids included, between replay and original and between traversal orders of
+      one snapshot. Reordered input rows may change only recorded input positions. Each input or routed row is counted
+      once, as a vote or under one reason. Participant selection is not reported as review_overlap.
+
+# T8 and earlier frozen inputs. sha256 = hyparena.prespec.digest of the file at the baseline commit.
+reuse:
+  T8: {file: specs/scoring/v62-boundaries-2026-12-29.yaml, sha256: c82e4e0a128045001dbadb716b01872772a9b67d56474e113b16e8c342030d6d,
+       family: intervals, n: 30, stage: 4, expect: "30/30 signs, now read by the gate of combined"}
+  routes: {file: specs/scoring/v62-routes-2026-12-29.yaml, sha256: ccb20181311d8d9fad1751d2ced131cd089db230d0ecd42dc7372a51eef10b1f,
+           stage: 5, expect: "Replay equality for combined. Counts there describe v62a and its design filter, not combined."}
+  alternative_routes: {file: specs/scoring/v62-alternative-routes-2026-12-29.yaml, sha256: f89d44c092f73cfec3b7c763df0b638e66a394ba0da0b5c27282cdcf8a1673b6,
+                       stage: 5, expect: "Execution order equality for combined."}
+# After every stage the four old policies must reproduce the baseline outputs exactly on their frozen inputs.
+unchanged_policies:
+  inputs: [v62-evidence-2026-12-29 (24 pairs), scripts/validation/evidence_grid.py (292), v62-participants-2026-12-29,
+           v62-boundaries-2026-12-29, v62-routes-2026-12-29, v62-alternative-routes-2026-12-29, v62-publication-removal-2026-12-29]
+  sha256:
+    v62-evidence-2026-12-29: d9ea45a1f577f29abad97c0e7d96aa266d272e3301c4de57f3d22f4eb239b1e2
+    v62-participants-2026-12-29: 5a45c296f76ea6acb9e7787817e51093dd88bea495dd9e36f026ee9fa9f247ce
+    v62-publication-removal-2026-12-29: cf16a18998b2277e4908a7a653a36bc84dfb10301c9cc6bdc04ced723a6110de
+  expect: "Byte-identical serialized outputs, stamps excluded. Known deviations recorded there remain known deviations."
+  default_policy: legacy
+
+# Wrong implementations the cases must expose. A runner fails if its own check accepts any of them.
+must_catch:
+  add_everything: [K1, K5, K6, K7, K8, K9, K11, K12]
+  one_per_connected_component: [K1, K4]
+  drop_summary_beside_primary: [T7_retracted, T7_external]
+  drop_all_overlaps: [K5, K7, K8, K9]
+  exclude_by_weight_margin: [outweighed_design, outweighed_indirect]
+  exclude_by_sample_size: [T9_small_effect]
+  exempt_summary_from_precision: [T10_small_meta]
+  exempt_effect_word: [T10_effect_word, wide_opposite]
+  sum_n_over_common_control: [K5, T9_common_control]
+  never_exclude: [K1_without_b, K7, T9_n97, T10_direct, precise_opposite]
+  ignore_direct_plus: [K3_known_b, T10_direct_plus, small_direct_plus]
+  let_indirect_plus_block: [K2_known_b, T10_indirect_plus]
+
+acceptance:
+  counts: {F1_identity: 6, F2_applicability: 3, F3_overlap: 18, neighbour_grid: 24, F4_gate: 20, safety: 4, T14_routes: 5, T8: 30}
+  allowed_failures: 0
+  missing_or_repeated_case: fail
+  stage_rule: "A stage is accepted when all binding expectations of its and earlier stages hold and old policies are unchanged."
+  undecided_rule: >
+    Report undecided fields separately with the value obtained. An outcome outside the admissible list is a failure.
+    An undecided field is neither evidence for the option obtained nor a reason to release.
+  record: [spec, code_commit, policy_id, input_sha256, undecided, failures]
+  limits: >
+    Bookkeeping, applicability and gate logic on invented records only. No claim about real papers, prevalence,
+    extraction quality, membership labels, ranking, prediction or release. Mode comparison of I.3 stage 6 needs its own protocol.
