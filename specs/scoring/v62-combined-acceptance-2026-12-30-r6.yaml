@@ -1,0 +1,99 @@
+id: v62-combined-acceptance-2026-12-30-r6
+date: "2026-12-30"
+revision: 6
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 5, which stay as frozen. Decision on the indirect null, written before the code.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+baseline: e0422138add2964feddc8fd30d52ed7ca355ccd7
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies, everything in revisions 4 and 5 not named here]
+
+decision:
+  counted: "An informative indirect null counts with a reduced weight, symmetric to an indirect plus."
+  no_basis: "It is no sufficient basis of a hard exclusion on its own."
+  imprecise: "A null of insufficient precision is no strict refutation."
+  not_approved: [coefficient, margin, other open questions]
+  closes: [indirect_null]                 # question of revision 5
+  old_policies: "v62a still refuses such a row. Not changed."
+
+assembly_changes:
+  input: >
+    Optional precision marks by record reference: {state: informative | insufficient, source_ref}. They are given from
+    outside. The assembly never derives a mark from N, an interval or a margin and has no default.
+  rules:
+    one_rule: "Class transfer and D6 give the same decision for the same indirect null."
+    transfer: "All conditions of the class transfer except an established sign. Filed as support of a directional claim: sign_conflict."
+    informative: "vote, treated exactly as an indirect plus. No number is set here."
+    unmarked: "undecided, null_precision. It is not known whether the condition of the decision holds."
+    insufficient: "Any sign, direct or indirect: vote with the open question precision_weakening. The handoff is refused."
+    completed: "A mark of one report of an estimate holds for its other reports. Contradictory marks: null_precision for an indirect null."
+    displaced: "A row displaced by an agreed rule needs no mark."
+    barred: "Labels of revision 1 on every vote: indirect, and insufficient_precision on the opposing side. Barred rows have no gate role."
+    direct_unmarked: "As before: vote, not barred here. The gate for a null without a margin stays open (null_precision)."
+  handoff: "Refused while any decision names an open question."
+  records:
+    ind_null: [minus, related, rct, "null", 160, 3, ob, [B], 0]
+    ind_plus: [plus, related, rct, plus, 160, 3, ob, [B], 0]
+    ind_null_low: [minus, related, rct, "null", 160, 1, os, [A], 1]
+    ind_null_support: [plus, related, rct, "null", 160, 3, ob, [B], 0]
+  # marks by row. open = question of a vote. barred lists every vote that is barred, by place. name@d6 as in revision 5.
+  cases:
+    transfer_informative: {outcome: [ind_null], marks: {ind_null: informative}, vote: {outcome: [ind_null]},
+                           barred: {outcome: {ind_null: [indirect]}}}
+    transfer_plus: {outcome: [ind_plus], vote: {outcome: [ind_plus]}, barred: {outcome: {ind_plus: [indirect]}}}
+    d6_informative: {background: ["ind_null@d6"], marks: {"ind_null@d6": informative},
+                     vote: {outcome: ["ind_null@d6"], background: ["ind_null@d6"]}, barred: {outcome: {"ind_null@d6": [indirect]}}}
+    transfer_unmarked: {outcome: [ind_null], undecided: {outcome: {ind_null: [null_precision]}}}
+    d6_unmarked: {background: ["ind_null@d6"], vote: {background: ["ind_null@d6"]}, undecided: {outcome: {"ind_null@d6": [null_precision]}}}
+    transfer_insufficient: {outcome: [ind_null], marks: {ind_null: insufficient}, vote: {outcome: [ind_null]},
+                            open: {outcome: {ind_null: [precision_weakening]}},
+                            barred: {outcome: {ind_null: [indirect, insufficient_precision]}}}
+    d6_insufficient: {background: ["ind_null@d6"], marks: {"ind_null@d6": insufficient},
+                      vote: {outcome: ["ind_null@d6"], background: ["ind_null@d6"]},
+                      open: {outcome: {"ind_null@d6": [precision_weakening]}, background: {"ind_null@d6": [precision_weakening]}},
+                      barred: {outcome: {"ind_null@d6": [indirect, insufficient_precision]}}}
+    plus_insufficient: {outcome: [ind_plus], marks: {ind_plus: insufficient}, vote: {outcome: [ind_plus]},
+                        open: {outcome: {ind_plus: [precision_weakening]}}, barred: {outcome: {ind_plus: [indirect]}}}
+    direct_insufficient: {outcome: [a160], marks: {a160: insufficient}, vote: {outcome: [a160]},
+                          open: {outcome: {a160: [precision_weakening]}}, barred: {outcome: {a160: [insufficient_precision]}}}
+    both_routes: {outcome: [ind_null], background: ["ind_null@d6"], marks: {ind_null: informative},
+                  vote: {outcome: [ind_null], background: ["ind_null@d6"]}, barred: {outcome: {ind_null: [indirect]}}}
+    null_beside_direct: {outcome: [a160, ind_null], marks: {ind_null: informative}, vote: {outcome: [a160, ind_null]},
+                         barred: {outcome: {ind_null: [indirect]}}}
+    displaced_unmarked: {outcome: [a160, ind_null_low], vote: {outcome: [a160]}, refused: {outcome: {ind_null_low: confirmed_overlap}}}
+    contradictory_marks: {outcome: [ind_null], background: ["ind_null@d6"], marks: {ind_null: informative, "ind_null@d6": insufficient},
+                          vote: {background: ["ind_null@d6"]}, open: {background: {"ind_null@d6": [precision_weakening]}},
+                          undecided: {outcome: {ind_null: [null_precision]}}}
+    null_filed_as_support: {outcome: [ind_null_support], marks: {ind_null_support: informative},
+                            refused: {outcome: {ind_null_support: sign_conflict}}}
+  # Earlier cases with an indirect null, now with a mark. Expectations of revisions 1 and 4 hold again, r5 replacements end.
+  marked_informative:
+    K2/mirror: [b40x_indirect]
+    K2_known_b/mirror: [b40_indirect]
+    d6_only: ["n80@d6"]
+    d6_meta: ["m90x@d6"]
+    d6_beside_disjoint: [null_c]
+    d6_dropped_origin: [null_second]
+    silent_and_routed: ["quiet@d6"]
+  # Already agreed (I.1, summaries), no new decision: 24 cases of F3_overlap.neighbour_grid, rows only.
+  neighbour_grid: "Both rows vote at their place. N, blocks and sides as in revision 1. No weights, no gate."
+  acceptance: {cases: 27, from_revision_1: 32, mirrored: 25, neighbour_grid: 24, allowed_failures: 0}
+  must_catch:
+    indirect_null_refused: [transfer_informative, K2_known_b/mirror]
+    d6_exempt_from_precision: [d6_unmarked]
+    indirect_null_as_refutation: [transfer_informative, d6_informative]
+    imprecise_null_as_refutation: [direct_insufficient]
+    only_minus_weakened: [plus_insufficient]
+    summary_displaced_by_design: [neighbour/meta_analysis/rct/minus/chain, neighbour/review/observational/plus/background]
+  limits: >
+    Marks are invented and unrelated to N of the row. How a mark is obtained for real records needs the open margin.
+    The size of the reduced weight, the gate and any numerical result are not tested.
+    Match fields of a D6 copy were still read against the background claim. One rule for precision does not establish that
+    the copy applies to the outcome, that question stays open. Controls of adjacency are only proposed in the specification.
