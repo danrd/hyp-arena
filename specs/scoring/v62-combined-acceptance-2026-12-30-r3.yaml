@@ -1,0 +1,132 @@
+id: v62-combined-acceptance-2026-12-30-r3
+date: "2026-12-30"
+revision: 3
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 and 2, which stay as frozen. This revision adds the rest of the technical part of F1.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+baseline: cb54ae8a2062029ca7f05bd84b6b416f0409007c
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies, open_questions, record_links]
+
+topology:
+  module: hyparena/normalization/group_topology.py
+  engine_view: hyparena/scoring/record_topology.py      # reads records, called by no policy
+  runner: scripts/validation/group_topology_grid.py
+  rules:
+    units: "Taken from record_links: one record or estimate is one unit, whatever number of rows and studies it has."
+    overlap: "Both memberships known and share a label, or a sourced statement about the pair."
+    disjoint: "Both memberships known, complete and without a common label, or a sourced statement about the pair."
+    unknown: "Everything else. Different studies, papers, laboratories or absent data never give disjoint."
+    shared_study: >
+      A shared study ID alone is a reason, not a confirmed overlap: arms of one trial may be disjoint. The pair is
+      unknown and keeps the reason, so a later scenario of independence cannot treat it as an unlinked pair.
+    conflict: "Contradictory marks touching a pair give unknown with conflict true. All marks and sources are kept, none wins."
+    pairwise: "A pair depends on its own two units only. No closure in either direction and no connected components."
+    not_included: "Choice of an estimate, sums, N, weights, scenarios, gate."
+  reasons: [membership_shared, membership_disjoint, membership_missing, membership_conflict, statement_overlap,
+            statement_disjoint, shared_study, same_publication, same_unverified_text]
+  # [publication number, observation, study numbers, blocks]. null = nothing declared. Row content = publication number.
+  rows:
+    a: [1, oa, [1], [A]]
+    a_copy: [1, oa, [1], null]
+    a_report: [2, oa, [1], [A]]
+    a_other_blocks: [3, oa, [1], [A, C]]
+    b: [4, ob, [3], null]
+    c: [5, oc, [2], [C]]
+    arm: [6, od, [1], [D]]                      # same study as a, separate people
+    same_study: [7, os, [1], null]
+    common: [8, ok, [4], [A, C]]                # overlaps a and c, which stay disjoint
+    two_studies: [9, ot, [1, 2], null]
+    x: [10, ox, [], null]
+    y: [11, oy, [], null]
+    z: [12, oz, [], null]
+  # units = expected partition. pairs name one row of each unit: [state, reasons]. conflict lists pairs with conflict true.
+  # statements = [row, row, overlap | disjoint]. Every statement has its own source.
+  cases:
+    unknown_between: {rows: [a, b, c], pairs: {a/c: [disjoint, [membership_disjoint]], a/b: [unknown, [membership_missing]],
+                                               b/c: [unknown, [membership_missing]]}}
+    overlap_between: {rows: [a, common, c], pairs: {a/c: [disjoint, [membership_disjoint]], a/common: [overlap, [membership_shared]],
+                                                    common/c: [overlap, [membership_shared]]}}
+    overlap_chain: {rows: [x, y, z], statements: [[x, y, overlap], [y, z, overlap]],
+                    pairs: {x/y: [overlap, [membership_missing, statement_overlap]], y/z: [overlap, [membership_missing, statement_overlap]],
+                            x/z: [unknown, [membership_missing]]}}
+    disjoint_chain: {rows: [x, y, z], statements: [[x, y, disjoint], [y, z, disjoint]],
+                     pairs: {x/y: [disjoint, [membership_missing, statement_disjoint]], y/z: [disjoint, [membership_missing, statement_disjoint]],
+                             x/z: [unknown, [membership_missing]]}}
+    shared_study_only: {rows: [a, same_study], pairs: {a/same_study: [unknown, [membership_missing, shared_study]]}}
+    separate_arms: {rows: [a, arm], pairs: {a/arm: [disjoint, [membership_disjoint, shared_study]]}}
+    two_studies: {rows: [a, two_studies, c], pairs: {a/c: [disjoint, [membership_disjoint]],
+                                                    a/two_studies: [unknown, [membership_missing, shared_study]],
+                                                    two_studies/c: [unknown, [membership_missing, shared_study]]}}
+    nothing_known: {rows: [x, y], pairs: {x/y: [unknown, [membership_missing]]}}
+    completed_by_copy: {rows: [a, a_copy, a_report, c], units: [[a, a_copy, a_report], [c]], pairs: {a/c: [disjoint, [membership_disjoint]]}}
+    membership_conflict: {rows: [a, a_other_blocks, c, x], units: [[a, a_other_blocks], [c], [x]], statements: [[a, x, disjoint]],
+                          pairs: {a/c: [unknown, [membership_conflict]], c/x: [unknown, [membership_missing]],
+                                  a/x: [unknown, [membership_conflict, membership_missing, statement_disjoint]]},
+                          conflict: [a/c, a/x], unit_flags: {a: [membership_conflict]}}
+    statement_against_labels: {rows: [a, common, c], statements: [[a, common, disjoint], [a, c, overlap]],
+                               pairs: {a/common: [unknown, [membership_shared, statement_disjoint]],
+                                       a/c: [unknown, [membership_disjoint, statement_overlap]], common/c: [overlap, [membership_shared]]},
+                               conflict: [a/common, a/c]}
+    opposite_statements: {rows: [x, y], statements: [[x, y, overlap], [x, y, disjoint]],
+                          pairs: {x/y: [unknown, [membership_missing, statement_disjoint, statement_overlap]]}, conflict: [x/y]}
+    disjoint_from_itself: {rows: [a, a_report, c], units: [[a, a_report], [c]], statements: [[a, a_report, disjoint]],
+                           pairs: {a/c: [disjoint, [membership_disjoint]]}, unit_flags: {a: [disjoint_from_itself]}}
+  # Relations only of cases frozen in revision 1. Records, studies, observations and blocks are read from it.
+  # Pairs without membership on a side have the reason membership_missing, the others membership_shared or membership_disjoint.
+  from_revision_1:
+    repeat_2: {}
+    repeat_5: {}
+    sign_conflict: {}
+    two_ids: {}
+    unmapped_pair: {d160_unmapped/f160_unmapped: unknown}
+    K1: {a160/c160: disjoint, a160/b40x: unknown, c160/b40x: unknown}
+    K2: {a160/c160: disjoint, a160/b40x_indirect: unknown, c160/b40x_indirect: unknown}
+    K2_known_b: {a160/c160: disjoint, a160/b40_indirect: disjoint, c160/b40_indirect: disjoint}
+    K3: {a160/c160: disjoint, a160/b160x_direct: unknown, c160/b160x_direct: unknown}
+    K3_known_b: {a160/c160: disjoint, a160/b160_direct: disjoint, c160/b160_direct: disjoint}
+    K4: {a60/c60: disjoint, a60/b40x: unknown, c60/b40x: unknown}
+    K5: {a60k/c60k: overlap}
+    K6: {a60k/c60k: overlap, a60k/b40x: unknown, c60k/b40x: unknown}
+    K7: {a160k/c160k: overlap}
+    K8: {a160/b40x: unknown}
+    K9: {a60/b60x: unknown}
+    K11: {a160/c160: disjoint, a160/m320: overlap, c160/m320: overlap}
+    K12: {m5000/a40: overlap}
+    T7_external: {m320/e160: disjoint}
+    T7_partial_overlap: {m480/a160: overlap, m480/e160: disjoint, a160/e160: disjoint}
+    T7_unknown_membership: {m320x/e160: unknown}
+  refused_inputs: [placeholder_label, empty_label, missing_source, unknown_path, unknown_state, statement_about_one_row]
+  checks:
+    orders: "All permutations of rows, reversed memberships and statements, swapped sides of statements: identical output."
+    copies: [2, 5]
+    replay: "Identical output, input unchanged."
+    renaming: "Consistent renaming of publications, observations, labels and studies keeps states, reasons and conflicts."
+    added_unknown: "One more unrelated row without membership changes no existing pair and is unknown to every unit."
+    complete: "Exactly one relation for every pair of units. Each input row in one unit. Every mark and source kept."
+  engine_interface:
+    input: "ClaimVerification lists of claims and alternatives, participant_plan as in P1b, optional sourced statements by record reference."
+    paths: "Same paths as study_identity.prepare: claims[i].side[j] and alternatives[name].side[j], with claim and side."
+    cases:
+      one_record_two_claims: "Rows equal except relation_to_claim, qualifiers_match, outcome_match: one unit, two places."
+      d6_copy: "Copy marked routed_from_background_null: one unit with its origin."
+      two_registrations: "NCT in both fields: one unit, two studies. identity_only still quarantines the record."
+      plan: "Blocks and observation of the P1b plan give the states of K1, K5 and K11."
+      two_results: "Different fields.result_ref of one paper: two units, unknown without membership."
+      unmatched: "Plan or statement references without a record are listed, not ignored."
+      isolation: "Records, private marks and plan are unchanged. No policy module imports the view."
+  acceptance: {cases: 13, from_revision_1: 21, refused_inputs: 6, engine_cases: 7, allowed_failures: 0}
+  must_catch:
+    connected_components: [unknown_between, overlap_between, overlap_chain]
+    unknown_as_disjoint: [unknown_between, nothing_known]
+    different_study_as_disjoint: [unknown_between]
+    shared_study_as_overlap: [shared_study_only]
+    transitive_disjoint: [disjoint_chain]
+    first_mark_wins: [membership_conflict, statement_against_labels, opposite_statements]
+  limits: >
+    Relations between invented labels only. Correctness of a real membership plan, extraction, use of relations in
+    selection and any numerical consequence are not tested. Stage 2 and later stay planned.
