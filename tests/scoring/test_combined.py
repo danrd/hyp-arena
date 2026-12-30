@@ -24,7 +24,7 @@ def offline():
 
 def test_manifest_is_complete():
     limits = STEP["acceptance"]
-    assert len(CASES) == limits["cases"] + limits["from_revision_1"] + limits["mirrored"]
+    assert len(CASES) == limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -84,7 +84,9 @@ def _revoked_as_indirect(record, side, claim, **kw):
 
 def _by_design(d, result):
     designs = {v.unit: v.record.design for v in result.votes}
-    if d.outcome == "vote" and designs[d.unit] == "meta_analysis" and "rct" in designs.values():
+    primary = set(designs.values()) - {"review", "meta_analysis"}
+    if d.outcome == "vote" and ((designs[d.unit] == "meta_analysis" and "rct" in primary)
+                                or (designs[d.unit] == "review" and primary)):
         return replace(d, outcome="refused", reason="neighbour_design")
 
 
@@ -101,7 +103,27 @@ def _quarantine(d, result):
         return replace(d, outcome="refused", reason="id_conflict")
 
 
+def _null_refused(record, side, claim, **kw):
+    result = REAL_CHECK(record, side, claim, **kw)
+    if result[3] == "class_transfer_counterevidence" and record.effect == "no_effect":
+        return "refused", side, record, "transfer_not_verified", ("direction",)
+    return result
+
+
+def _unbar(label):
+    def build(*args):
+        result = combined.assemble(*args)
+        return replace(result, votes=tuple(replace(v, barred=tuple(b for b in v.barred if b != label)) for v in result.votes))
+    return build
+
+
 WRONG = {
+    "indirect_null_refused": _patched(_check=_null_refused),
+    "d6_exempt_from_precision": _rewrite(lambda d, _: replace(d, outcome="vote", reason="", questions=(), by=())
+                                         if " -> " in d.path and "null_precision" in d.questions else None),
+    "indirect_null_as_refutation": _unbar("indirect"),
+    "imprecise_null_as_refutation": _unbar("insufficient_precision"),
+    "only_minus_weakened": _rewrite(lambda d, _: replace(d, questions=()) if d.side == "evidence" else None),
     "choice_before_applicability": _choice_first,
     "identity_after_applicability": _late_identity,
     "routes_before_applicability": _patched(_check=_background_unchecked),
@@ -148,10 +170,45 @@ def test_open_question_blocks_the_handoff():
         result.verifications()
 
 
+def test_indirect_null_has_no_gate_role_on_either_route():
+    for name in ("transfer_informative", "d6_informative", "transfer_plus"):
+        _, result, _ = run(name)
+        claims, _ = result.verifications()
+        (row,) = claims[0].evidence + claims[0].counterevidence
+        assert row.relation_to_claim == "related" and not row._gate_eligible
+
+
+@pytest.mark.parametrize("name", ["transfer_insufficient", "d6_insufficient", "plus_insufficient", "direct_insufficient"])
+def test_size_of_the_weakening_is_not_chosen(name):
+    _, result, _ = run(name)
+    assert result.votes and not result.undecided
+    with pytest.raises(ValueError, match="precision_weakening"):
+        result.verifications()
+
+
+@pytest.mark.parametrize("name", ["transfer_informative", "transfer_unmarked", "d6_unmarked"])
+def test_marks_are_never_derived_from_the_record(name):
+    (args, alias), seen = grid.inputs(STEP, CASES[name]), []
+    for n, reported in ((4, ""), (100000, "SMD 0.00 (-0.01 to 0.01)")):
+        for r in grid.rows_of(args).values():
+            r.n_total, r.effect_reported = n, reported
+        seen.append(grid.project(combined.assemble(*args), args, alias))
+    assert seen[0] == seen[1]
+
+
+def test_marks_need_a_source_and_unused_ones_are_listed():
+    args, _ = grid.inputs(STEP, CASES["transfer_unmarked"])
+    for bad in (dict(state="informative", source_ref=" "), dict(state="unknown", source_ref="t"), dict(state="informative")):
+        with pytest.raises(ValueError):
+            combined.assemble(*args[:5], {"PMID:1": bad})
+    result = combined.assemble(*args[:5], {"PMID:1": dict(state="informative", source_ref="t")})
+    assert result.unmatched_marks == ("PMID:1",) and result.undecided
+
+
 def test_paper_of_a_link_above_is_no_outcome_prior():
     """The existing stage filter is applied, and named."""
     args, _ = grid.inputs(STEP, CASES["K2_known_b"])
-    card, claims, alternatives, plan = args
+    card, claims, alternatives, plan, *rest = args
     row = claims[0].evidence[0]
     first = card.claims[0]
     card.claims.append(Claim(id="m1", subject=first.subject, relation=first.relation, object=first.object,
@@ -165,16 +222,16 @@ def test_paper_of_a_link_above_is_no_outcome_prior():
 
 def test_two_possible_outcomes_give_no_d6_copy():
     args, _ = grid.inputs(STEP, CASES["d6_only"])
-    card, claims, alternatives, plan = args
+    card, claims, alternatives, plan, *rest = args
     card.claims.append(card.claims[0].model_copy(update=dict(id="c2", primary=False)))
-    result = combined.assemble(card, [*claims, ClaimVerification(id="c2")], alternatives, plan)
+    result = combined.assemble(card, [*claims, ClaimVerification(id="c2")], alternatives, plan, *rest)
     assert [r.reason for r in result.routes] == ["ambiguous_target"]
     assert [d.claim_id for d in result.decisions] == ["b1"]
 
 
 def test_unknown_target_and_repeated_ids():
     args, _ = grid.inputs(STEP, CASES["K9"])
-    card, claims, alternatives, plan = args
+    card, claims, alternatives, plan, *rest = args
     result = combined.assemble(card, [claims[0].model_copy(update=dict(id="absent"))], None, plan)
     assert {d.reason for d in result.decisions} == {"no_target_claim"} and not result.votes
     with pytest.raises(ValueError):

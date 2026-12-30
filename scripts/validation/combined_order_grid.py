@@ -20,7 +20,7 @@ from hyparena.scoring import combined
 from hyparena.tools import compounds
 from scripts.validation import evidence_grid as eg
 
-SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml")
+SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml")
 PLACES = ("outcome", "background", "alternative")
 IDS = dict(outcome="c1", background="b1", alternative="a1")
 SIDES = dict(plus="evidence", minus="counterevidence", no_stance="no_stance")
@@ -45,12 +45,22 @@ def load():
     for old in spec["amends"]:
         if prespec.digest(Path(old["file"]).read_text()) != old["sha256"]:
             raise ValueError(f"{old['file']} changed after this revision")
-    files, changes = [prespec.load(old["file"]) for old in spec["amends"]], spec["assembly_changes"]
-    first, step = files[0], files[-1]["assembly"]
-    step["cases"].update(changes["cases"])
-    step["replaced"], step["acceptance"] = changes["replaced_from_revision_1"], changes["acceptance"]
+    first, _, _, fourth, fifth = [prespec.load(old["file"]) for old in spec["amends"]]
+    step, fifth, last = fourth["assembly"], fifth["assembly_changes"], spec["assembly_changes"]
+    step["cases"].update(fifth["cases"], **last["cases"])
+    step["marked"], step["acceptance"] = last["marked_informative"], last["acceptance"]
+    for rule, names in last["must_catch"].items():
+        step["must_catch"].setdefault(rule, []).extend(names)
+    grid = first["families"]["F3_overlap"]["neighbour_grid"]
+    step["neighbours"] = [f"neighbour/{a}/{b}/{sign}/{place}" for a in grid["summary"] for b in grid["neighbour"]
+                          for sign in grid["sign"] for place in grid["location"]]
     step["kinds"] = first["kinds"]
-    step["all_records"] = {**first["records"], **step["records"], **step["more_records"], **changes["records"]}
+    step["all_records"] = {**first["records"], **step["records"], **step["more_records"], **fifth["records"], **last["records"]}
+    for sign, kind in (("plus", "plus"), ("minus", "null")):
+        for designs, name, n, study, obs, block in ((grid["summary"], "summary", 5000, 4, "om", "M"),
+                                                    (grid["neighbour"], "neighbour", 160, 5, "oe", "E")):
+            for design in designs:
+                step["all_records"][f"{name}_{design}_{sign}"] = [sign, "direct", design, kind, n, study, obs, [block], 0]
     step["families"] = {name: first["families"][name] for name in step["from_revision_1"]["families"]}
     return step
 
@@ -74,8 +84,15 @@ def manifest(step):
             cases[name] = dict(base, outcome=rows, background=[], alternative=[], place="outcome")
             if family.get("mirror", True) and case.get("mirror", True) is not False:
                 cases[name + "/mirror"] = dict(cases[name], mirror=True)
-    for name, new in step["replaced"].items():
-        cases[name].update(new)
+    for name in step["neighbours"]:
+        _, summary, neighbour, sign, location = name.split("/")
+        rows, place = [f"summary_{summary}_{sign}", f"neighbour_{neighbour}_{sign}"], dict(chain="outcome").get(location, location)
+        cases[name] = dict(dict.fromkeys(PLACES, []), **{place: rows}, place=place, admissible=[rows], dropped={}, questions=[])
+    for name, rows in step["marked"].items():
+        cases[name]["marks"] = dict.fromkeys(rows, "informative")
+    for name, case in step["cases"].items():
+        if "marks" in case:
+            cases[name]["marks"] = case["marks"]
     return cases
 
 
@@ -86,7 +103,7 @@ def record(step, name, mirror=False, prefix="97"):
     if mirror:
         side, kind = MIRROR_SIDE.get(side, side), MIRROR_KIND.get(kind, kind)
     if routed:
-        side = "plus"
+        side, relation = "plus", "direct" if relation == "related" else relation
     number = list(step["all_records"]).index(base) + (500 if routed else 0)
     fields, direct = step["kinds"][kind], "direct_support" if side == "plus" else "direct_contradiction"
     studies = study if isinstance(study, list) else [study]
@@ -114,6 +131,7 @@ def record(step, name, mirror=False, prefix="97"):
 def inputs(step, case, rows=None, copies=1, reverse=False, renamed=False):
     """(arguments of assemble, alias of a record ID)."""
     rows, sides, plan, alias = rows or {p: case[p] for p in PLACES}, {}, {}, {}
+    marks = {}
     for place in PLACES:
         lists = {side: [] for side in SIDES.values()}
         for name in rows[place]:
@@ -122,16 +140,18 @@ def inputs(step, case, rows=None, copies=1, reverse=False, renamed=False):
                 info.update(observation="z" + info["observation"], blocks=["z" + b for b in info["blocks"]])
             lists[side] += [rec.model_copy(deep=True) for _ in range(copies)]
             plan[rec.record_id], alias[rec.record_id] = info, name
+            if name in case.get("marks", {}):
+                marks[rec.record_id] = dict(state=case["marks"][name], source_ref=f"invented mark of {name}")
         sides[place] = lists
     claims = [ClaimVerification(id=IDS[p], **sides[p]) for p in ("outcome", "background")]
     alternatives = {"a1": ClaimVerification(id="a1", **sides["alternative"]), "a2": ClaimVerification(id="a2")}
     if reverse:
         claims, alternatives = claims[::-1], dict(reversed(alternatives.items()))
-    return (card(), claims, alternatives, plan), alias
+    return (card(), claims, alternatives, plan, (), marks), alias
 
 
 def rows_of(args):
-    _, claims, alternatives, _ = args
+    _, claims, alternatives, *_ = args
     places = [(f"claims[{i}]", cv) for i, cv in enumerate(claims)]
     places += [(f"alternatives[{n}]", cv) for n, cv in alternatives.items()]
     return {f"{place}.{side}[{i}]": r for place, cv in places for side in SIDES.values()
@@ -161,8 +181,17 @@ def expectations(case, seen, result, args, alias):
     undecided = _by_place(seen, "undecided", lambda r: list(r[2]))
     if "want" in case:
         want = case["want"]
+        opened = {p: {n: q for n, q in names.items() if q} for p, names in
+                  _by_place(seen, "vote", lambda r: list(r[2])).items()}
+        barred = {p: {} for p in PLACES}
+        for v in result.votes:
+            if v.barred:
+                claim = next(d.claim_id for d in result.decisions if d.path == v.path)
+                barred[next(p for p in PLACES if IDS[p] == claim)][alias[v.record.record_id]] = list(v.barred)
         same = all(set(vote[p]) == set(want.get("vote", {}).get(p, [])) and refused[p] == want.get("refused", {}).get(p, {})
-                   and undecided[p] == want.get("undecided", {}).get(p, {}) for p in PLACES)
+                   and undecided[p] == want.get("undecided", {}).get(p, {}) and opened[p] == want.get("open", {}).get(p, {})
+                   # Votes that are barred were not listed before revision 6.
+                   and (not {"marks", "barred"} & want.keys() or barred[p] == want.get("barred", {}).get(p, {})) for p in PLACES)
         names = {path: alias[r.record_id] for path, r in rows_of(args).items()}
         for name, studies in want.get("studies", {}).items():
             unit = next(u for u in result.view.topology.index.units if name in {names[p] for p in u.parents})
@@ -183,8 +212,8 @@ def expectations(case, seen, result, args, alias):
 
 
 def snapshot(args):
-    _, claims, alternatives, plan = args
-    return copy.deepcopy(([cv.model_dump() for cv in claims], {k: v.model_dump() for k, v in alternatives.items()}, plan,
+    _, claims, alternatives, plan, _, marks = args
+    return copy.deepcopy(([cv.model_dump() for cv in claims], {k: v.model_dump() for k, v in alternatives.items()}, plan, marks,
                           [r.__pydantic_private__ for r in rows_of(args).values()]))
 
 
@@ -226,10 +255,10 @@ def check(step, case, build=combined.assemble):
         out = sorted((cv.id, side, r.record_id, r._study_key) for cv in [*claims, *alternatives.values()]
                      for side in SIDES.values() for r in getattr(cv, side))
         ids = {f"claims[{i}]": cv.id for i, cv in enumerate(args[1])} | {f"alternatives[{n}]": n for n in args[2]}
-        ok = not result.undecided and out == sorted((ids[v.place], v.side, v.record.record_id, "unit:" + v.unit)
+        ok = not result.open and out == sorted((ids[v.place], v.side, v.record.record_id, "unit:" + v.unit)
                                                     for v in result.votes)
     except ValueError:
-        ok = bool(result.undecided)
+        ok = bool(result.open)
     if not ok:
         errors.append("handoff")
     return errors
@@ -237,13 +266,13 @@ def check(step, case, build=combined.assemble):
 
 def run(step, build=combined.assemble):
     cases, limits = manifest(step), step["acceptance"]
-    if len(cases) != limits["cases"] + limits["from_revision_1"] + limits["mirrored"]:
+    if len(cases) != limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]:
         raise ValueError("Incomplete manifest")
     with patch.object(compounds, "lookup", return_value=None):
         failures = {name: bad for name, case in cases.items() if (bad := check(step, case, build))}
         args = {name: inputs(step, case)[0] for name, case in cases.items()}
     payload = {name: [a[0].model_dump(mode="json"), [cv.model_dump(mode="json") for cv in a[1]],
-                      {k: v.model_dump(mode="json") for k, v in a[2].items()}, a[3]] for name, a in args.items()}
+                      {k: v.model_dump(mode="json") for k, v in a[2].items()}, a[3], a[5]] for name, a in args.items()}
     return dict(input_sha256=hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
                 n_cases=len(cases), failures=failures)
 
