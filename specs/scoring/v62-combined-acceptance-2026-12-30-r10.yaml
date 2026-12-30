@@ -1,0 +1,30 @@
+id: v62-combined-acceptance-2026-12-30-r10
+date: "2026-12-30"
+revision: 10
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Correction of revision 9, which stays as frozen. WRITTEN AFTER THE FIRST RUN of revision 9: 260 of 264 cases passed.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml, sha256: f9e69ffa27b435d20ab20b34210e7f0ab97ca11e75d18a6d2e86f9263e5bb0a4}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml, sha256: 90002197ad125f4c006599b152ec5267d102c0d8cd9867f22300dbf3dbe9fbb5}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml, sha256: d2a62b46d9c77fc5184f758a0116a3fa1c2976217a8e901a211615183255e1de}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r9.yaml, sha256: 1bee03341aa4fbc720bb1319ce179be71edb3cdd3c11b87d412feb67aaf9eabc}
+baseline: 9ef7723bb4950e64b86d61c7009cb0bc8838ba0c
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [everything in revision 9 but the refusal reason of two cases and their mirrors]
+
+correction: >
+  A direct row with another intervention is relabelled by the existing reader rule and refused with no_vote, as before
+  revision 9. The expectation named transfer_not_verified by mistake. The decision itself, refused, was right.
+  The assembly was not changed to fit.
+
+assembly_changes:
+  reasons:
+    wrong_on_other_intervention: {outcome: {a160: no_vote}}
+    difference_beside_unknown_outcome: {outcome: {a160: no_vote}}
