@@ -3,7 +3,7 @@
 A technical failure, an unconfirmed "unknown" and a confirmed absence of
 information are different states, and none of them is a match. Nothing is read
 or recovered here: readings and attempts are given with their sources.
-Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml and -r8.yaml.
+Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml to -r10.yaml.
 """
 from __future__ import annotations
 
@@ -19,7 +19,8 @@ from hyparena.normalization.record_links import PLACEHOLDERS
 FieldName = Literal["intervention", "outcome", "species", "population", "comparator"]
 Problem = Literal["missing", "empty", "invalid", "extraction_failed", "schema_error"]
 CONTEXT = ("species", "population", "comparator")
-FIELDS = ("intervention", "outcome", *CONTEXT)
+CORE = ("intervention", "outcome")          # define the claim: always essential, no mark changes that
+FIELDS = (*CORE, *CONTEXT)
 MATCH = {"intervention": {"exact"}, "outcome": {"same"}} | {f: {"yes"} for f in CONTEXT}
 DIFFERS = {
     "intervention": {"dose_differs", "regimen_differs", "class", "same_class", "related_compound", "category",
@@ -85,7 +86,10 @@ class Reading(_Strict):
 
 
 class Criticality(_Strict):
-    """Whether a claim needs a field to be known. A judgement with its basis, never derived here."""
+    """Whether a claim needs a field to be known. A judgement with its basis, never derived here.
+
+    `not_essential` has no effect on a core field, see `overruled`.
+    """
     state: Literal["essential", "not_essential"]
     source_ref: str = Field(min_length=1)
 
@@ -182,6 +186,12 @@ def fill(record: EvidenceRecord, values: dict[str, str]) -> EvidenceRecord:
     return out
 
 
+def overruled(critical: Mapping[str, Mapping[str, Criticality]]) -> tuple[tuple[str, str], ...]:
+    """(claim ID, field) of marks that call a core field not essential."""
+    return tuple(sorted((c, f) for c, marks in critical.items() for f, m in marks.items()
+                        if f in CORE and m.state == "not_essential"))
+
+
 def verdict(states: Iterable[FieldState], critical: Mapping[str, Criticality] | None = None,
             ) -> tuple[str, str, tuple[str, ...], tuple[str, ...]] | None:
     """(outcome, reason, details, questions) of a row with unresolved fields.
@@ -196,10 +206,8 @@ def verdict(states: Iterable[FieldState], critical: Mapping[str, Criticality] | 
     if kinds & {"conflict", "clue"}:
         return "undecided", "open_question", details, tuple(q for k, q in (
             ("conflict", "conflicting_applicability"), ("clue", "partial_applicability")) if k in kinds)
-    marks = {s.field: critical[s.field].state if critical and s.field in critical else "" for s in left}
-    if "essential" in marks.values():
+    marks = {"essential" if s.field in CORE else critical[s.field].state if critical and s.field in critical else ""
+             for s in left}
+    if "essential" in marks:
         return "reference", "no_information", details, ()
-    questions = tuple(q for q, on in (
-        ("core_field_criticality", any(marks.get(f) == "not_essential" for f in ("intervention", "outcome"))),
-        ("criticality", "" in marks.values())) if on)
-    return ("undecided", "open_question", details, questions) if questions else None
+    return ("undecided", "open_question", details, ("criticality",)) if "" in marks else None

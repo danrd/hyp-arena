@@ -4,7 +4,7 @@ identity -> applicability on the target claim -> background selection -> D6 ->
 selection on the other claims. Stops before weights and gates, and no engine
 module calls it. Whatever the agreed rules do not settle is `undecided` and
 blocks the handoff. Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml
-to -r8.yaml.
+to -r10.yaml.
 """
 from __future__ import annotations
 
@@ -84,6 +84,7 @@ class Assembly:
     fields: tuple[Fields, ...] = ()
     unmatched_readings: tuple[tuple[str, str], ...] = ()   # (claim, reference) without a row or copy
     unmatched_criticality: tuple[str, ...] = ()            # claims without a verification
+    overruled_marks: tuple[tuple[str, str], ...] = ()      # (claim, field) wrongly called not essential, without effect
     _claims: tuple[ClaimVerification, ...] = field(repr=False, default=())
     _alternatives: tuple[tuple[str, ClaimVerification], ...] = field(repr=False, default=())
 
@@ -518,5 +519,5 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
                     tuple(sorted(marks.keys() - {p.reference for p in seen.places})),
                     tuple(sorted(fields, key=lambda f: f.path)),
                     tuple(sorted({(c, r) for c, rows in read.items() for r in rows} - used)),
-                    tuple(sorted(needs.keys() - {cv.id for _, cv, _, _ in places})),
+                    tuple(sorted(needs.keys() - {cv.id for _, cv, _, _ in places})), field_state.overruled(needs),
                     tuple(claims), tuple(alternatives.items()))

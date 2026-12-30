@@ -20,7 +20,7 @@ from hyparena.scoring import combined, field_state
 from hyparena.tools import compounds
 from scripts.validation import evidence_grid as eg
 
-SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml")
+SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r10.yaml")
 PLACES = ("outcome", "background", "alternative")
 IDS = dict(outcome="c1", background="b1", alternative="a1")
 SIDES = dict(plus="evidence", minus="counterevidence", no_stance="no_stance")
@@ -45,17 +45,24 @@ def load():
     for old in spec["amends"]:
         if prespec.digest(Path(old["file"]).read_text()) != old["sha256"]:
             raise ValueError(f"{old['file']} changed after this revision")
-    first, _, _, fourth, fifth, sixth, seventh = [prespec.load(old["file"]) for old in spec["amends"]]
-    step, fifth, last, states, critical = fourth["assembly"], *(
-        x["assembly_changes"] for x in (fifth, sixth, seventh, spec))
+    first, _, _, fourth, fifth, sixth, seventh, eighth, ninth = [prespec.load(old["file"]) for old in spec["amends"]]
+    step, fifth, last, states, critical, core = fourth["assembly"], *(
+        x["assembly_changes"] for x in (fifth, sixth, seventh, eighth, ninth))
     step["cases"].update(fifth["cases"], **last["cases"])
     step["marked"], step["acceptance"] = last["marked_informative"], last["acceptance"]
     step["state_cases"], step["state_limits"], step["refused_inputs"] = states["cases"], states["acceptance"], states["refused_inputs"]
     step["critical_cases"], step["critical_limits"], step["refused_marks"] = (
         critical["cases"], critical["acceptance"], critical["refused_inputs"])
+    # Expectations of two cases follow a later decision, their rows and marks stay.
+    for name, want in core["replaced"].items():
+        case = critical["cases"][name]
+        step["critical_cases"][name] = {k: case[k] for k in ("outcome", "none", "critical")} | want
+    for name, reasons in spec["assembly_changes"]["reasons"].items():
+        core["cases"][name]["refused"] = reasons
+    step["core_cases"], step["core_limits"] = core["cases"], core["acceptance"]
     for name in critical["essential_population"]:
         step["state_cases"][name]["critical"] = {"outcome": {"population": "essential"}}
-    for rule, names in [pair for x in (last, states, critical) for pair in x["must_catch"].items()]:
+    for rule, names in [pair for x in (last, states, critical, core) for pair in x["must_catch"].items()]:
         step["must_catch"].setdefault(rule, []).extend(names)
     grid = first["families"]["F3_overlap"]["neighbour_grid"]
     step["neighbours"] = [f"neighbour/{a}/{b}/{sign}/{place}" for a in grid["summary"] for b in grid["neighbour"]
@@ -99,7 +106,7 @@ def manifest(step):
     for name, case in step["cases"].items():
         if "marks" in case:
             cases[name]["marks"] = case["marks"]
-    new = [*step["state_cases"].items(), *step["critical_cases"].items()]
+    new = [*step["state_cases"].items(), *step["critical_cases"].items(), *step["core_cases"].items()]
     if len({*cases, *(name for name, _ in new)}) != len(cases) + len(new):
         raise ValueError("Repeated case names")
     for name, case in new:
@@ -255,6 +262,9 @@ def expectations(case, seen, result, args, alias):
             return False
         if any(s.value or s.relation for f in result.fields for s in f.states if s.state != "known"):
             return False
+        if set(result.overruled_marks) != {(IDS[p], f) for p, fields in want.get("overruled", {}).items() for f in fields} or any(
+                set(v.gaps) & set(field_state.CORE) for v in result.votes):
+            return False
         # Silent rows were not listed before revision 8.
         if {"critical", "none", "silent"} & want.keys() and any(
                 set(_by_place(seen, "silent", bool)[p]) != set(want.get("silent", {}).get(p, [])) for p in PLACES):
@@ -377,7 +387,9 @@ def run(step, build=combined.assemble):
     cases, limits, new = manifest(step), step["acceptance"], step["state_limits"]
     earlier = limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
     last, before = step["critical_limits"], earlier + new["cases"] + new["mirrored"]
-    if (earlier != new["earlier"] or before != last["earlier"] or len(cases) != before + last["cases"] + last["mirrored"]
+    core, known = step["core_limits"], before + last["cases"] + last["mirrored"]
+    if (earlier != new["earlier"] or before != last["earlier"] or known != core["earlier"]
+            or len(cases) != known + core["cases"] + core["mirrored"]
             or len(step["refused_inputs"]) != new["refused_inputs"] or len(step["refused_marks"]) != last["refused_inputs"]):
         raise ValueError("Incomplete manifest")
     with patch.object(compounds, "lookup", return_value=None):
@@ -402,7 +414,7 @@ def main():
         ["git", "rev-parse", "HEAD"], text=True).strip())
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(f"{report['n_cases']} cases, {report['n_refused']} refused inputs, failures: {report['failures']}")
-    return int(len(report["failures"]) > step["critical_limits"]["allowed_failures"])
+    return int(len(report["failures"]) > step["core_limits"]["allowed_failures"])
 
 
 if __name__ == "__main__":

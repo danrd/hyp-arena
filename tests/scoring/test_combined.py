@@ -27,7 +27,9 @@ def test_manifest_is_complete():
     assert new["earlier"] == limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
     last = STEP["critical_limits"]
     assert last["earlier"] == new["earlier"] + new["cases"] + new["mirrored"]
-    assert len(CASES) == last["earlier"] + last["cases"] + last["mirrored"]
+    core = STEP["core_limits"]
+    assert core["earlier"] == last["earlier"] + last["cases"] + last["mirrored"]
+    assert len(CASES) == core["earlier"] + core["cases"] + core["mirrored"]
 
 
 @pytest.mark.parametrize("kind", STEP["refused_inputs"])
@@ -185,7 +187,24 @@ def _excused(*kinds):
     return build
 
 
+def _core_optional(*args):
+    with patch.object(field_state, "CORE", ()):
+        return combined.assemble(*args)
+
+
+def _core_open(d, _):
+    core = d.outcome == "reference" and any(x.split(":")[0] in field_state.CORE for x in d.details)
+    return replace(d, outcome="undecided", questions=("core_field_criticality",)) if core else None
+
+
 WRONG = {
+    "core_mark_obeyed": _core_optional,
+    "core_left_open": _rewrite(_core_open),
+    "core_unknown_as_match": _field_rule(_match),
+    "core_mark_excuses_difference": _excused("differs"),
+    "core_mark_excuses_failure": _excused("technical"),
+    "core_only_for_minus": lambda *args: (_core_optional if args[1][0].evidence else combined.assemble)(*args),
+    "wrong_mark_unreported": lambda *args: replace(combined.assemble(*args), overruled_marks=()),
     "any_gap_is_reference": _marks(lambda given: {c: {f: dict(m, state="essential") for f, m in fields.items()}
                                                   for c, fields in given.items()}),
     "gap_becomes_match": _field_rule(_match),
@@ -309,6 +328,15 @@ def test_recovered_value_stays_out_of_the_input():
     assert all("intervention_match" not in r.qualifiers_match for r in grid.rows_of(args).values())
     state = result.fields[0].states[0]
     assert (state.origin, state.problem, state.sources) == ("recovered", "missing", ("s1",))
+
+
+@pytest.mark.parametrize("name", [n for n, c in CASES.items() if c.get("want", {}).get("overruled")])
+def test_wrong_mark_changes_nothing_but_the_report(name):
+    args, result, _ = run(name)
+    marks = {c: {f: m for f, m in fields.items() if f not in field_state.CORE} for c, fields in args[7].items()}
+    without = combined.assemble(*args[:7], marks)
+    assert result.overruled_marks and not without.overruled_marks
+    assert repr(replace(result, overruled_marks=())) == repr(without)
 
 
 def test_gap_is_handed_over_as_unknown():
