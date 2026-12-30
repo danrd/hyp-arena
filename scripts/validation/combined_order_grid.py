@@ -1,0 +1,266 @@
+"""Frozen invented checks of the combined assembly: order and decisions on rows, no scoring.
+
+Run with python -m scripts.validation.combined_order_grid --out FILE.
+"""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import copy
+import hashlib
+from itertools import islice, permutations, product
+import json
+from pathlib import Path
+import subprocess
+from unittest.mock import patch
+
+from hyparena import prespec
+from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, ProposedAlternative
+from hyparena.scoring import combined
+from hyparena.tools import compounds
+from scripts.validation import evidence_grid as eg
+
+SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml")
+PLACES = ("outcome", "background", "alternative")
+IDS = dict(outcome="c1", background="b1", alternative="a1")
+SIDES = dict(plus="evidence", minus="counterevidence", no_stance="no_stance")
+MIRROR_SIDE = {"plus": "minus", "minus": "plus"}
+MIRROR_KIND = {"plus": "null", "null": "plus"}
+
+
+def card():
+    """Invented card: one outcome, one background claim and one human alternative."""
+    c = eg.make_base_card()
+    first = c.claims[0]
+    c.claims.append(Claim(id="b1", subject=first.subject, relation=first.relation, object=first.object,
+                          qualifiers=first.qualifiers, role="premise", part="premise",
+                          chain_role="background", chain_roles=["background"]))
+    c.proposed_alternatives = [ProposedAlternative(id="a1", subject={"label": "training"}, relation=first.relation,
+                                                   object=first.object, qualifiers=first.qualifiers)]
+    return c
+
+
+def load():
+    spec = prespec.load(SPEC)
+    for old in spec["amends"]:
+        if prespec.digest(Path(old["file"]).read_text()) != old["sha256"]:
+            raise ValueError(f"{old['file']} changed after this revision")
+    files, changes = [prespec.load(old["file"]) for old in spec["amends"]], spec["assembly_changes"]
+    first, step = files[0], files[-1]["assembly"]
+    step["cases"].update(changes["cases"])
+    step["replaced"], step["acceptance"] = changes["replaced_from_revision_1"], changes["acceptance"]
+    step["kinds"] = first["kinds"]
+    step["all_records"] = {**first["records"], **step["records"], **step["more_records"], **changes["records"]}
+    step["families"] = {name: first["families"][name] for name in step["from_revision_1"]["families"]}
+    return step
+
+
+def manifest(step):
+    cases = {name: dict({p: case.get(p, []) for p in PLACES}, want=case) for name, case in step["cases"].items()}
+    changed = step["from_revision_1"]["changed"]
+    for family in step["families"].values():
+        for name, case in family["cases"].items():
+            sets = changed.get(name, case["retained"])
+            rows = case["records"]
+            base = dict(admissible=sets, dropped=case.get("dropped", {}),
+                        questions=[] if name in changed else case.get("open", {}).get("retained", []))
+            if family is step["families"]["T14_routes"]:
+                on_background = case["location"] == ["background"]
+                via = [f"{r}@d6" for r in case.get("via_d6", [])]
+                own = [] if case.get("outcome_empty") else [r for r in rows if r not in case.get("via_d6", []) or r == "n80"]
+                cases[name] = dict(base, outcome=[] if on_background else own, background=rows if on_background else via,
+                                   alternative=[], place="background" if on_background else "outcome")
+                continue
+            cases[name] = dict(base, outcome=rows, background=[], alternative=[], place="outcome")
+            if family.get("mirror", True) and case.get("mirror", True) is not False:
+                cases[name + "/mirror"] = dict(cases[name], mirror=True)
+    for name, new in step["replaced"].items():
+        cases[name].update(new)
+    return cases
+
+
+def record(step, name, mirror=False, prefix="97"):
+    """One invented row. A name with @d6 is another report of the same estimate, filed as support of the background."""
+    base, _, routed = name.partition("@")
+    side, relation, design, kind, n, study, obs, blocks, priority = step["all_records"][base]
+    if mirror:
+        side, kind = MIRROR_SIDE.get(side, side), MIRROR_KIND.get(kind, kind)
+    if routed:
+        side = "plus"
+    number = list(step["all_records"]).index(base) + (500 if routed else 0)
+    fields, direct = step["kinds"][kind], "direct_support" if side == "plus" else "direct_contradiction"
+    studies = study if isinstance(study, list) else [study]
+    data = eg._make_record(f"PMID:{prefix}{number:06d}", design=design, n_total=n, effect_size="medium",
+                           direction="support", proximity="exact")
+    qm = dict(species="yes", comparator="yes", intervention_match="class" if relation == "related" else "exact")
+    data.update(species="human", effect=fields["effect"], effect_class=fields["effect_class"], effect_d=fields["d"],
+                quote=f"{eg.DRUG} was compared with placebo for walking speed (invented row, n={n}).", qualifiers_match=qm,
+                actual_contrast=f"{eg.DRUG} versus placebo",
+                relation_to_claim=dict(direct=direct, related="related").get(relation),
+                cohort_or_trial_id=f"NCT{studies[0]:08d}", reports_trial=f"NCT{studies[1]:08d}" if studies[1:] else "")
+    if base.startswith("retracted"):
+        data["flags"] = ["retracted"]
+    elif base == "unknown_comparison":
+        data.update(comparison="unknown", cohort_or_trial_id="")
+    elif base in ("other_outcome", "refused_report", "bad_background"):
+        data["outcome_match"] = "other"
+    elif base == "mouse":
+        data["species"] = "mouse"
+    # The frozen label `on` is a boolean in YAML 1.1. Any unique string serves as a label.
+    plan = dict(source_ref=f"table of {base}", observation=str(obs), blocks=blocks, priority=priority)
+    return SIDES[side], EvidenceRecord.model_validate(data), plan
+
+
+def inputs(step, case, rows=None, copies=1, reverse=False, renamed=False):
+    """(arguments of assemble, alias of a record ID)."""
+    rows, sides, plan, alias = rows or {p: case[p] for p in PLACES}, {}, {}, {}
+    for place in PLACES:
+        lists = {side: [] for side in SIDES.values()}
+        for name in rows[place]:
+            side, rec, info = record(step, name, case.get("mirror", False), "96" if renamed else "97")
+            if renamed:
+                info.update(observation="z" + info["observation"], blocks=["z" + b for b in info["blocks"]])
+            lists[side] += [rec.model_copy(deep=True) for _ in range(copies)]
+            plan[rec.record_id], alias[rec.record_id] = info, name
+        sides[place] = lists
+    claims = [ClaimVerification(id=IDS[p], **sides[p]) for p in ("outcome", "background")]
+    alternatives = {"a1": ClaimVerification(id="a1", **sides["alternative"]), "a2": ClaimVerification(id="a2")}
+    if reverse:
+        claims, alternatives = claims[::-1], dict(reversed(alternatives.items()))
+    return (card(), claims, alternatives, plan), alias
+
+
+def rows_of(args):
+    _, claims, alternatives, _ = args
+    places = [(f"claims[{i}]", cv) for i, cv in enumerate(claims)]
+    places += [(f"alternatives[{n}]", cv) for n, cv in alternatives.items()]
+    return {f"{place}.{side}[{i}]": r for place, cv in places for side in SIDES.values()
+            for i, r in enumerate(getattr(cv, side))}
+
+
+def project(result, args, alias):
+    """Decisions without positions and unit keys. Repeats are left out, they only depend on the number of copies."""
+    names = {path: alias[r.record_id] for path, r in rows_of(args).items()}
+    units = {u.key: frozenset(names[p] for p in u.parents) for u in result.view.topology.index.units}
+    place = {v: k for k, v in IDS.items()}
+    return Counter((place[d.claim_id], names[d.path.split(" -> ")[0]], d.outcome, d.reason, d.side, d.questions,
+                    frozenset(units[u] for u in d.by)) for d in result.decisions if d.outcome != "repeat")
+
+
+def _by_place(projected, outcome, value):
+    out = {p: {} for p in PLACES}
+    for place, name, kind, *rest in projected:
+        if kind == outcome:
+            out[place][name] = value(rest)
+    return out
+
+
+def expectations(case, seen, result, args, alias):
+    vote = _by_place(seen, "vote", lambda r: True)
+    refused = _by_place(seen, "refused", lambda r: r[0])
+    undecided = _by_place(seen, "undecided", lambda r: list(r[2]))
+    if "want" in case:
+        want = case["want"]
+        same = all(set(vote[p]) == set(want.get("vote", {}).get(p, [])) and refused[p] == want.get("refused", {}).get(p, {})
+                   and undecided[p] == want.get("undecided", {}).get(p, {}) for p in PLACES)
+        names = {path: alias[r.record_id] for path, r in rows_of(args).items()}
+        for name, studies in want.get("studies", {}).items():
+            unit = next(u for u in result.view.topology.index.units if name in {names[p] for p in u.parents})
+            same &= unit.study_ids == tuple(f"NCT{s:08d}" for s in studies)
+        return same
+    place = case["place"]
+    plain = {k: {n.partition("@")[0]: v for n, v in d[place].items()} for k, d in
+             dict(vote=vote, refused=refused, undecided=undecided).items()}
+    votes, maybe = set(plain["vote"]), set(plain["undecided"])
+    asked = {q for qs in plain["undecided"].values() for q in qs}
+    # A row counted twice would be hidden by the alias, so the number of votes is compared as well.
+    n_votes = sum(k for key, k in seen.items() if key[0] == place and key[2] == "vote")
+    # silent rows are reported with the reason of revision 1 as well
+    reasons = dict(plain["refused"], **{n: "target_without_vote" for p, n, kind, *_ in seen if kind == "silent" and p == place})
+    return (all(votes <= set(s) <= votes | maybe for s in case["admissible"]) and n_votes == len(votes)
+            and (len(case["admissible"]) > 1 or not maybe) and set(case["questions"]) <= asked
+            and all(reasons.get(n) == r for n, r in case["dropped"].items()))
+
+
+def snapshot(args):
+    _, claims, alternatives, plan = args
+    return copy.deepcopy(([cv.model_dump() for cv in claims], {k: v.model_dump() for k, v in alternatives.items()}, plan,
+                          [r.__pydantic_private__ for r in rows_of(args).values()]))
+
+
+def check(step, case, build=combined.assemble):
+    errors = []
+    args, alias = inputs(step, case)
+    before = snapshot(args)
+    result = build(*args)
+    seen = project(result, args, alias)
+    if not expectations(case, seen, result, args, alias):
+        errors.append("expected")
+    if repr(build(*args)) != repr(result) or snapshot(args) != before:
+        errors.append("replay")
+
+    orders = islice(product(*(permutations(case[p]) for p in PLACES)), 120)
+    for i, order in enumerate(orders):
+        moved, _ = inputs(step, case, dict(zip(PLACES, map(list, order))), reverse=i % 2 == 0)
+        if project(build(*moved), moved, alias) != seen:
+            errors.append("orders")
+            break
+    for n in step["checks"]["copies"]:
+        more, _ = inputs(step, case, copies=n)
+        # Every copy of a contradictory reading is refused, so only the kinds of decision are compared.
+        if set(project(build(*more), more, alias)) != set(seen) or (
+                len(build(*more).votes) != len(result.votes)):
+            errors.append(f"copies_{n}")
+    other, names = inputs(step, case, renamed=True)
+    if project(build(*other), other, names) != seen:
+        errors.append("renaming")
+
+    paths = Counter(d.path for d in result.decisions)
+    copies = [f"{r.path} -> {r.claim_id}" for r in result.routes if r.reason == "routed"]
+    voting = [(v.place, v.unit) for v in result.votes]
+    if paths != Counter([*rows_of(args), *copies]) or len(set(voting)) != len(voting) or (
+            {v.path for v in result.votes} != {d.path for d in result.decisions if d.outcome == "vote"}):
+        errors.append("accounting")
+    try:
+        claims, alternatives = result.verifications()
+        out = sorted((cv.id, side, r.record_id, r._study_key) for cv in [*claims, *alternatives.values()]
+                     for side in SIDES.values() for r in getattr(cv, side))
+        ids = {f"claims[{i}]": cv.id for i, cv in enumerate(args[1])} | {f"alternatives[{n}]": n for n in args[2]}
+        ok = not result.undecided and out == sorted((ids[v.place], v.side, v.record.record_id, "unit:" + v.unit)
+                                                    for v in result.votes)
+    except ValueError:
+        ok = bool(result.undecided)
+    if not ok:
+        errors.append("handoff")
+    return errors
+
+
+def run(step, build=combined.assemble):
+    cases, limits = manifest(step), step["acceptance"]
+    if len(cases) != limits["cases"] + limits["from_revision_1"] + limits["mirrored"]:
+        raise ValueError("Incomplete manifest")
+    with patch.object(compounds, "lookup", return_value=None):
+        failures = {name: bad for name, case in cases.items() if (bad := check(step, case, build))}
+        args = {name: inputs(step, case)[0] for name, case in cases.items()}
+    payload = {name: [a[0].model_dump(mode="json"), [cv.model_dump(mode="json") for cv in a[1]],
+                      {k: v.model_dump(mode="json") for k, v in a[2].items()}, a[3]] for name, a in args.items()}
+    return dict(input_sha256=hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
+                n_cases=len(cases), failures=failures)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    stamp = prespec.begin(SPEC, {"stage": "scoring"})
+    step = load()
+    report = run(step)
+    report["meta"] = dict(spec=stamp, scoring=False, code_commit=subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], text=True).strip())
+    args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
+    print(f"{report['n_cases']} cases, failures: {report['failures']}")
+    return int(len(report["failures"]) > step["acceptance"]["allowed_failures"])
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

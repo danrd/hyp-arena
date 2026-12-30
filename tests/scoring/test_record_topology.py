@@ -95,4 +95,5 @@ def test_view_changes_nothing_and_no_policy_uses_it():
     assert plan == {rows[0].record_id: dict(source_ref="table", observation="o1", blocks=["A"])}
     users = [p.name for p in Path(participants.__file__).parents[1].rglob("*.py")
              if "record_topology" in p.read_text(encoding="utf-8") or "group_topology" in p.read_text(encoding="utf-8")]
-    assert users == ["record_topology.py"]
+    # combined is the experimental assembly, which no policy imports either (test_combined.py).
+    assert sorted(users) == ["combined.py", "record_topology.py"]
