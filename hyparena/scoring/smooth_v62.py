@@ -270,6 +270,8 @@ def record_weight_smooth(
     claim: Claim,
     against: bool,
     cfg: SmoothConfig = SmoothConfig(),
+    *,
+    upstream_pmids: Optional[set[str]] = None,
 ) -> dict[str, Any]:
     """Compute smooth `(mu, lo, hi)` weight and uncertainty decomposition for one record."""
     if not r3.usable(rec, "v3.1"):
@@ -277,12 +279,33 @@ def record_weight_smooth(
     if applicability.species_mismatch(rec, claim):
         return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=("species_mismatch",))
 
-    ctx_mu, ctx_lo, ctx_hi, direct_exact, u_ctx, r_ctx = context_assessment(rec, claim)
+    guarded = verifier.enforce_relation_to_claim(rec, claim)
+    rel = guarded.relation_to_claim
+    if rel in ("insufficient", "irrelevant"):
+        return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=(f"relation:{rel}",))
+    expected_dir = rules_v4._expected_claim_direction(claim)
+    eff_str = str(guarded.effect or "").strip().lower()
+    if expected_dir in ("increase", "decrease") and eff_str in ("increase", "decrease"):
+        if (eff_str == expected_dir) == against:
+            return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=("sign_conflict",))
+
+    is_related = rel == "related"
+    if is_related:
+        if guarded.outcome_match == "other" or "direct_outcome_mismatch" in (guarded.flags or []):
+            return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=("related_outcome_other",))
+        is_out = (claim.role == "outcome" or claim.link == "outcome")
+        if is_out:
+            if upstream_pmids and guarded.record_id in upstream_pmids:
+                return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=("upstream_duplicate",))
+            if guarded.system in ("ex_vivo", "in_vitro") or r3.record_design(guarded) in ("cells", "review", "other"):
+                return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=("related_non_organismal",))
+
+    ctx_mu, ctx_lo, ctx_hi, direct_exact, u_ctx, r_ctx = context_assessment(guarded, claim)
     if ctx_hi <= 0.0:
         return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=u_ctx, reasons=r_ctx)
 
     pre = claim.link in r3.PRECLINICAL_LINKS
-    design = r3.record_design(rec)
+    design = r3.record_design(guarded)
     if r3.human_claim(claim) and not pre:
         dw = _DESIGN_WEIGHTS_CLINICAL.get(design, 0.20)
     else:
@@ -290,29 +313,29 @@ def record_weight_smooth(
     u_in = u_ctx
     reasons: list[str] = list(r_ctx)
     if design == "meta_analysis":
-        dw *= review_kind.certainty_factor(rec.certainty)
-        if not (rec.certainty or "").strip():
+        dw *= review_kind.certainty_factor(guarded.certainty)
+        if not (guarded.certainty or "").strip():
             u_in = max(u_in, 0.25)
             reasons.append("meta_certainty_unreported")
 
-    p_mu, p_lo, p_hi, u_prec, r_prec = symmetric_precision(rec.n_total, rec.comparison, cfg)
-    e_mu, e_lo, e_hi, u_eff, r_eff = continuous_effect_factor(rec, against, cfg)
+    p_mu, p_lo, p_hi, u_prec, r_prec = symmetric_precision(guarded.n_total, guarded.comparison, cfg)
+    e_mu, e_lo, e_hi, u_eff, r_eff = continuous_effect_factor(guarded, against, cfg)
     u_in = max(u_in, u_prec)
     reasons.extend(r_prec)
     reasons.extend(r_eff)
 
-    if rec.comparison == "between_groups":
+    if guarded.comparison == "between_groups":
         c_mu, c_lo, c_hi = 1.0, 1.0, 1.0
-    elif rec.comparison == "within_group":
+    elif guarded.comparison == "within_group":
         c_mu, c_lo, c_hi = 0.50, 0.50, 0.50
-    elif rec.comparison == "none":
+    elif guarded.comparison == "none":
         c_mu, c_lo, c_hi = 0.25, 0.25, 0.25
     else:
         c_mu, c_lo, c_hi = 0.50, 0.25, 1.0
         u_in = max(u_in, 0.50)
         reasons.append("unknown_comparison")
 
-    rob = r32._effective_rob(rec)
+    rob = r32._effective_rob(guarded)
     if rob is not None:
         rob_mu = rob_lo = rob_hi = r32.ROB_WEIGHT[rob]
     else:
@@ -320,14 +343,19 @@ def record_weight_smooth(
         u_in = max(u_in, 0.20)
         reasons.append("rob_unreported")
 
-    mu = dw * p_mu * e_mu * c_mu * ctx_mu * rob_mu
-    lo = dw * p_lo * e_lo * c_lo * ctx_lo * rob_lo
-    hi = dw * p_hi * e_hi * c_hi * ctx_hi * rob_hi
+    rel_mult = 0.50 if is_related else 1.0
+    if is_related:
+        direct_exact = False
+        reasons.append("related_adjacent")
+
+    mu = dw * p_mu * e_mu * c_mu * ctx_mu * rob_mu * rel_mult
+    lo = dw * p_lo * e_lo * c_lo * ctx_lo * rob_lo * rel_mult
+    hi = dw * p_hi * e_hi * c_hi * ctx_hi * rob_hi * rel_mult
     return dict(
         mu=mu,
         lo=lo,
         hi=hi,
-        direct_exact=direct_exact and rec.comparison == "between_groups",
+        direct_exact=direct_exact and guarded.comparison == "between_groups",
         u_criterion=u_eff,
         u_inputs=u_in,
         reasons=tuple(reasons),
@@ -339,6 +367,8 @@ def _fold_side_smooth(
     claim: Claim,
     against: bool,
     cfg: SmoothConfig,
+    *,
+    upstream_pmids: Optional[set[str]] = None,
 ) -> dict[str, Any]:
     """Fold same-study copies by canonical study key without dropping meta-analyses (`J1`)."""
     best: dict[str, dict[str, Any]] = {}
@@ -347,7 +377,7 @@ def _fold_side_smooth(
     reasons: list[str] = []
     direct_recs: list[EvidenceRecord] = []
     for rec in records:
-        w = record_weight_smooth(rec, claim, against, cfg)
+        w = record_weight_smooth(rec, claim, against, cfg, upstream_pmids=upstream_pmids)
         if w["hi"] <= 0.0:
             continue
         group_key, _ = study_identity.resolve(rec)
@@ -574,6 +604,13 @@ def _smooth_adequacy(
 
     lo, hi = direct_lo, direct_hi
     label = "direct"
+    if non_int_cohort:
+        # Prospective observational cohorts never outrank controlled RCTs (rules_v5 invariant)
+        lo = min(lo, 0.75)
+        hi = min(hi, 0.75)
+        direct_mu = min(direct_mu, 0.75)
+        reasons.append("observational_non_randomized_design")
+        label = "direct_observational"
     if is_hum_org and sys_name == "unknown":
         lo = min(lo, 0.25)
         u_in = max(u_in, 0.70)
@@ -710,6 +747,14 @@ def evaluate_smooth(
     # 2. Evaluate claims (no design-based review dropping, J1; monotone slot prior, J2)
     chain_claims = [cl for cl in c_copy.claims if not rules_v4._is_pure_background(cl)]
     bg_claims = [cl for cl in c_copy.claims if rules_v4._is_pure_background(cl)]
+    upstream_pmids = {
+        r.record_id
+        for cl in chain_claims
+        if cl.role != "outcome" and cl.link != "outcome"
+        for cv in [cv_by_id.get(cl.id)]
+        if cv is not None
+        for r in (cv.evidence + cv.counterevidence)
+    }
 
     covered_mus: list[float] = []
     slot_mus: list[float] = []
@@ -729,8 +774,8 @@ def evaluate_smooth(
         ev_recs = list(cv.evidence) if cv else []
         ce_recs = list(cv.counterevidence) if cv else []
 
-        f_fold = _fold_side_smooth(ev_recs, cl, False, cfg)
-        a_fold = _fold_side_smooth(ce_recs, cl, True, cfg)
+        f_fold = _fold_side_smooth(ev_recs, cl, False, cfg, upstream_pmids=upstream_pmids)
+        a_fold = _fold_side_smooth(ce_recs, cl, True, cfg, upstream_pmids=upstream_pmids)
         has_obs = (f_fold["n_groups"] + a_fold["n_groups"]) > 0
 
         if has_obs:

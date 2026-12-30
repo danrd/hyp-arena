@@ -235,6 +235,33 @@ def test_j14_j15_j16_class_c_boundaries_preserved():
     assert r_noctrl.adequacy_score == 0.0 and r_noctrl.adequacy_label == "flawed_structural"
 
 
+def test_real_replay_guards_sign_conflict_upstream_related_and_observational_cap():
+    # Sign-conflicted counterevidence (effect == expected claim direction) is dropped
+    wrong_contra = jg.make_record(1, "-", 200, effect="increase", effect_class="medium", relation_to_claim="direct_contradiction")
+    r_sc = _eval(cvs=[ClaimVerification(id="c1", counterevidence=[wrong_contra])])
+    assert r_sc.links["c1"]["A"] == 0.0
+
+    # Upstream-duplicated PMID in `related` outcome counterevidence does not double-count on outcome
+    card = jg.make_card([
+        jg.make_claim("m1", "mechanism", "pathway", chain_role="mechanism", chain_roles=["mechanism"], obj="protein", relation="other"),
+        jg.make_claim("c1", "outcome", "outcome", primary=True, chain_role="outcome", chain_roles=["outcome"]),
+    ])
+    up_rec = jg.make_record(2, "+", 100)
+    dup_rel = jg.make_record(2, "-", 100, relation_to_claim="related")
+    r_dup = _eval(card, [ClaimVerification(id="m1", evidence=[up_rec]), ClaimVerification(id="c1", counterevidence=[dup_rel])])
+    assert r_dup.links["c1"]["A"] == 0.0
+
+    # Prospective observational human cohort stays capped below rigorous RCT (<= 0.75)
+    obs_card = jg.make_card(
+        design="observational",
+        control="none",
+        n_planned=2000,
+        span="Prospective longitudinal cohort study (n=2000) with propensity-score multivariable adjustment for confounders.",
+    ).model_copy(update={"hypothesis_type": "observational"})
+    r_obs = _eval(obs_card, [ClaimVerification(id="c1", evidence=[jg.make_record(3, "+", 300)])])
+    assert r_obs.adequacy_score <= 0.75 and r_obs.adequacy_label == "direct_observational"
+
+
 # ---- Uncertainty model (U1-U3) & ASPID interval propagation + legacy isolation ----
 
 def test_u1_u2_u3_uncertainty_intervals_in_aspid_and_legacy_untouched():
