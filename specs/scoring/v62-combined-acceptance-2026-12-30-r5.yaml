@@ -1,0 +1,37 @@
+id: v62-combined-acceptance-2026-12-30-r5
+date: "2026-12-30"
+revision: 5
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 4, which stay as frozen. Two more open questions of the assembly, nothing else.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies, everything in revision 4 not named here]
+# Written AFTER a development run against revision 4, not a blind expectation.
+observed:
+  run: "Revision 4, uncommitted code: 67 of 69 cases. K2/mirror and K2_known_b/mirror failed."
+  cause: >
+    The mirror of an indirect plus is an indirect null. Revision 1 gives it a vote. The applicability check of v62a (F2)
+    transfers a related row only with an established sign and refuses it. The same null does vote when it comes by D6 (T14).
+    The frozen texts disagree, so neither is taken as the answer.
+  note: "The label `on` of null_second in revision 4 is read by YAML as true. Harmless, the runner turns labels into strings."
+
+assembly_changes:
+  undecided:
+    indirect_null: "Related row that fails the class transfer only because its effect is a null, the claim being directional."
+    silent_and_routed: "The own reading of an estimate on the target has no vote, its D6 copy would have one."
+  records:
+    quiet: [no_stance, absent, rct, "null", 160, 1, oa, [A], 0]
+  cases:
+    # quiet@d6 is another report of the same estimate on the background.
+    silent_and_routed: {outcome: [quiet], background: [quiet@d6], vote: {background: [quiet@d6]},
+                        undecided: {outcome: {quiet@d6: [silent_and_routed]}}}
+  replaced_from_revision_1:
+    K2/mirror: {admissible: [[a160, c160], [a160, c160, b40x_indirect]], questions: [indirect_null]}
+    K2_known_b/mirror: {admissible: [[a160, c160], [a160, c160, b40_indirect]], questions: [indirect_null]}
+  acceptance: {cases: 13, from_revision_1: 32, mirrored: 25, allowed_failures: 0}
