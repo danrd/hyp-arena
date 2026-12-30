@@ -20,7 +20,7 @@ from hyparena.scoring import combined, field_state
 from hyparena.tools import compounds
 from scripts.validation import evidence_grid as eg
 
-SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml")
+SPEC = Path("specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml")
 PLACES = ("outcome", "background", "alternative")
 IDS = dict(outcome="c1", background="b1", alternative="a1")
 SIDES = dict(plus="evidence", minus="counterevidence", no_stance="no_stance")
@@ -45,12 +45,17 @@ def load():
     for old in spec["amends"]:
         if prespec.digest(Path(old["file"]).read_text()) != old["sha256"]:
             raise ValueError(f"{old['file']} changed after this revision")
-    first, _, _, fourth, fifth, sixth = [prespec.load(old["file"]) for old in spec["amends"]]
-    step, fifth, last, states = fourth["assembly"], fifth["assembly_changes"], sixth["assembly_changes"], spec["assembly_changes"]
+    first, _, _, fourth, fifth, sixth, seventh = [prespec.load(old["file"]) for old in spec["amends"]]
+    step, fifth, last, states, critical = fourth["assembly"], *(
+        x["assembly_changes"] for x in (fifth, sixth, seventh, spec))
     step["cases"].update(fifth["cases"], **last["cases"])
     step["marked"], step["acceptance"] = last["marked_informative"], last["acceptance"]
     step["state_cases"], step["state_limits"], step["refused_inputs"] = states["cases"], states["acceptance"], states["refused_inputs"]
-    for rule, names in [*last["must_catch"].items(), *states["must_catch"].items()]:
+    step["critical_cases"], step["critical_limits"], step["refused_marks"] = (
+        critical["cases"], critical["acceptance"], critical["refused_inputs"])
+    for name in critical["essential_population"]:
+        step["state_cases"][name]["critical"] = {"outcome": {"population": "essential"}}
+    for rule, names in [pair for x in (last, states, critical) for pair in x["must_catch"].items()]:
         step["must_catch"].setdefault(rule, []).extend(names)
     grid = first["families"]["F3_overlap"]["neighbour_grid"]
     step["neighbours"] = [f"neighbour/{a}/{b}/{sign}/{place}" for a in grid["summary"] for b in grid["neighbour"]
@@ -94,9 +99,10 @@ def manifest(step):
     for name, case in step["cases"].items():
         if "marks" in case:
             cases[name]["marks"] = case["marks"]
-    if set(cases) & set(step["state_cases"]):
+    new = [*step["state_cases"].items(), *step["critical_cases"].items()]
+    if len({*cases, *(name for name, _ in new)}) != len(cases) + len(new):
         raise ValueError("Repeated case names")
-    for name, case in step["state_cases"].items():
+    for name, case in new:
         cases[name] = dict({p: case.get(p, []) for p in PLACES}, want=case, marks=case.get("marks", {}))
         if case.get("mirror", True):
             cases[name + "/mirror"] = dict(cases[name], mirror=True)
@@ -125,7 +131,10 @@ def reading(want, place, name, own):
     fields = {f: dict(state="given", value="" if own else v) for f, v in READ_FOR_OUTCOME.items()}
     for f, said in want.get("reading", {}).get(place, {}).get(name, {}).items():
         fields[f] = dict(state="given", value=said) if field_state.valid(f, said) else dict(state=said)
-    attempts, searched = [], want.get("searched", {}).get(place, {}).get(name, {})
+    attempts, searched = [], dict(want.get("searched", {}).get(place, {}).get(name, {}))
+    # Fields without information: absent in the row, or in the reading of a D6 copy for the outcome.
+    for f in want.get("none", {}).get(name, []) if own == ("@" not in name) else []:
+        fields[f], searched[f] = dict(state="missing"), {"s1": "no_information"}
     for f, sources in searched.items():
         for source, outcome in sources.items():
             value = outcome["value"] if isinstance(outcome, dict) else ""
@@ -178,6 +187,7 @@ def inputs(step, case, rows=None, copies=1, reverse=False, renamed=False):
             if renamed:
                 info.update(observation="z" + info["observation"], blocks=["z" + b for b in info["blocks"]])
             spoil(rec, want.get("record", {}).get(name, {}))
+            spoil(rec, {} if "@" in name else dict.fromkeys(want.get("none", {}).get(name, [])))
             targets = [(place, True)] + ([("outcome", False)] if place == "background" and side == "evidence" else [])
             for at, own in targets:
                 if (said := reading(want, at, name, own)) and (own or rec.record_id not in read[IDS[at]]):
@@ -191,7 +201,9 @@ def inputs(step, case, rows=None, copies=1, reverse=False, renamed=False):
     alternatives = {"a1": ClaimVerification(id="a1", **sides["alternative"]), "a2": ClaimVerification(id="a2")}
     if reverse:
         claims, alternatives = claims[::-1], dict(reversed(alternatives.items()))
-    return (card(), claims, alternatives, plan, (), marks, read), alias
+    critical = {IDS[p]: {f: dict(state=v, source_ref=f"invented basis for {p}") for f, v in fields.items()}
+                for p, fields in want.get("critical", {}).items()}
+    return (card(), claims, alternatives, plan, (), marks, read, critical), alias
 
 
 def rows_of(args):
@@ -237,6 +249,16 @@ def expectations(case, seen, result, args, alias):
             found = _by_place(seen, kind, lambda r: list(r[4]))
             if any(found[p] != want.get(kind, {}).get(p, {}) for p in PLACES):
                 return False
+        place_of = {d.path: next(p for p in PLACES if IDS[p] == d.claim_id) for d in result.decisions}
+        gaps = {(place_of[v.path], alias[v.record.record_id]): list(v.gaps) for v in result.votes if v.gaps}
+        if gaps != {(p, n): f for p, rows in want.get("gaps", {}).items() for n, f in rows.items()}:
+            return False
+        if any(s.value or s.relation for f in result.fields for s in f.states if s.state != "known"):
+            return False
+        # Silent rows were not listed before revision 8.
+        if {"critical", "none", "silent"} & want.keys() and any(
+                set(_by_place(seen, "silent", bool)[p]) != set(want.get("silent", {}).get(p, [])) for p in PLACES):
+            return False
         if [alias[v.record.record_id] for v in result.votes if v.path in result.unattested] != want.get("unattested", []):
             return False
         for name, sources in want.get("sources", {}).items():
@@ -267,8 +289,8 @@ def expectations(case, seen, result, args, alias):
 
 
 def snapshot(args):
-    _, claims, alternatives, plan, _, marks, read = args
-    return copy.deepcopy(([cv.model_dump() for cv in claims], {k: v.model_dump() for k, v in alternatives.items()}, plan, marks, read,
+    _, claims, alternatives, plan, _, *marks = args
+    return copy.deepcopy(([cv.model_dump() for cv in claims], {k: v.model_dump() for k, v in alternatives.items()}, plan, marks,
                           [r.__pydantic_private__ for r in rows_of(args).values()]))
 
 
@@ -338,20 +360,35 @@ def refused(kind):
     return False
 
 
+def refused_mark(kind):
+    good = {"c1": {"population": dict(state="essential", source_ref="invented")}}
+    bad = {"mark_without_basis": {"c1": {"population": dict(state="essential", source_ref=" ")}},
+           "unknown_mark": {"c1": {"population": dict(state="unknown", source_ref="invented")}},
+           "mark_of_unknown_field": {"c1": {"laboratory": dict(state="essential", source_ref="invented")}}}[kind]
+    field_state.Critical.validate_python(good)
+    try:
+        field_state.Critical.validate_python(bad)
+    except ValueError:
+        return True
+    return False
+
+
 def run(step, build=combined.assemble):
     cases, limits, new = manifest(step), step["acceptance"], step["state_limits"]
     earlier = limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
-    if (earlier != new["earlier"] or len(cases) != earlier + new["cases"] + new["mirrored"]
-            or len(step["refused_inputs"]) != new["refused_inputs"]):
+    last, before = step["critical_limits"], earlier + new["cases"] + new["mirrored"]
+    if (earlier != new["earlier"] or before != last["earlier"] or len(cases) != before + last["cases"] + last["mirrored"]
+            or len(step["refused_inputs"]) != new["refused_inputs"] or len(step["refused_marks"]) != last["refused_inputs"]):
         raise ValueError("Incomplete manifest")
     with patch.object(compounds, "lookup", return_value=None):
         failures = {name: bad for name, case in cases.items() if (bad := check(step, case, build))}
         args = {name: inputs(step, case)[0] for name, case in cases.items()}
     failures.update({f"refused/{k}": ["accepted"] for k in step["refused_inputs"] if not refused(k)})
+    failures.update({f"refused/{k}": ["accepted"] for k in step["refused_marks"] if not refused_mark(k)})
     payload = {name: [a[0].model_dump(mode="json"), [cv.model_dump(mode="json") for cv in a[1]],
-                      {k: v.model_dump(mode="json") for k, v in a[2].items()}, a[3], a[5], a[6]] for name, a in args.items()}
+                      {k: v.model_dump(mode="json") for k, v in a[2].items()}, a[3], *a[5:]] for name, a in args.items()}
     return dict(input_sha256=hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest(),
-                n_cases=len(cases), n_refused=len(step["refused_inputs"]), failures=failures)
+                n_cases=len(cases), n_refused=len(step["refused_inputs"]) + len(step["refused_marks"]), failures=failures)
 
 
 def main():
@@ -365,7 +402,7 @@ def main():
         ["git", "rev-parse", "HEAD"], text=True).strip())
     args.out.write_text(json.dumps(report, indent=2, sort_keys=True) + "\n")
     print(f"{report['n_cases']} cases, {report['n_refused']} refused inputs, failures: {report['failures']}")
-    return int(len(report["failures"]) > step["state_limits"]["allowed_failures"])
+    return int(len(report["failures"]) > step["critical_limits"]["allowed_failures"])
 
 
 if __name__ == "__main__":

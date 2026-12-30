@@ -25,12 +25,19 @@ def offline():
 def test_manifest_is_complete():
     limits, new = STEP["acceptance"], STEP["state_limits"]
     assert new["earlier"] == limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
-    assert len(CASES) == new["earlier"] + new["cases"] + new["mirrored"]
+    last = STEP["critical_limits"]
+    assert last["earlier"] == new["earlier"] + new["cases"] + new["mirrored"]
+    assert len(CASES) == last["earlier"] + last["cases"] + last["mirrored"]
 
 
 @pytest.mark.parametrize("kind", STEP["refused_inputs"])
 def test_refused_reading(kind):
     assert grid.refused(kind)
+
+
+@pytest.mark.parametrize("kind", STEP["refused_marks"])
+def test_refused_criticality(kind):
+    assert grid.refused_mark(kind)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -152,15 +159,51 @@ def _as(outcome, *kinds, side=None):
     return _rewrite(lambda d, _: replace(d, outcome=outcome) if d.outcome in kinds and side in (None, d.side) else None)
 
 
+def _marks(rule):
+    """Assemble with other criticality marks. `rule` gets the marks of the case."""
+    return lambda *args: combined.assemble(*args[:7], rule(args[7]))
+
+
+def _all_marked(state):
+    """Every field without a mark gets one."""
+    mark = dict(state=state, source_ref="guess")
+    return _marks(lambda given: {c: {f: given.get(c, {}).get(f, mark) for f in field_state.CONTEXT} for c in ("c1", "b1", "a1")})
+
+
+def _shared(given):
+    merged = {f: m for c in sorted(given, reverse=True) for f, m in given[c].items()}
+    return {c: merged for c in ("c1", "b1", "a1")}
+
+
+def _excused(*kinds):
+    """A not essential field counts as not_applicable whatever is known about it."""
+    def build(*args):
+        free = {f for fields in args[7].values() for f, m in fields.items() if m["state"] == "not_essential"}
+        return _field_rule(lambda s, *_: replace(s, state="known", value="n/a", relation="not_applicable", problem="",
+                                                 origin="recovered", attested=True)
+                           if s.field in free and (s.state in kinds or s.relation in kinds) else s)(*args)
+    return build
+
+
 WRONG = {
+    "any_gap_is_reference": _marks(lambda given: {c: {f: dict(m, state="essential") for f, m in fields.items()}
+                                                  for c, fields in given.items()}),
+    "gap_becomes_match": _field_rule(_match),
+    "undetermined_as_not_essential": _all_marked("not_essential"),
+    "undetermined_as_essential": _all_marked("essential"),
+    "mark_excuses_mismatch": _excused("differs"),
+    "mark_excuses_failure": _excused("technical"),
+    "mark_shared_between_claims": _marks(_shared),
+    "only_minus_excused": lambda *args: (_marks(lambda _: {}) if args[1][0].evidence else combined.assemble)(*args),
+    "report_with_gap_adds_a_vote": _rewrite(lambda d, _: replace(d, outcome="vote", reason="") if d.outcome == "repeat" else None),
     "absent_as_exact": _field_rule(_match),
     "absent_as_difference": _as("refused", "technical", "reference"),
     "failure_as_absence": _as("reference", "technical"),
     "one_search_is_enough": _field_rule(_any_search),
-    "background_match_carried_by_d6": _patched(_check_copy=lambda states: None),
+    "background_match_carried_by_d6": _patched(_check_copy=lambda *_: None),
     "recovered_value_wins": _field_rule(_recovered_wins),
-    "only_minus_checked": _patched(_check_fields=lambda record, side, claim, states, plan, _real=combined._check_fields, **kw: (
-        _admit(record, side) + ((),) if side == "evidence" else _real(record, side, claim, states, plan, **kw))),
+    "only_minus_checked": _patched(_check_fields=lambda record, side, *a, _real=combined._check_fields, **kw: (
+        _admit(record, side) + ((),) if side == "evidence" else _real(record, side, *a, **kw))),
     "reference_lost": _as("refused", "reference"),
     "indirect_null_refused": _patched(_check=_null_refused),
     "d6_exempt_from_precision": _rewrite(lambda d, _: replace(d, outcome="vote", reason="", questions=(), by=())
@@ -266,6 +309,36 @@ def test_recovered_value_stays_out_of_the_input():
     assert all("intervention_match" not in r.qualifiers_match for r in grid.rows_of(args).values())
     state = result.fields[0].states[0]
     assert (state.origin, state.problem, state.sources) == ("recovered", "missing", ("s1",))
+
+
+def test_gap_is_handed_over_as_unknown():
+    args, result, _ = run("gap_not_essential")
+    claims, _ = result.verifications()
+    (row,) = claims[0].counterevidence
+    assert not {"population", "population_match"} & row.qualifiers_match.keys()
+    state = next(s for s in result.fields[0].states if s.field == "population")
+    assert (state.state, state.value, state.relation, state.sources) == ("no_information", "", "", ("s1",))
+
+
+def test_unknown_word_does_not_survive_as_a_value():
+    args, _ = grid.inputs(STEP, CASES["unknown_confirmed"])
+    args[7]["c1"]["population"]["state"] = "not_essential"
+    (vote,) = combined.assemble(*args).votes
+    assert vote.gaps == ("population",) and "population" not in vote.record.qualifiers_match
+
+
+def test_criticality_is_not_read_from_the_card():
+    """Neither qualifiers of the claim nor its role settle it."""
+    for qualifiers in ({"species": "human"}, {"species": "human", "population": "older adults"}):
+        args, _ = grid.inputs(STEP, CASES["gap_undetermined"])
+        args[0].claims[0].qualifiers = qualifiers
+        assert [d.questions for d in combined.assemble(*args).undecided] == [("criticality",)]
+
+
+def test_unused_criticality_is_listed():
+    args, _ = grid.inputs(STEP, CASES["all_given"])
+    args[7]["absent"] = {"population": dict(state="essential", source_ref="t")}
+    assert combined.assemble(*args).unmatched_criticality == ("absent",)
 
 
 def test_unused_readings_are_listed():

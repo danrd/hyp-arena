@@ -3,11 +3,11 @@
 A technical failure, an unconfirmed "unknown" and a confirmed absence of
 information are different states, and none of them is a match. Nothing is read
 or recovered here: readings and attempts are given with their sources.
-Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml.
+Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml and -r8.yaml.
 """
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from typing import Literal
 
@@ -84,6 +84,13 @@ class Reading(_Strict):
         return self
 
 
+class Criticality(_Strict):
+    """Whether a claim needs a field to be known. A judgement with its basis, never derived here."""
+    state: Literal["essential", "not_essential"]
+    source_ref: str = Field(min_length=1)
+
+
+Critical = TypeAdapter(dict[str, dict[FieldName, Criticality]])      # claim ID -> field -> judgement
 Readings = TypeAdapter(dict[str, dict[str, Reading]])      # claim ID -> record reference -> reading
 
 
@@ -160,29 +167,39 @@ def resolve(record: EvidenceRecord | None, reading: Reading | None) -> tuple[Fie
 
 
 def fill(record: EvidenceRecord, values: dict[str, str]) -> EvidenceRecord:
-    """Private copy with the given match fields."""
+    """Private copy with the given match fields. An empty value leaves the field out."""
     match = dict(record.qualifiers_match)
     for name, value in values.items():
         if name == "outcome":
             continue
         for key in (name, f"{name}_match"):
             match.pop(key, None)
-        match["intervention_match" if name == "intervention" else name] = value
+        if value:
+            match["intervention_match" if name == "intervention" else name] = value
     out = record.model_copy(deep=True, update={"qualifiers_match": match})
     if "outcome" in values:
         out.outcome_match = values["outcome"]
     return out
 
 
-def verdict(states: Iterable[FieldState]) -> tuple[str, str, tuple[str, ...], tuple[str, ...]] | None:
-    """(outcome, reason, details, questions) of a row with unresolved fields, None when all are known."""
+def verdict(states: Iterable[FieldState], critical: Mapping[str, Criticality] | None = None,
+            ) -> tuple[str, str, tuple[str, ...], tuple[str, ...]] | None:
+    """(outcome, reason, details, questions) of a row with unresolved fields.
+
+    None = nothing is in the way: every field is known, or the claim does not need those
+    without information. They stay unknown, a mark never turns them into a match.
+    """
     left = [s for s in states if s.state != "known"]
     kinds, details = {s.state for s in left}, tuple(s.label for s in left)
-    if not left:
-        return None
     if kinds & {"technical", "unconfirmed"}:
         return "technical", "needs_recovery", details, ()
     if kinds & {"conflict", "clue"}:
         return "undecided", "open_question", details, tuple(q for k, q in (
             ("conflict", "conflicting_applicability"), ("clue", "partial_applicability")) if k in kinds)
-    return "reference", "no_information", details, ()
+    marks = {s.field: critical[s.field].state if critical and s.field in critical else "" for s in left}
+    if "essential" in marks.values():
+        return "reference", "no_information", details, ()
+    questions = tuple(q for q, on in (
+        ("core_field_criticality", any(marks.get(f) == "not_essential" for f in ("intervention", "outcome"))),
+        ("criticality", "" in marks.values())) if on)
+    return ("undecided", "open_question", details, questions) if questions else None
