@@ -1,0 +1,110 @@
+id: v62-combined-acceptance-2026-12-30-r4
+date: "2026-12-30"
+revision: 4
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 3, which stay as frozen. Contract of the technical part of F2: interfaces and order.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+baseline: a29c582e244b0957052d5148335968854abd67eb
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies]
+
+assembly:
+  module: hyparena/scoring/combined.py
+  runner: scripts/validation/combined_order_grid.py
+  # Not a policy: rules_v5.evaluate(policy_id="combined") is still refused, no engine module imports it.
+  interface:
+    input: "card, claim verifications, alternatives, participant plan of P1b, sourced statements of revision 3."
+    output: "One decision per input row and per D6 copy, group relations, D6 routes, records with a vote."
+    handoff: "Lists accepted by the existing engine. Refused while any row is undecided. Never called by the engine."
+    outcomes: [vote, repeat, silent, refused, undecided]
+    reused_unchanged: [record_topology.view, applicability.Checks.apply, rules_v4 stage filter, rules_v4 D6 router,
+                       participants plan and reading conflict]
+    never_called: [remove_overlapping_reviews, participants.Reduction, weights, gates]
+  order:
+    1_identity: "Units and relations from all input rows, before any refusal. Two study IDs are linked, not quarantined."
+    2_applicability: "Each row against its own target claim, then the existing stage filter. Alternatives against themselves."
+    3_background: "Selection on background claims."
+    4_routes: "Only rows admitted on the background go to D6. The copy keeps the unit of its origin, is indirect and has no gate role."
+    5_selection: "On every other claim, D6 copies included."
+  selection:
+    reading: "One unit gives one contribution per claim. Contradictory admitted readings: extraction_conflict, all refused."
+    silent: "A planned row without a vote (no_vote) stays as a silent target, if it is relevant as defined in P1b."
+    priority: "Smaller number in the plan first. Only units still standing can displace another one."
+    overlap: "With a better vote: confirmed_overlap. With a better silent target: lower_priority."
+    unknown: "With a better vote on the same side: unclear_overlap, not added."
+    disjoint: "No effect, whatever happened to units in between."
+    design: "Never read. A summary has no special rule."
+  undecided:              # no choice is made, the row is reported with the question
+    overlap_choice: "Equal priority within an overlap."
+    presumed_disjoint: "Equal priority, unknown relation, same side."
+    opposite_unclear: "Unknown relation to a better or equal vote on the other side."
+    # Found while writing this contract.
+    silent_unclear: "Unknown relation to a silent target that is better or equal."
+    conflicting_target: "Overlap or unknown relation with a better or equal estimate whose readings contradict each other."
+    d6_dropped_origin: "D6 copy of a row that lost its vote on the background to another estimate."
+    alternative_species: "Animal record used for a human alternative. The card does not say whether the alternative is an outcome."
+  not_connected: [screening of alternatives against the chain, novelty, report, JSON of the engine]
+  # Additional records in the notation of revision 1: [side, relation, design, kind, N, study, observation, blocks, priority]
+  records:
+    refused_report: [minus, direct, rct, "null", 160, 2, oa, [A], 0]    # outcome_match other, another study number
+    middle: [minus, direct, rct, "null", 60, 2, ob, [A, B], 1]
+    far: [minus, direct, rct, "null", 60, 3, of, [B], 2]
+    mouse: [minus, direct, rct, "null", 160, 1, oa, [A], 0]
+    plus_first: [plus, direct, rct, plus, 160, 1, oa, [A], 0]
+    null_second: [plus, direct, rct, "null", 80, 2, on, [A], 1]         # filed as support of the background
+    bad_background: [plus, direct, rct, "null", 80, 2, on, [B], 0]      # outcome_match other on the background
+  # Rows by place: outcome, background, alternative. Expected votes, refusals and questions by place.
+  cases:
+    unusable_before_choice: {outcome: [retracted20, secondary], vote: {outcome: [secondary]}, refused: {outcome: {retracted20: unusable}}}
+    refused_reading_keeps_link: {outcome: [a160, refused_report], vote: {outcome: [a160]},
+                                 refused: {outcome: {refused_report: other_outcome}}, studies: {a160: [1, 2]}}
+    beyond_a_dropped_one: {outcome: [a60, middle, far], vote: {outcome: [a60, far]}, refused: {outcome: {middle: confirmed_overlap}}}
+    silent_unclear: {outcome: [target_unread, b40x], undecided: {outcome: {b40x: [silent_unclear]}}}
+    conflicting_target: {outcome: [a160, a160_plus_reading, secondary], undecided: {outcome: {secondary: [conflicting_target]}},
+                         refused: {outcome: {a160: extraction_conflict, a160_plus_reading: extraction_conflict}}}
+    refused_on_background: {outcome: [], background: [bad_background], refused: {background: {bad_background: other_outcome}}}
+    d6_dropped_origin: {outcome: [], background: [plus_first, null_second], vote: {background: [plus_first]},
+                        refused: {background: {null_second: confirmed_overlap}}, undecided: {outcome: {null_second: [d6_dropped_origin]}}}
+    d6_beside_disjoint: {outcome: [a160], background: [null_c], vote: {outcome: [a160, null_c], background: [null_c]}}
+    one_row_two_places: {outcome: [a160], alternative: [a160], vote: {outcome: [a160], alternative: [a160]}}
+    alternative_refused: {alternative: [unknown_comparison, c160], vote: {alternative: [c160]},
+                          refused: {alternative: {unknown_comparison: unknown_comparison}}}
+    alternative_species: {alternative: [mouse], undecided: {alternative: {mouse: [alternative_species]}}}
+    chain_species: {outcome: [mouse], refused: {outcome: {mouse: species_mismatch}}}
+  more_records:
+    null_c: [plus, direct, rct, "null", 80, 2, oc, [C], 0]              # disjoint from a160, reaches the outcome by D6
+  # Decisions on rows only. Weights, F, A, gate and blocking of these cases are NOT evaluated here.
+  from_revision_1:
+    families: {F1_identity: 6, F2_applicability: 3, F3_overlap: 18, T14_routes: 5}
+    changed: {two_ids: [[two_ids]]}                                     # revision 2
+    mirror: "As in revision 1. T14 is not mirrored."
+    rule: "vote is a subset of every admissible set, every admissible set is within vote + undecided. One set: nothing undecided."
+    questions: "Every question of open.retained is named by an undecided row."
+    d6_representation: second_report
+  checks:
+    orders: "All permutations of rows per place (at most 120), reversed claims, reversed alternatives: same decisions up to positions."
+    copies: [2, 5]
+    replay: "Identical output, input and private marks unchanged."
+    renaming: "Consistent renaming of publications, observations and blocks changes no decision, reason or question."
+    accounting: "Every input row has one decision, every D6 copy one more. At most one vote per unit and claim."
+    handoff: "Refused exactly when something is undecided, otherwise equal to the votes."
+  acceptance: {cases: 12, from_revision_1: 32, mirrored: 25, allowed_failures: 0}
+  must_catch:                                # wrong orders and rules, each must change a listed case
+    choice_before_applicability: [unusable_before_choice]
+    identity_after_applicability: [refused_reading_keeps_link]
+    routes_before_applicability: [refused_on_background]
+    choice_before_routes: [d6_same_study]
+    silent_target_cleared: [uninformative_target]
+    revoked_direct_as_indirect: [revoked_direct]
+    summary_displaced_by_design: [T7_external]
+    dropped_one_displaces: [beyond_a_dropped_one]
+    two_ids_quarantined: [two_ids]
+  limits: >
+    Order and bookkeeping on invented rows. Stage 2 is accepted in full only after combined becomes a policy with weights.
+    Fields such as outcome_match of a D6 copy were read against the background claim. Whether the copy needs its own
+    reading against the outcome is open, T14 of revision 1 (the copy votes, indirect) applies meanwhile.
