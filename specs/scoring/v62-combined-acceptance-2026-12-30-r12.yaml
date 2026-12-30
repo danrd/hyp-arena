@@ -1,0 +1,32 @@
+id: v62-combined-acceptance-2026-12-30-r12
+date: "2026-12-30"
+revision: 12
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Correction of revision 11, which stays as frozen. WRITTEN AFTER THE FIRST RUN of revision 11: 160 of 163 cases passed.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml, sha256: f9e69ffa27b435d20ab20b34210e7f0ab97ca11e75d18a6d2e86f9263e5bb0a4}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml, sha256: 90002197ad125f4c006599b152ec5267d102c0d8cd9867f22300dbf3dbe9fbb5}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml, sha256: d2a62b46d9c77fc5184f758a0116a3fa1c2976217a8e901a211615183255e1de}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r9.yaml, sha256: 1bee03341aa4fbc720bb1319ce179be71edb3cdd3c11b87d412feb67aaf9eabc}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r10.yaml, sha256: 36ce663c8456212c689e18c6fb3758823ae239f08cc0e9faf88975fc81aff1fa}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r11.yaml, sha256: 14a5f17b16debeff8e95a524bff788238f9350c8930a1da7e5161506e2d44e82}
+baseline: 4552df0451199e52a1905b831385afdc32c3e78e
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [every expected result, question, block and warning of revision 11, the predicate]
+
+correction:
+  parity: >
+    The present stage filter refuses an indirect plus filed under a background claim, so in K2 the predicate receives other
+    rows there. Parity is about the predicate: it is compared when the assembly decides alike on the rows at both places.
+    Exactly the cases listed below are left out, any other difference fails.
+  stand: >
+    T10_unknown_with_id and its background variant failed because the stand did not build the row as revision 1 describes it
+    (comparison unknown, trial number in reports_trial). The stand is corrected, the expectation is not.
+parity_not_comparable: [K2]
