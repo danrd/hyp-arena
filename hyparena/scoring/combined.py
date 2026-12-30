@@ -3,8 +3,8 @@
 identity -> applicability on the target claim -> background selection -> D6 ->
 selection on the other claims. Stops before weights and gates, and no engine
 module calls it. Whatever the agreed rules do not settle is `undecided` and
-blocks the handoff. Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml,
--r5.yaml and -r6.yaml.
+blocks the handoff. Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml
+to -r7.yaml.
 """
 from __future__ import annotations
 
@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
 from hyparena.normalization.group_topology import Statement
-from hyparena.scoring import applicability, participants, rules_v4
+from hyparena.scoring import applicability, field_state, participants, rules_v4
 from hyparena.scoring.record_topology import View, view
 
 SIDES = ("evidence", "counterevidence", "no_stance")
@@ -40,7 +40,7 @@ class Decision:
     claim_id: str
     unit: str
     stage: str                     # applicability | selection
-    outcome: str                   # vote | repeat | silent | refused | undecided
+    outcome: str                   # vote | repeat | silent | refused | undecided | technical | reference
     reason: str = ""
     side: str = ""                 # side of the vote, after the applicability check
     details: tuple[str, ...] = ()
@@ -66,12 +66,22 @@ class Vote:
 
 
 @dataclass(frozen=True)
+class Fields:
+    """Match fields of one row or D6 copy against its target claim, with the sources searched."""
+    path: str
+    claim_id: str
+    states: tuple[field_state.FieldState, ...]
+
+
+@dataclass(frozen=True)
 class Assembly:
     view: View
     decisions: tuple[Decision, ...]
     routes: tuple[Route, ...]
     votes: tuple[Vote, ...]
     unmatched_marks: tuple[str, ...] = ()        # precision marks without a record
+    fields: tuple[Fields, ...] = ()
+    unmatched_readings: tuple[tuple[str, str], ...] = ()   # (claim, reference) without a row or copy
     _claims: tuple[ClaimVerification, ...] = field(repr=False, default=())
     _alternatives: tuple[tuple[str, ClaimVerification], ...] = field(repr=False, default=())
 
@@ -84,10 +94,30 @@ class Assembly:
         """Undecided rows and votes whose weight is an open question."""
         return tuple(d for d in self.decisions if d.questions)
 
+    @property
+    def technical(self) -> tuple[Decision, ...]:
+        """Rows to be recovered from the source before anything can be said about them."""
+        return tuple(d for d in self.decisions if d.outcome == "technical")
+
+    @property
+    def references(self) -> tuple[Decision, ...]:
+        """Kept without a contribution: the available sources say nothing about a match."""
+        return tuple(d for d in self.decisions if d.outcome == "reference")
+
+    @property
+    def unattested(self) -> tuple[str, ...]:
+        """Votes with an `exact` intervention that may be the default of the reader."""
+        exact = {f.path for f in self.fields for s in f.states
+                 if s.field == "intervention" and s.value == "exact" and not s.attested}
+        return tuple(v.path for v in self.votes if v.path in exact)
+
     def verifications(self) -> tuple[list[ClaimVerification], dict[str, ClaimVerification]]:
         """Voting rows in the form the engine reads. An open question never becomes a silent choice."""
         if self.open:
             raise ValueError(f"Open questions: {[(d.path, d.questions) for d in self.open]}")
+        if self.technical or self.unattested:
+            raise ValueError(f"To recover: {[(d.path, d.details) for d in self.technical]}, "
+                             f"not attested as exact: {list(self.unattested)}")
 
         def build(cv, place):
             rows = defaultdict(list)
@@ -190,6 +220,42 @@ def _check(record: EvidenceRecord, side: str, claim: Claim, *, alternative: bool
     return "refused", side, record, reason, details
 
 
+_BEST = {"outcome": "same", "species": "yes", "population": "yes", "comparator": "yes"}
+
+
+def _check_fields(record: EvidenceRecord, side: str, claim: Claim, states: tuple[field_state.FieldState, ...],
+                  plan: dict, **kw) -> tuple[str, str, EvidenceRecord, str, tuple[str, ...], tuple[str, ...]]:
+    """`_check` with recovered values, or the state of a row that cannot be checked yet. Adds the questions."""
+    record = field_state.fill(record, {s.field: s.value for s in states if s.origin == "recovered"})
+    left = field_state.verdict(states)
+    if left is None:
+        state, at, kept, reason, details = _check(record, side, claim, **kw)
+        return (state, at, kept, reason, (), details) if state == "undecided" else (state, at, kept, reason, details, ())
+    # No recovery is needed for a row that is refused whatever its unresolved fields turn out to be.
+    names = {s.field for s in states if s.state != "known"}
+    refusals = []
+    for intervention in ("exact", "class") if "intervention" in names else ("",):
+        best = {n: v for n, v in _BEST.items() if n in names} | ({"intervention": intervention} if intervention else {})
+        filled = field_state.fill(record, best)
+        state, _, _, reason, details = _check(filled, side, claim, **kw)
+        if state == "refused" and not _silent(filled, reason, plan):
+            refusals.append((reason, details))
+        else:
+            outcome, reason, details, questions = left
+            return outcome, side, record, reason, details, questions
+    return "refused", side, record, *refusals[0], ()
+
+
+def _check_copy(states: tuple[field_state.FieldState, ...]) -> tuple[str, str, tuple[str, ...], tuple[str, ...]] | None:
+    """A D6 copy against the outcome. None = it may enter the selection, still as indirect."""
+    known = {s.field: s.value for s in states if s.state == "known"}
+    if known.get("outcome", "same") != "same":
+        return "refused", "other_outcome", ("same_outcome",), ()
+    failed = tuple(n for n in field_state.FIELDS if (n in field_state.CONTEXT and known.get(n) == "no") or (
+        n == "intervention" and known.get(n, "exact") not in ("exact", "class", "same_class")))
+    return ("refused", "transfer_not_verified", failed, ()) if failed else field_state.verdict(states)
+
+
 def _silent(record: EvidenceRecord, reason: str, plan: dict) -> bool:
     """A planned but uninformative target, as defined in P1b."""
     return (reason == "no_vote" and participants.reference(record) in plan
@@ -197,8 +263,10 @@ def _silent(record: EvidenceRecord, reason: str, plan: dict) -> bool:
             and record.qualifiers_match.get("intervention_match") not in {"no", "different", "none", "other"})
 
 
-def _select(candidates: dict[str, _Candidate], related: Callable[[str, str], str]) -> dict[str, _Status]:
+def _select(candidates: dict[str, _Candidate], related: Callable[[str, str], str],
+            waiting: dict[str, tuple[_Status, int]] | None = None) -> dict[str, _Status]:
     """Agreed displacement only. Design is not read, and only a standing unit displaces another one."""
+    waiting = waiting or {}        # rows of this claim that cannot be checked yet, with their priority
     status = {u: _Status("refused", "extraction_conflict") for u, c in candidates.items() if c.conflict}
     rest = candidates.keys() - status.keys()
     for priority in sorted({candidates[u].priority for u in rest}):
@@ -218,6 +286,14 @@ def _select(candidates: dict[str, _Candidate], related: Callable[[str, str], str
                 asked["silent_and_routed"].add(u)
             if question := candidates[u].precision_question:
                 asked[question].add(u)
+            for v, (known, at) in waiting.items():
+                state = related(u, v)
+                if known.outcome == "reference":
+                    if state == "overlap" and at < priority:
+                        asked["reference_target"].add(v)
+                elif state != "disjoint" and at <= priority:
+                    for q in known.questions or ("pending_recovery",):
+                        asked[q].add(v)
             for v, known in status.items():
                 state = related(u, v)
                 if state == "disjoint" or candidates[v].priority > priority:
@@ -268,23 +344,26 @@ def _select(candidates: dict[str, _Candidate], related: Callable[[str, str], str
 
 def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
              alternatives: dict[str, ClaimVerification] | None = None, participant_plan: dict | None = None,
-             statements: Iterable[Statement] = (), precision: dict | None = None) -> Assembly:
+             statements: Iterable[Statement] = (), precision: dict | None = None,
+             readings: dict | None = None) -> Assembly:
     """Decide on every row without computing anything about the hypothesis. Inputs are not modified.
 
-    `precision` holds external marks by record reference, see `Precision`.
+    `precision` holds external marks by record reference, see `Precision`. `readings` holds what is
+    known about the match fields, by claim and record reference, see `field_state.Reading`.
     """
     claims, alternatives = list(claims), dict(sorted((alternatives or {}).items()))
     if len({cv.id for cv in claims}) != len(claims):
         raise ValueError("Combine repeated verification IDs before assembly")
     plan = participants.Plan.validate_python(participant_plan or {})
     marks = Marks.validate_python(precision or {})
+    read = field_state.Readings.validate_python(readings or {})
     by_id = {c.id: c for c in card.claims}
     proposed = {a.id: a for a in card.proposed_alternatives}
 
     # 1. Identity: all rows, before anything is refused.
     seen = view(claims, alternatives, participant_plan, statements)
     unit_of = {path: u.key for u in seen.topology.index.units for path in u.parents}
-    states = {frozenset((r.a, r.b)): r.state for r in seen.topology.relations}
+    pairs = {frozenset((r.a, r.b)): r.state for r in seen.topology.relations}
 
     # A mark describes the estimate, so it holds for all its reports.
     marked = defaultdict(set)
@@ -293,7 +372,7 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
             marked[unit_of[p.path]].add(marks[p.reference].state)
 
     def related(a, b):
-        return states[frozenset((a, b))]
+        return pairs[frozenset((a, b))]
 
     def target(cv, alternative):
         if not alternative:
@@ -307,36 +386,55 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
     background = {place for place, _, cl, alt in places if cl and not alt and rules_v4._is_pure_background(cl)}
 
     # 2. Applicability, every row against its own target.
-    decisions, readings, checked = [], defaultdict(list), []
+    decisions, admitted, checked = [], defaultdict(list), []
+    fields, waiting, used = [], defaultdict(dict), set()
+
+    def states_of(path, cv, record, ref):
+        used.add((cv.id, ref))
+        found = field_state.resolve(record, read.get(cv.id, {}).get(ref))
+        fields.append(Fields(path, cv.id, found))
+        return found
+
+    def wait(place, unit, record, status):
+        """A row that cannot be checked yet still stands before the ones it may displace."""
+        info = plan.get(participants.reference(record))
+        rank = info.priority if info else 0
+        order = ("technical", "undecided", "reference")
+        old = waiting[place].get(unit)
+        if old is None or (order.index(status.outcome), rank) < (order.index(old[0].outcome), old[1]):
+            waiting[place][unit] = (status, rank)
+
     for place, cv, claim, alt in places:
         for side in SIDES:
             for i, record in enumerate(getattr(cv, side)):
                 path = f"{place}.{side}[{i}]"
-                result = (_check(record, side, claim, alternative=alt) if claim
-                          else ("refused", side, record, "no_target_claim", ()))
-                checked.append((place, cv, claim, alt, path, side, record, result))
+                states = states_of(path, cv, record, participants.reference(record))
+                result = (_check_fields(record, side, claim, states, plan, alternative=alt) if claim
+                          else ("refused", side, record, "no_target_claim", (), ()))
+                checked.append((place, cv, claim, alt, path, side, record, states, result))
     # The stage filter needs the papers admitted on the links above the outcome, hence a second reading.
-    upstream = {res[2].record_id for place, _, cl, alt, _, _, _, res in checked
+    upstream = {res[2].record_id for place, _, cl, alt, _, _, _, _, res in checked
                 if cl and not alt and place not in background and cl.role != "outcome" and cl.link != "outcome"
                 and (res[0] == "admitted" or res[3] == "stage_filter")}
-    for place, cv, claim, alt, path, side, record, result in checked:
+    for place, cv, claim, alt, path, side, record, states, result in checked:
         if claim and not alt:
-            result = _check(record, side, claim, upstream=upstream)
-        state, at, kept, reason, details = result
+            result = _check_fields(record, side, claim, states, plan, upstream=upstream)
+        state, at, kept, reason, details, questions = result
         if state == "admitted":
-            readings[place].append(_Reading(path, at, kept))
-        elif _silent(record, reason, plan):
-            readings[place].append(_Reading(path, "no_stance", record.model_copy(deep=True)))
+            admitted[place].append(_Reading(path, at, kept))
+        elif state == "refused" and _silent(kept, reason, plan):
+            admitted[place].append(_Reading(path, "no_stance", kept.model_copy(deep=True)))
         else:
-            questions = details if state == "undecided" else ()
             decisions.append(Decision(path, cv.id, unit_of[path], "applicability", state, reason,
-                                      details=() if questions else details, questions=questions))
+                                      details=details, questions=questions))
+            if reason in ("needs_recovery", "open_question", "no_information"):
+                wait(place, unit_of[path], record, _Status(state, reason, questions=questions))
 
     votes = []
 
     def choose(place, cv):
         groups = defaultdict(list)
-        for r in readings[place]:
+        for r in admitted[place]:
             ref = participants.reference(r.record)
             info = plan.get(ref) or participants.Assignment(source_ref=ref or "unattributed",
                                                             observation="unmapped:" + unit_of[r.path.split(" -> ")[0]])
@@ -344,7 +442,7 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
         for rows in groups.values():
             rows.sort(key=lambda x: (x[0].side == "no_stance", x[1].order, x[0].path))
         candidates = {u: _Candidate(rows, frozenset(marked[u])) for u, rows in groups.items()}
-        status = _select(candidates, related)
+        status = _select(candidates, related, {u: w for u, w in waiting[place].items() if u not in candidates})
         for u, c in candidates.items():
             for n, (r, _) in enumerate(c.entries):
                 s = status[u] if not n or status[u].reason == "extraction_conflict" else _Status("repeat", "one_observation")
@@ -364,7 +462,7 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
     for place, cv, _, _ in places:
         if place not in background:
             continue
-        for r in [r for r in readings[place] if r.side == "evidence"]:
+        for r in [r for r in admitted[place] if r.side == "evidence"]:
             checks = applicability.Checks()
             empty = [ClaimVerification(id=cid) for cid in outcomes]
             rules_v4._route_background_null_trials_to_outcome(
@@ -375,8 +473,19 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
                     copied = copied.model_copy(deep=True)
                     copied._gate_eligible = False
                     routes.append(Route(r.path, out.id, "routed"))
-                    readings[outcomes[out.id]].append(_Reading(f"{r.path} -> {out.id}", "counterevidence", copied,
-                                                               chosen[place][unit_of[r.path]]))
+                    path, unit, goal = f"{r.path} -> {out.id}", unit_of[r.path], outcomes[out.id]
+                    ref = participants.reference(copied)
+                    own = any(unit_of[x.path] == unit for x in admitted[goal] if x.routed_from is None)
+                    # Fields of the row were read against the background, so they say nothing here.
+                    states = states_of(path, out, None, ref)
+                    if not own and (refusal := _check_copy(states)):
+                        state, reason, details, questions = refusal
+                        decisions.append(Decision(path, out.id, unit, "applicability", state, reason,
+                                                  details=details, questions=questions))
+                        if state != "refused":
+                            wait(goal, unit, copied, _Status(state, reason, questions=questions))
+                        continue
+                    admitted[goal].append(_Reading(path, "counterevidence", copied, chosen[place][unit]))
 
     # 5. Everything else, copies included.
     for place, cv, _, _ in places:
@@ -384,4 +493,7 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
             choose(place, cv)
     return Assembly(seen, tuple(sorted(decisions, key=lambda d: d.path)), tuple(sorted(routes, key=lambda r: (r.path, r.claim_id))),
                     tuple(sorted(votes, key=lambda v: v.path)),
-                    tuple(sorted(marks.keys() - {p.reference for p in seen.places})), tuple(claims), tuple(alternatives.items()))
+                    tuple(sorted(marks.keys() - {p.reference for p in seen.places})),
+                    tuple(sorted(fields, key=lambda f: f.path)),
+                    tuple(sorted({(c, r) for c, rows in read.items() for r in rows} - used)),
+                    tuple(claims), tuple(alternatives.items()))

@@ -7,13 +7,13 @@ from unittest.mock import patch
 import pytest
 
 from hyparena.card.models import Claim, ClaimVerification
-from hyparena.scoring import combined, participants, rules_v3, rules_v32, rules_v4, rules_v5
+from hyparena.scoring import combined, field_state, participants, rules_v3, rules_v32, rules_v4, rules_v5
 from hyparena.tools import compounds
 from scripts.validation import combined_order_grid as grid
 
 STEP = grid.load()
 CASES = grid.manifest(STEP)
-REAL_CHECK, REAL_VIEW = combined._check, combined.view
+REAL_CHECK, REAL_VIEW, REAL_FIELD = combined._check, combined.view, field_state._one
 
 
 @pytest.fixture(autouse=True)
@@ -23,8 +23,14 @@ def offline():
 
 
 def test_manifest_is_complete():
-    limits = STEP["acceptance"]
-    assert len(CASES) == limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
+    limits, new = STEP["acceptance"], STEP["state_limits"]
+    assert new["earlier"] == limits["cases"] + limits["from_revision_1"] + limits["mirrored"] + limits["neighbour_grid"]
+    assert len(CASES) == new["earlier"] + new["cases"] + new["mirrored"]
+
+
+@pytest.mark.parametrize("kind", STEP["refused_inputs"])
+def test_refused_reading(kind):
+    assert grid.refused(kind)
 
 
 @pytest.mark.parametrize("name", CASES)
@@ -117,7 +123,45 @@ def _unbar(label):
     return build
 
 
+def _field_rule(rule):
+    def build(*args):
+        with patch.object(field_state, "_one", lambda *a: rule(REAL_FIELD(*a), *a)):
+            return combined.assemble(*args)
+    return build
+
+
+def _match(s, *_):
+    best = dict(grid.READ_FOR_OUTCOME)[s.field]
+    return s if s.state == "known" else replace(s, state="known", value=best, relation="match", origin="recovered", attested=True)
+
+
+def _any_search(s, name, record, reading):
+    if s.state == "technical" and reading and any(a.field == name and a.outcome == "no_information" for a in reading.attempts):
+        return replace(s, state="no_information")
+    return s
+
+
+def _recovered_wins(s, name, record, reading):
+    if s.state != "conflict":
+        return s
+    value = next(a.value for a in reading.attempts if a.field == name and a.value)
+    return replace(s, state="known", value=value, origin="recovered", attested=True)
+
+
+def _as(outcome, *kinds, side=None):
+    return _rewrite(lambda d, _: replace(d, outcome=outcome) if d.outcome in kinds and side in (None, d.side) else None)
+
+
 WRONG = {
+    "absent_as_exact": _field_rule(_match),
+    "absent_as_difference": _as("refused", "technical", "reference"),
+    "failure_as_absence": _as("reference", "technical"),
+    "one_search_is_enough": _field_rule(_any_search),
+    "background_match_carried_by_d6": _patched(_check_copy=lambda states: None),
+    "recovered_value_wins": _field_rule(_recovered_wins),
+    "only_minus_checked": _patched(_check_fields=lambda record, side, claim, states, plan, _real=combined._check_fields, **kw: (
+        _admit(record, side) + ((),) if side == "evidence" else _real(record, side, claim, states, plan, **kw))),
+    "reference_lost": _as("refused", "reference"),
     "indirect_null_refused": _patched(_check=_null_refused),
     "d6_exempt_from_precision": _rewrite(lambda d, _: replace(d, outcome="vote", reason="", questions=(), by=())
                                          if " -> " in d.path and "null_precision" in d.questions else None),
@@ -205,6 +249,37 @@ def test_marks_need_a_source_and_unused_ones_are_listed():
     assert result.unmatched_marks == ("PMID:1",) and result.undecided
 
 
+def test_technical_rows_and_default_exact_block_the_handoff():
+    for name in ("missing_key", "said_unknown", "d6_not_read", "unattested_exact"):
+        with pytest.raises(ValueError, match="To recover"):
+            run(name)[1].verifications()
+    # A reference is no obstacle and no vote.
+    _, result, _ = run("reference_beside_vote")
+    claims, _ = result.verifications()
+    assert len(claims[0].counterevidence) == len(result.references) == 1
+
+
+def test_recovered_value_stays_out_of_the_input():
+    args, result, _ = run("recovered_match")
+    (vote,) = result.votes
+    assert vote.record.qualifiers_match["intervention_match"] == "exact"
+    assert all("intervention_match" not in r.qualifiers_match for r in grid.rows_of(args).values())
+    state = result.fields[0].states[0]
+    assert (state.origin, state.problem, state.sources) == ("recovered", "missing", ("s1",))
+
+
+def test_unused_readings_are_listed():
+    args, _ = grid.inputs(STEP, CASES["all_given"])
+    args[6]["c1"]["PMID:1"] = {}
+    assert combined.assemble(*args).unmatched_readings == (("c1", "PMID:1"),)
+
+
+def test_without_readings_no_exact_is_taken_on_trust():
+    args, _ = grid.inputs(STEP, CASES["K1_without_b"])
+    result = combined.assemble(*args[:6])
+    assert len(result.votes) == len(result.unattested) == 2
+
+
 def test_paper_of_a_link_above_is_no_outcome_prior():
     """The existing stage filter is applied, and named."""
     args, _ = grid.inputs(STEP, CASES["K2_known_b"])
@@ -266,3 +341,5 @@ def test_not_a_policy_and_computes_nothing():
              and re.search(r"scoring\.combined|hyparena\.scoring import [^\n]*\bcombined\b|from \. import [^\n]*\bcombined\b",
                            p.read_text(encoding="utf-8"))]
     assert users == []
+    states = [p.name for p in package.rglob("*.py") if "field_state" in p.read_text(encoding="utf-8")]
+    assert states == ["combined.py"]
