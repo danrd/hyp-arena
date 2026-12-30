@@ -4,7 +4,7 @@ identity -> applicability on the target claim -> background selection -> D6 ->
 selection on the other claims. Stops before weights and gates, and no engine
 module calls it. Whatever the agreed rules do not settle is `undecided` and
 blocks the handoff. Contract: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml
-to -r10.yaml.
+to -r11.yaml.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from collections import defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from itertools import combinations
+import re
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
@@ -85,6 +86,7 @@ class Assembly:
     unmatched_readings: tuple[tuple[str, str], ...] = ()   # (claim, reference) without a row or copy
     unmatched_criticality: tuple[str, ...] = ()            # claims without a verification
     overruled_marks: tuple[tuple[str, str], ...] = ()      # (claim, field) wrongly called not essential, without effect
+    insufficient: frozenset[str] = frozenset()             # units with an external mark of insufficient precision
     _claims: tuple[ClaimVerification, ...] = field(repr=False, default=())
     _alternatives: tuple[tuple[str, ClaimVerification], ...] = field(repr=False, default=())
 
@@ -113,6 +115,15 @@ class Assembly:
         exact = {f.path for f in self.fields for s in f.states
                  if s.field == "intervention" and s.value == "exact" and not s.attested}
         return tuple(v.path for v in self.votes if v.path in exact)
+
+    def row(self, path: str) -> EvidenceRecord:
+        """Private copy of an input row as it was read, with recovered values and without unresolved ones."""
+        place, side, index = re.fullmatch(r"(.+)\.(\w+)\[(\d+)\]", path).groups()
+        places = {f"claims[{i}]": cv for i, cv in enumerate(self._claims)}
+        places |= {f"alternatives[{name}]": cv for name, cv in self._alternatives}
+        states = next((f.states for f in self.fields if f.path == path), ())
+        return field_state.fill(getattr(places[place], side)[int(index)],
+                                {s.field: s.value for s in states if s.state != "known" or s.origin == "recovered"})
 
     def verifications(self) -> tuple[list[ClaimVerification], dict[str, ClaimVerification]]:
         """Voting rows in the form the engine reads. An open question never becomes a silent choice."""
@@ -520,4 +531,5 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
                     tuple(sorted(fields, key=lambda f: f.path)),
                     tuple(sorted({(c, r) for c, rows in read.items() for r in rows} - used)),
                     tuple(sorted(needs.keys() - {cv.id for _, cv, _, _ in places})), field_state.overruled(needs),
+                    frozenset(u for u, states in marked.items() if "insufficient" in states),
                     tuple(claims), tuple(alternatives.items()))

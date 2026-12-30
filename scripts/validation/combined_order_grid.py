@@ -174,6 +174,8 @@ def record(step, name, mirror=False, prefix="97"):
         data["flags"] = ["retracted"]
     elif base == "unknown_comparison":
         data.update(comparison="unknown", cohort_or_trial_id="")
+    elif base == "unknown_with_id":
+        data.update(comparison="unknown", cohort_or_trial_id="", reports_trial=f"NCT{studies[0]:08d}")
     elif base in ("other_outcome", "refused_report", "bad_background"):
         data["outcome_match"] = "other"
     elif base == "mouse":
