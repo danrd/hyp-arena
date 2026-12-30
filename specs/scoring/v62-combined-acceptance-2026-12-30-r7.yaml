@@ -1,0 +1,147 @@
+id: v62-combined-acceptance-2026-12-30-r7
+date: "2026-12-30"
+revision: 7
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 6, which stay as frozen. Separate states of unknown applicability, written before the code.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml, sha256: f9e69ffa27b435d20ab20b34210e7f0ab97ca11e75d18a6d2e86f9263e5bb0a4}
+baseline: 182b7bfab1bc4ae0964862f4ea877fe29528a2aa
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies, reader, everything in revisions 4 to 6 not named here]
+
+decision:
+  separate: "Missing information and a technical failure are different states."
+  technical: "Empty or invalid field, failed extraction or schema: diagnose and recover from the source if it allows."
+  absence: "Absence of information is confirmed only after a reasonable attempt to match on the available data."
+  reference: "Only without any clue the record is kept as a reference: no contribution to the main score, no automatic exact."
+
+assembly_changes:
+  module: hyparena/scoring/field_state.py
+  fields: [intervention, outcome, species, population, comparator]
+  states:
+    known: "A valid value: match, differs or not_applicable (n/a, the claim does not fix it). Existing rules decide what it means."
+    technical: "No usable value. Problems: missing, empty, invalid, extraction_failed, schema_error, not_read_for_target."
+    unconfirmed: "The reading says unknown, but nothing shows that the available sources were searched."
+    no_information: "No value, and every available source was searched for this field without a clue."
+    clue: "An attempt found partial information that does not settle the field."
+    conflict: "Two different values from the record, its reading or the attempts."
+  input: >
+    Optional readings by claim and record reference: per field given (with an optional value) or a problem, the list of
+    available sources, the attempts. An attempt has a field, a source and one outcome: value, clue, no_information,
+    failed. A value or clue names its place in the source. The assembly performs no attempt itself.
+  rows:
+    order: "conflict-free known fields go to the existing checks with recovered values on a private copy."
+    definite: "A row refused even with the best possible values of its unresolved fields stays refused. No recovery is asked."
+    technical: "Any technical or unconfirmed field: outcome technical, reason needs_recovery."
+    undecided: "Otherwise a clue: partial_applicability. A conflict: conflicting_applicability."
+    reference: "Otherwise, all unresolved fields without information: outcome reference. Record, links and searched sources are listed."
+    symmetry: "Same rule on both sides, for claims, background and alternatives."
+  d6: >
+    Match fields of a copy are never taken from the background. The copy needs a reading for the outcome claim, else every
+    field is technical, not_read_for_target. It passes with the same outcome, exact, class or same_class intervention and no
+    context field `no`. If the same estimate has its own usable reading on the outcome, the copy only repeats it.
+  unattested_exact: >
+    The reader writes exact when the answer was absent. An exact without a reading that it was given is listed and blocks
+    the handoff. The vote itself is shown.
+  selection:
+    pending_recovery: "Overlap or unknown relation with a better or equal row that awaits recovery. Not a question of method."
+    reference_target: "Confirmed overlap with a better reference. May the other estimate speak instead? Open."
+    otherwise: "A reference has no effect on other rows."
+  handoff: "Also refused while a row is technical. References do not block it."
+  open: [partial_applicability, conflicting_applicability, reference_target]
+  # Earlier cases: every field given, population yes. Every D6 copy is read for the outcome: exact, same, yes, yes, yes.
+  earlier_cases: all_fields_given
+  records:
+    other_report: [minus, direct, rct, "null", 160, 1, oa, [A], 0]
+  # record: raw values in the row, null = key absent. reading: per place. {field: problem | value}, given is the default.
+  # unread: no reading at all. searched: {source: outcome} for one field, a value as {value: x}. Expected details as field:state[:problem].
+  cases:
+    all_given: {outcome: [a160], vote: {outcome: [a160]}}
+    missing_key: {outcome: [a160], record: {a160: {intervention: null}}, technical: {outcome: {a160: ["intervention:technical:missing"]}}}
+    defaulted_exact: {outcome: [a160], reading: {outcome: {a160: {intervention: missing}}},
+                      technical: {outcome: {a160: ["intervention:technical:missing"]}}}
+    empty_value: {outcome: [a160], record: {a160: {population: ""}}, technical: {outcome: {a160: ["population:technical:empty"]}}}
+    invalid_value: {outcome: [a160], record: {a160: {species: maybe}}, technical: {outcome: {a160: ["species:technical:invalid"]}}}
+    failed_extraction: {outcome: [a160], reading: {outcome: {a160: {outcome: extraction_failed}}},
+                        technical: {outcome: {a160: ["outcome:technical:extraction_failed"]}}}
+    failed_schema: {outcome: [a160], reading: {outcome: {a160: {population: schema_error}}},
+                    technical: {outcome: {a160: ["population:technical:schema_error"]}}}
+    said_unknown: {outcome: [a160], record: {a160: {population: unknown}}, technical: {outcome: {a160: ["population:unconfirmed"]}}}
+    not_fixed_by_claim: {outcome: [a160], record: {a160: {population: n/a}}, vote: {outcome: [a160]}}
+    recovered_match: {outcome: [a160], record: {a160: {intervention: null}}, searched: {outcome: {a160: {intervention: {s1: {value: exact}}}}},
+                      vote: {outcome: [a160]}}
+    recovered_difference: {outcome: [a160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: {value: "no"}}}}},
+                           refused: {outcome: {a160: transfer_not_verified}}}
+    recovered_other_outcome: {outcome: [a160], record: {a160: {outcome: ""}}, searched: {outcome: {a160: {outcome: {s1: {value: other}}}}},
+                              refused: {outcome: {a160: other_outcome}}}
+    no_information: {outcome: [a160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: no_information, s2: no_information}}}},
+                     reference: {outcome: {a160: ["population:no_information"]}}, sources: {a160: [s1, s2]}, studies: {a160: [1]}}
+    unknown_confirmed: {outcome: [a160], record: {a160: {population: unknown}}, searched: {outcome: {a160: {population: {s1: no_information}}}},
+                        reference: {outcome: {a160: ["population:no_information"]}}, sources: {a160: [s1]}}
+    partly_searched: {outcome: [a160], record: {a160: {population: null}}, available: [s1, s2],
+                      searched: {outcome: {a160: {population: {s1: no_information}}}}, technical: {outcome: {a160: ["population:technical:missing"]}}}
+    failed_attempt: {outcome: [a160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: failed}}}},
+                     technical: {outcome: {a160: ["population:technical:missing"]}}}
+    clue_only: {outcome: [a160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: clue, s2: no_information}}}},
+                undecided: {outcome: {a160: [partial_applicability]}}}
+    attempts_disagree: {outcome: [a160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: {value: "yes"}, s2: {value: "no"}}}}},
+                        undecided: {outcome: {a160: [conflicting_applicability]}}}
+    source_against_record: {outcome: [a160], searched: {outcome: {a160: {intervention: {s1: {value: other}}}}},
+                            undecided: {outcome: {a160: [conflicting_applicability]}}}
+    one_absent_one_broken: {outcome: [a160], record: {a160: {population: null, species: null}},
+                            searched: {outcome: {a160: {population: {s1: no_information}}}},
+                            technical: {outcome: {a160: ["species:technical:missing", "population:no_information"]}}}
+    unattested_exact: {outcome: [a160], unread: {outcome: [a160]}, vote: {outcome: [a160]}, unattested: [a160]}
+    definite_refusal: {outcome: [retracted20], record: {retracted20: {intervention: null}}, refused: {outcome: {retracted20: unusable}}}
+    transfer_missing_control: {outcome: [ind_null], marks: {ind_null: informative}, record: {ind_null: {comparator: null}},
+                               technical: {outcome: {ind_null: ["comparator:technical:missing"]}}}
+    reference_beside_vote: {outcome: [a160, c160], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: no_information}}}},
+                            vote: {outcome: [c160]}, reference: {outcome: {a160: ["population:no_information"]}}}
+    broken_better_target: {outcome: [a160, secondary], record: {a160: {intervention: null}},
+                           technical: {outcome: {a160: ["intervention:technical:missing"]}}, undecided: {outcome: {secondary: [pending_recovery]}}}
+    reference_better_target: {outcome: [a160, secondary], record: {a160: {population: null}}, searched: {outcome: {a160: {population: {s1: no_information}}}},
+                              reference: {outcome: {a160: ["population:no_information"]}}, undecided: {outcome: {secondary: [reference_target]}}}
+    other_report_complete: {outcome: [a160, other_report], record: {a160: {intervention: null}}, vote: {outcome: [other_report]},
+                            technical: {outcome: {a160: ["intervention:technical:missing"]}}}
+    alternative_missing: {alternative: [a160], record: {a160: {intervention: null}}, technical: {alternative: {a160: ["intervention:technical:missing"]}}}
+    silent_missing: {outcome: [target_unread], record: {target_unread: {intervention: null}},
+                     technical: {outcome: {target_unread: ["intervention:technical:missing"]}}}
+    # D6, not mirrored: the route carries nulls only.
+    d6_not_read: {background: ["n80@d6"], unread: {outcome: ["n80@d6"]}, marks: {"n80@d6": informative}, vote: {background: ["n80@d6"]}, mirror: false,
+                  technical: {outcome: {"n80@d6": ["intervention:technical:not_read_for_target", "outcome:technical:not_read_for_target",
+                    "species:technical:not_read_for_target", "population:technical:not_read_for_target", "comparator:technical:not_read_for_target"]}}}
+    d6_read: {background: ["n80@d6"], marks: {"n80@d6": informative}, vote: {outcome: ["n80@d6"], background: ["n80@d6"]},
+              barred: {outcome: {"n80@d6": [indirect]}}, mirror: false}
+    d6_other_outcome: {background: ["n80@d6"], reading: {outcome: {"n80@d6": {outcome: other}}}, marks: {"n80@d6": informative}, vote: {background: ["n80@d6"]},
+                       refused: {outcome: {"n80@d6": other_outcome}}, mirror: false}
+    d6_other_population: {background: ["n80@d6"], reading: {outcome: {"n80@d6": {population: "no"}}}, marks: {"n80@d6": informative},
+                          vote: {background: ["n80@d6"]}, refused: {outcome: {"n80@d6": transfer_not_verified}}, mirror: false}
+    d6_recovered: {background: ["n80@d6"], reading: {outcome: {"n80@d6": {population: missing}}}, marks: {"n80@d6": informative},
+                   searched: {outcome: {"n80@d6": {population: {s1: {value: "yes"}}}}}, vote: {outcome: ["n80@d6"], background: ["n80@d6"]},
+                   barred: {outcome: {"n80@d6": [indirect]}}, mirror: false}
+    d6_no_information: {background: ["n80@d6"], reading: {outcome: {"n80@d6": {population: missing}}}, marks: {"n80@d6": informative},
+                        searched: {outcome: {"n80@d6": {population: {s1: no_information}}}}, vote: {background: ["n80@d6"]},
+                        reference: {outcome: {"n80@d6": ["population:no_information"]}}, mirror: false}
+    d6_repeats_own: {outcome: [n80], background: ["n80@d6"], unread: {outcome: ["n80@d6"]}, vote: {outcome: [n80], background: ["n80@d6"]}, mirror: false}
+  refused_inputs: [value_without_place, source_not_listed, unknown_field, invalid_recovered_value, value_with_problem, empty_source]
+  acceptance: {earlier: 108, cases: 36, mirrored: 29, refused_inputs: 6, allowed_failures: 0}
+  must_catch:
+    absent_as_exact: [missing_key, defaulted_exact, no_information, missing_key/mirror]
+    absent_as_difference: [missing_key, transfer_missing_control, no_information]
+    failure_as_absence: [missing_key, failed_attempt, failed_extraction]
+    one_search_is_enough: [partly_searched]
+    background_match_carried_by_d6: [d6_not_read, d6_other_outcome]
+    recovered_value_wins: [source_against_record]
+    only_minus_checked: [missing_key/mirror]
+    reference_lost: [no_information]
+  limits: >
+    States and bookkeeping on invented rows. No source is read, no recovery is performed. Which sources make an attempt
+    reasonable for real records is not decided: here it is the list the caller gives. The reader is unchanged and still loses
+    the difference between an absent, an unknown and an invalid answer.
