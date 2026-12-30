@@ -1,0 +1,95 @@
+id: v62-combined-acceptance-2026-12-30-r9
+date: "2026-12-30"
+revision: 9
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revisions 1 to 8, which stay as frozen. Fields that are always essential, written before the code.
+amends:
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r2.yaml, sha256: 480c06d08a24d7656aa831a1d8554913029068f93c09699e606e1f31208ba10e}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r3.yaml, sha256: bf6fc5a826a367045eefe9272ec813bf91e76fadd8d29eb417931f2ec299429b}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r4.yaml, sha256: 5ea18b74f2596655db7f08d1be7758a020ca04c53e1edc90c9b5b41872e67823}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r5.yaml, sha256: cc35933a837e04459cc983a403e46139a141b7fc3d46115aa21adbce9a8e9751}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r6.yaml, sha256: f9e69ffa27b435d20ab20b34210e7f0ab97ca11e75d18a6d2e86f9263e5bb0a4}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r7.yaml, sha256: 90002197ad125f4c006599b152ec5267d102c0d8cd9867f22300dbf3dbe9fbb5}
+  - {file: specs/scoring/v62-combined-acceptance-2026-12-30-r8.yaml, sha256: d2a62b46d9c77fc5184f758a0116a3fa1c2976217a8e901a211615183255e1de}
+baseline: 6df463454959988a44512d36e42bb448b0ce84fb
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+unchanged: [thresholds, weights, gate, safety, default_policy, old_policies, reader, everything in revisions 4 to 8 not named here]
+
+decision: "Intervention and outcome are always essential for the claim, without exceptions."
+
+assembly_changes:
+  rules:
+    always_essential: [intervention, outcome]
+    unmarked: "A confirmed absence in either field makes the row a reference. No mark is needed, criticality is not asked."
+    wrong_mark: "not_essential for either field has no effect and is listed in overruled_marks with claim and field. The result is the one without the mark."
+    never_a_gap: "Neither field appears in the gaps of a vote."
+    as_before: "Failures, unconfirmed unknowns, clues, conflicts and known differences keep their states. The unknown value stays empty."
+  closed: [core_field_criticality]
+  still_open: [transfer_criticality, criticality]
+  # Two cases of revision 8 left this open. Their expectation is replaced.
+  replaced:
+    core_outcome: {reference: {outcome: {a160: ["outcome:no_information"]}}, overruled: {outcome: [outcome]}}
+    core_intervention: {reference: {outcome: {a160: ["intervention:no_information"]}}, overruled: {outcome: [intervention]}}
+  # Keys as in revisions 7 and 8. overruled: by place.
+  cases:
+    unmarked_intervention: {outcome: [a160], none: {a160: [intervention]}, reference: {outcome: {a160: ["intervention:no_information"]}},
+                            sources: {a160: [s1]}, studies: {a160: [1]}}
+    unmarked_outcome: {outcome: [a160], none: {a160: [outcome]}, reference: {outcome: {a160: ["outcome:no_information"]}},
+                       sources: {a160: [s1]}, studies: {a160: [1]}}
+    both_wrong: {outcome: [a160], none: {a160: [intervention, outcome]}, critical: {outcome: {intervention: not_essential, outcome: not_essential}},
+                 reference: {outcome: {a160: ["intervention:no_information", "outcome:no_information"]}}, overruled: {outcome: [intervention, outcome]}}
+    wrong_beside_valid: {outcome: [a160], none: {a160: [outcome, population]}, critical: {outcome: {outcome: not_essential, population: not_essential}},
+                         reference: {outcome: {a160: ["outcome:no_information", "population:no_information"]}}, overruled: {outcome: [outcome]}}
+    wrong_beside_undetermined: {outcome: [a160], none: {a160: [intervention, population]}, critical: {outcome: {intervention: not_essential}},
+                                reference: {outcome: {a160: ["intervention:no_information", "population:no_information"]}}, overruled: {outcome: [intervention]}}
+    wrong_on_match: {outcome: [a160], critical: {outcome: {intervention: not_essential, outcome: not_essential}}, vote: {outcome: [a160]},
+                     overruled: {outcome: [intervention, outcome]}}
+    wrong_on_other_outcome: {outcome: [a160], record: {a160: {outcome: other}}, critical: {outcome: {outcome: not_essential}},
+                             refused: {outcome: {a160: other_outcome}}, overruled: {outcome: [outcome]}}
+    wrong_on_other_intervention: {outcome: [a160], record: {a160: {intervention: other}}, critical: {outcome: {intervention: not_essential}},
+                                  refused: {outcome: {a160: transfer_not_verified}}, overruled: {outcome: [intervention]}}
+    difference_beside_unknown_intervention: {outcome: [a160], record: {a160: {outcome: other}}, none: {a160: [intervention]},
+                                             critical: {outcome: {intervention: not_essential}}, refused: {outcome: {a160: other_outcome}},
+                                             overruled: {outcome: [intervention]}}
+    difference_beside_unknown_outcome: {outcome: [a160], record: {a160: {intervention: other}}, none: {a160: [outcome]},
+                                        critical: {outcome: {outcome: not_essential}}, refused: {outcome: {a160: transfer_not_verified}},
+                                        overruled: {outcome: [outcome]}}
+    wrong_on_failed_intervention: {outcome: [a160], record: {a160: {intervention: null}}, critical: {outcome: {intervention: not_essential}},
+                                   technical: {outcome: {a160: ["intervention:technical:missing"]}}, overruled: {outcome: [intervention]}}
+    wrong_on_failed_outcome: {outcome: [a160], reading: {outcome: {a160: {outcome: extraction_failed}}}, critical: {outcome: {outcome: not_essential}},
+                              technical: {outcome: {a160: ["outcome:technical:extraction_failed"]}}, overruled: {outcome: [outcome]}}
+    wrong_on_clue: {outcome: [a160], record: {a160: {intervention: null}}, searched: {outcome: {a160: {intervention: {s1: clue}}}},
+                    critical: {outcome: {intervention: not_essential}}, undecided: {outcome: {a160: [partial_applicability]}},
+                    overruled: {outcome: [intervention]}}
+    wrong_on_alternative: {alternative: [a160], none: {a160: [outcome]}, critical: {alternative: {outcome: not_essential}},
+                           reference: {alternative: {a160: ["outcome:no_information"]}}, overruled: {alternative: [outcome]}}
+    wrong_on_background: {background: [a160], none: {a160: [intervention]}, critical: {background: {intervention: not_essential}},
+                          reference: {background: {a160: ["intervention:no_information"]}}, overruled: {background: [intervention]}}
+    wrong_on_silent: {outcome: [target_unread], none: {target_unread: [intervention]}, critical: {outcome: {intervention: not_essential}},
+                      reference: {outcome: {target_unread: ["intervention:no_information"]}}, overruled: {outcome: [intervention]}}
+    complete_report_speaks: {outcome: [a160, other_report], none: {a160: [intervention]}, critical: {outcome: {intervention: not_essential}},
+                             vote: {outcome: [other_report]}, reference: {outcome: {a160: ["intervention:no_information"]}},
+                             overruled: {outcome: [intervention]}}
+    # D6, not mirrored.
+    d6_wrong_outcome: {background: ["n80@d6"], marks: {"n80@d6": informative}, none: {"n80@d6": [outcome]}, critical: {outcome: {outcome: not_essential}},
+                       vote: {background: ["n80@d6"]}, reference: {outcome: {"n80@d6": ["outcome:no_information"]}},
+                       overruled: {outcome: [outcome]}, mirror: false}
+    d6_wrong_intervention: {background: ["n80@d6"], marks: {"n80@d6": informative}, none: {"n80@d6": [intervention]},
+                            critical: {outcome: {intervention: not_essential}}, vote: {background: ["n80@d6"]},
+                            reference: {outcome: {"n80@d6": ["intervention:no_information"]}}, overruled: {outcome: [intervention]}, mirror: false}
+    d6_wrong_on_other_outcome: {background: ["n80@d6"], reading: {outcome: {"n80@d6": {outcome: other}}}, marks: {"n80@d6": informative},
+                                critical: {outcome: {outcome: not_essential}}, vote: {background: ["n80@d6"]},
+                                refused: {outcome: {"n80@d6": other_outcome}}, overruled: {outcome: [outcome]}, mirror: false}
+  acceptance: {earlier: 227, cases: 20, mirrored: 17, allowed_failures: 0}
+  must_catch:
+    core_mark_obeyed: [core_outcome, core_intervention, both_wrong, d6_wrong_outcome]
+    core_left_open: [unmarked_intervention, unmarked_outcome, core_outcome]
+    core_unknown_as_match: [unmarked_intervention, unmarked_outcome]
+    core_mark_excuses_difference: [wrong_on_other_outcome, wrong_on_other_intervention]
+    core_mark_excuses_failure: [wrong_on_failed_intervention, wrong_on_failed_outcome]
+    core_only_for_minus: [unmarked_intervention/mirror, core_outcome/mirror]
+    wrong_mark_unreported: [wrong_on_match, core_outcome]
+  limits: "Invented marks and rows. Who marks the other fields, and transfer_criticality, stay open."
