@@ -1,0 +1,127 @@
+id: v62-combined-acceptance-2026-12-30-r2
+date: "2026-12-30"
+revision: 2
+stage: scoring
+status: planned
+spec: docs/spec/method-evolution.md#v62-i
+# Read on top of revision 1. Everything not named under changes stays as frozen there.
+amends: {file: specs/scoring/v62-combined-acceptance-2026-12-30.yaml, sha256: c409961d383ecbbd1e7ab21a89edd51d69e59d602640e1055e873ee9f30a3326,
+         commit: aa453ca975bc863685169c9e566f1b05bc982a0b}
+baseline: 00772453bf1a4fca6d5f89d79f5f3d5dae5ae743
+execution: {synthetic: true, offline: true, model_calls: 0, paid_calls: 0, scoring: false}
+
+# Decided by Daniil on 30.12.2026, before the code and tests of this revision.
+decisions:
+  multiple_study_ids: >
+    Keep every confirmed link of a record to its registered studies, both when it names two. The same record or
+    estimate has exactly one contribution. Double counting is critically inadmissible. Unclear identity stays unclear.
+  precision_symmetry: >
+    Insufficient precision weakens a result regardless of its sign. Thresholds and the amount of weakening are not
+    approved, so no number, formula or engine behaviour changes here.
+changes:
+  F1_identity.two_ids:
+    retained: [[two_ids]]                  # was [[], [two_ids]]
+    study_ids: [NCT00000001, NCT00000002]
+    gate: [pass, filtered]                 # the decision does not address the gate
+    open: {gate: [multiple_study_ids]}
+  open_questions:
+    multiple_study_ids: "Links and the single contribution are decided. Only the role of such a record in the gate stays open."
+    inconclusive_null_weight: >
+      Replaced by precision_weakening. How much does insufficient precision weaken a direct result, including to zero,
+      and from which threshold? The answer must be the same function for both signs.
+  semantics.active_singletons: >
+    The exemption covers direct rows of either sign whose interval does not settle the target, not only minus rows.
+  invariant_added: "Later stages: rows mirrored in sign with mirrored target and interval are weakened equally. Amount undecided."
+unchanged: [thresholds, weights, default_policy, safety, old_policies, other_open_questions]
+
+# ---------------------------------------------------------------- independent technical part of stage 1
+# Identifiers, original references, provenance and unambiguous repeats. No sign, effect, N, weight or gate.
+# Not connected to rules_v5. P1a keeps its frozen id_conflict behaviour.
+identity_step:
+  module: hyparena/normalization/record_links.py
+  runner: scripts/validation/record_links_grid.py
+  rules:
+    identifiers: "Existing key(registry, raw), whole field or each item of an explicit ; or , list with a valid item. No repair."
+    provenance: "Every raw identifier stays verbatim with its row path, field, normalized value or refusal and rule."
+    one_unit: >
+      Merge rows only by an explicit shared observation label, the same publication and explicit result reference, or
+      the same publication, reference and content. Identifier fields never prevent a merge. Links are united.
+    no_merge: "A shared study ID, study name, publication without result reference or similar text never merges estimates."
+    pairs: "linked = a shared valid study ID. Otherwise unknown. Disjointness is never reported: it needs explicit membership."
+    not_transitive: "Two units linked to a third one are not thereby linked to each other."
+    contributions: "One per unit. The index by study is for lookup and must not be summed."
+  # row: [record_id, result_ref, observation, identifiers by field, content]. All invented.
+  rows:
+    both_fields: [PMID:96000001, "", "", {cohort_or_trial_id: NCT00000001, reports_trial: NCT00000002}, alpha]
+    both_in_list: [PMID:96000001, "", "", {cohort_or_trial_id: "NCT00000001; ISRCTN00000002"}, alpha]
+    partial_list: [PMID:96000001, "", "", {cohort_or_trial_id: "NCT00000001; the SYNTH trial"}, alpha]
+    same_twice: [PMID:96000001, "", "", {cohort_or_trial_id: NCT00000001, reports_trial: " CT.gov: nct 00000001 "}, alpha]
+    first_only: [PMID:96000001, "", "", {cohort_or_trial_id: NCT00000001}, alpha]
+    second_only: [PMID:96000001, "", "", {reports_trial: NCT00000002}, alpha]
+    prefix_variant: ["pmid: 96000001", "", "", {cohort_or_trial_id: NCT00000001}, alpha]
+    other_first: [PMID:96000002, "", "", {reports_trial: nct00000001}, beta]
+    other_second: [PMID:96000003, "", "", {cohort_or_trial_id: NCT00000002}, gamma]
+    labelled: [PMID:96000001, "", o1, {cohort_or_trial_id: NCT00000001}, alpha]
+    labelled_report: [PMID:96000004, "", o1, {cohort_or_trial_id: NCT00000002}, delta]
+    labelled_other: [PMID:96000001, "", o2, {cohort_or_trial_id: NCT00000001}, alpha]
+    isrctn_upper: [PMID:96000005, "", "", {cohort_or_trial_id: ISRCTN00000002}, epsilon]
+    isrctn_lower: [PMID:96000006, "", "", {reports_trial: isrctn00000002}, zeta]
+    name_a: [PMID:96000007, "", "", {reports_trial: the SYNTH trial}, eta]
+    name_b: [PMID:96000008, "", "", {cohort_or_trial_id: The Synth Trial}, theta]
+    short_id: [PMID:96000009, "", "", {cohort_or_trial_id: NCT0000001}, iota]
+    no_id_a: [PMID:96000010, "", "", {}, kappa]
+    no_id_b: [PMID:96000011, "", "", {}, kappa]
+    result_1: [PMID:96000012, table 1 row 1, "", {cohort_or_trial_id: NCT00000003}, lambda]
+    result_1_reread: [PMID:96000012, table 1 row 1, "", {cohort_or_trial_id: NCT00000003}, mu]
+    result_2: [PMID:96000012, table 1 row 2, "", {cohort_or_trial_id: NCT00000003}, nu]
+    snippet_a: [PMID:96000013, "", "", {}, xi]
+    snippet_b: [PMID:96000013, "", "", {}, omicron]
+  # units = partition of the listed rows. ids and flags follow the order of units.
+  # pairs = [unit, unit, state, basis], every pair of units is listed.
+  cases:
+    two_links: {rows: [both_fields], units: [[both_fields]], ids: [[NCT00000001, NCT00000002]]}
+    two_links_in_list: {rows: [both_in_list], units: [[both_in_list]], ids: [[ISRCTN00000002, NCT00000001]]}
+    partial_list: {rows: [partial_list], units: [[partial_list]], ids: [[NCT00000001]], unresolved: [the SYNTH trial]}
+    one_id_two_fields: {rows: [same_twice], units: [[same_twice]], ids: [[NCT00000001]]}
+    copies_with_different_ids: {rows: [first_only, second_only], units: [[first_only, second_only]], ids: [[NCT00000001, NCT00000002]]}
+    publication_prefix: {rows: [first_only, prefix_variant], units: [[first_only, prefix_variant]], ids: [[NCT00000001]]}
+    link_through_third: {rows: [both_fields, other_first, other_second], units: [[both_fields], [other_first], [other_second]],
+                         ids: [[NCT00000001, NCT00000002], [NCT00000001], [NCT00000002]],
+                         pairs: [[0, 1, linked, [NCT00000001]], [0, 2, linked, [NCT00000002]], [1, 2, unknown, []]]}
+    labelled_reports: {rows: [labelled, labelled_report], units: [[labelled, labelled_report]], ids: [[NCT00000001, NCT00000002]],
+                       flags: [[content_differs]]}
+    unlabelled_reports: {rows: [first_only, other_first], units: [[first_only], [other_first]], ids: [[NCT00000001], [NCT00000001]],
+                         pairs: [[0, 1, linked, [NCT00000001]]]}
+    different_ids: {rows: [first_only, other_second], units: [[first_only], [other_second]], ids: [[NCT00000001], [NCT00000002]],
+                    pairs: [[0, 1, unknown, []]]}
+    case_variant: {rows: [isrctn_upper, isrctn_lower], units: [[isrctn_upper], [isrctn_lower]], ids: [[ISRCTN00000002], [ISRCTN00000002]],
+                   pairs: [[0, 1, linked, [ISRCTN00000002]]]}
+    same_name: {rows: [name_a, name_b], units: [[name_a], [name_b]], ids: [[], []], pairs: [[0, 1, unknown, [same_unverified_text]]],
+                unresolved: [the SYNTH trial, The Synth Trial]}
+    malformed_not_repaired: {rows: [first_only, short_id], units: [[first_only], [short_id]], ids: [[NCT00000001], []],
+                             pairs: [[0, 1, unknown, []]], unresolved: [NCT0000001]}
+    no_identifiers: {rows: [no_id_a, no_id_b], units: [[no_id_a], [no_id_b]], ids: [[], []], pairs: [[0, 1, unknown, []]]}
+    two_results: {rows: [result_1, result_2], units: [[result_1], [result_2]], ids: [[NCT00000003], [NCT00000003]],
+                  pairs: [[0, 1, linked, [NCT00000003, same_publication]]]}
+    one_result_two_readings: {rows: [result_1, result_1_reread], units: [[result_1, result_1_reread]], ids: [[NCT00000003]],
+                              flags: [[content_differs]]}
+    two_snippets: {rows: [snippet_a, snippet_b], units: [[snippet_a], [snippet_b]], ids: [[], []],
+                   pairs: [[0, 1, unknown, [same_publication]]]}
+    contradictory_labels: {rows: [labelled, labelled_other], units: [[labelled, labelled_other]], ids: [[NCT00000001]],
+                           flags: [[label_conflict]]}
+  refused_inputs: [repeated_path, placeholder_observation, placeholder_result_ref, non_string_identifier, empty_record_id]
+  checks:
+    orders: "Every permutation of rows: identical serialized index."
+    copies: [2, 5]          # extra exact copies of every row under new paths: same units, ids, flags and pairs
+    replay: "Second call is byte-identical, input unchanged."
+    renaming: "Consistent renaming of publications and observation labels keeps partition, ids, flags and pairs."
+    conservation: "Each path in exactly one unit, number of contributions equals number of units."
+    raw: "Each non-empty raw identifier occurs verbatim with its path and field."
+  acceptance: {cases: 18, refused_inputs: 5, allowed_failures: 0}
+  must_catch: >
+    A count per study ID instead of per unit (two_links), merging by study ID (unlabelled_reports), connected
+    components over IDs (link_through_third), dropping a record with two IDs (two_links), a merge key that contains
+    the identifiers (copies_with_different_ids).
+  limits: >
+    Part of stage 1 only. No participant membership, three-state overlap, connection to records of the engine,
+    applicability, vote or gate. Valid syntax does not prove that a study exists or that the record belongs to it.
