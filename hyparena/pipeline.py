@@ -115,13 +115,30 @@ def _extra(card: HypothesisCard, as_of: Optional[str] = None) -> dict:
     return out
 
 
+PIPELINE_POLICIES = ("legacy", "v62_candidate")
+
+
+def _resolve_policy(cfg: dict, override: Optional[str]) -> str:
+    configured = cfg.get("policy_id", "legacy")
+    if configured not in PIPELINE_POLICIES:
+        raise ValueError(f"Unsupported pipeline policy_id: {configured!r}")
+    selected = configured if override is None else override
+    if selected not in PIPELINE_POLICIES:
+        raise ValueError(f"Unsupported pipeline policy_id: {selected!r}")
+    if selected == "v62_candidate" and cfg.get("method") != "v5":
+        raise ValueError("v62_candidate requires method: v5")
+    return selected
+
+
 def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v2.yaml", fake: bool = False,
         as_of: Optional[str] = None, K: int = 10000, k_top: int = 3, max_calls: int = 400, workers: int = 4,
         normalizer_family: str = "google", on_stage=lambda msg: None, expert=None,
         verifiers: Optional[list[str]] = None, cards: Optional[list[Optional[dict]]] = None,
         check_alternatives: bool = True, dedup: bool = True, informativeness: bool = False,
-        spec: Optional[str] = None, llm_client: Optional[GuardedClient] = None) -> dict:
-    """`spec`: a committed file in specs/ fixed before the run (hyparena/prespec.py); its hash goes into the meta, and a
+        spec: Optional[str] = None, llm_client: Optional[GuardedClient] = None,
+        policy_id: Optional[str] = None) -> dict:
+    """`policy_id` overrides the YAML setting. Only method v5 supports the opt-in v62_candidate.
+    `spec`: a committed file in specs/ fixed before the run (hyparena/prespec.py); its hash goes into the meta, and a
     parameter that differs from the spec stops the run. `expert`: path to an expert file (hyparena/scoring/expert.py) or an ExpertLayer. `verifiers`: the families
     that verify (default: every family of the config). `cards`: declared cards from an earlier run, one per
     text (None where normalization failed); the normalizer is then skipped, so a change of the verifier is
@@ -130,9 +147,15 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
     that duplicates an earlier one (spec 8b) is not verified and gets the outcome `duplicate`.
     `llm_client`: optional preconfigured client with the same `max_calls` and explicitly selected verifier families."""
     from hyparena import prespec
-    iset = ind.set_hash(ind.INDICATORS, load_profiles())
+    cfg_extra = yaml.safe_load(Path(config).read_text()) or {}
+    policy_id = _resolve_policy(cfg_extra, policy_id)
+    if policy_id == "v62_candidate":
+        from hyparena.scoring import v62_candidate
+        iset = ind.set_hash(v62_candidate.candidate_indicators(), v62_candidate.candidate_profiles())
+    else:
+        iset = ind.set_hash(ind.INDICATORS, load_profiles())
     spec_entry = prespec.begin(spec, {"as_of": as_of, "K": K, "k_top": k_top, "max_calls": max_calls,
-                                      "indicators_sha256": iset}) if spec else None
+                                      "indicators_sha256": iset, "policy_id": policy_id}) if spec else None
     started = time.time()
     layer = expert if isinstance(expert, ex.ExpertLayer) else ex.load(expert)
     origins = ["external"] * len(texts) + ["expert"] * len(layer.hypotheses)
@@ -143,7 +166,6 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
         if fake or not verifiers or llm_client.max_calls != max_calls:
             raise ValueError("custom client requires explicit verifiers, the run's call cap, and fake=False")
         client, families = llm_client, list(dict.fromkeys([normalizer_family, *verifiers]))
-    cfg_extra = yaml.safe_load(Path(config).read_text()) or {}
     sources = None
     source_http = None
     if cfg_extra.get("external_sources") and not fake:
@@ -200,7 +222,7 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
         result = _run_body(
             texts=texts, origins=origins, cards=cards, families=families, writer=writer, verifiers=verifiers,
             normalizer_family=normalizer_family, client=client, config=config, cfg_extra=cfg_extra,
-            search_mode=search_mode, method=method, v3_like=v3_like, v4_or_v5=v4_or_v5, medcpt_top_k=medcpt_top_k,
+            search_mode=search_mode, method=method, policy_id=policy_id, v3_like=v3_like, v4_or_v5=v4_or_v5, medcpt_top_k=medcpt_top_k,
             norm_version=norm_version, legacy=legacy, norm_runs=norm_runs, verify_version=verify_version,
             proposal_version=proposal_version, impl_version=impl_version, novelty_version=novelty_version,
             cross_link=cross_link, sources=sources, source_http=source_http, layer=layer, as_of=as_of,
@@ -224,11 +246,17 @@ def run(texts: list[str], writer: str = "unknown", config: str = "configs/runs/v
 
 def _run_body(
     *, texts, origins, cards, families, writer, verifiers, normalizer_family, client, config, cfg_extra,
-    search_mode, method, v3_like, v4_or_v5, medcpt_top_k, norm_version, legacy, norm_runs, verify_version,
+    search_mode, method, policy_id, v3_like, v4_or_v5, medcpt_top_k, norm_version, legacy, norm_runs, verify_version,
     proposal_version, impl_version, novelty_version, cross_link, sources, source_http, layer, as_of,
     fake, K, k_top, dedup, check_alternatives, informativeness, workers, started, spec_entry, iset, on_stage,
 ) -> dict:
     from hyparena.scoring import rules as _rules
+    candidate = policy_id == "v62_candidate"
+    if candidate:
+        from dataclasses import asdict
+        from hyparena.scoring import v62_candidate
+        candidate_results = {}
+        candidate_cfg = v62_candidate.SmoothConfig()
     log: list = []
     checker = next((f for f in (verifiers or families) if f != writer), (verifiers or families)[0])
     pool = ThreadPoolExecutor(max_workers=workers)
@@ -361,11 +389,18 @@ def _run_body(
                 ).as_dict()
             elif method == "v5":
                 from hyparena.scoring import rules_v5
-                x["v5"] = rules_v5.evaluate(
+                score = rules_v5.evaluate(
                     card, x["verification"].claims, alt_ver,
                     implementation=x.get("implementation_readiness"),
                     as_of=as_of or "", experiment_text=x["text"],
-                ).as_dict()
+                    **({"policy_id": policy_id, "cfg": candidate_cfg, "include_sensitivity": True}
+                       if candidate else {}),
+                )
+                if candidate:
+                    candidate_results[card.id] = score
+                    x["v62_candidate"] = score.as_dict()
+                else:
+                    x["v5"] = score.as_dict()
         if sources is not None and hasattr(sources, "intervention_dossier"):
             dossier_trace: list[dict] = []
             try:
@@ -374,7 +409,7 @@ def _run_body(
                 x["external_dossier"] = dossier
             except Exception as exc:                      # noqa: BLE001 - external API trouble never fails a card
                 x["external_dossier"] = {"status": "error", "error": str(exc), "provenance": dossier_trace}
-        if v3_like and method == "v5" and not fake and novelty_version and novelty_version != "v34":
+        if method == "v5" and not candidate and not fake and novelty_version and novelty_version != "v34":
             from hyparena.novelty import novelty_v52 as _nv52
             vfam = (verifiers or families)[0] if (verifiers or families) else None
             ct_info = (x.get("external_dossier") or {}).get("ctgov") or {}
@@ -414,13 +449,18 @@ def _run_body(
                       "confidence": r.confidence, "meta": r.meta}
     gap = []
     if method == "v5":
-        from hyparena.novelty import novelty_v34 as _nv34
-        from hyparena.scoring import aspid_v3, v3_extra
+        if candidate:
+            v5_prof_objs = v62_candidate.candidate_profiles()
+            v5_specs = v62_candidate.candidate_indicators()
+            v5_ind_ids = [s.id for s in v5_specs]
+        else:
+            from hyparena.novelty import novelty_v34 as _nv34
+            from hyparena.scoring import aspid_v3, v3_extra
 
-        v5_prof_defs = aspid_v3.load(aspid_v3.PROFILES_V5)
-        v5_ind_ids: list[str] = list(dict.fromkeys(i for _, ids in v5_prof_defs.values() for i in ids))
-        v5_specs = [aspid_v3.SPECS[i] for i in v5_ind_ids]
-        v5_prof_objs = {n: p for n, (p, _) in v5_prof_defs.items()}
+            v5_prof_defs = aspid_v3.load(aspid_v3.PROFILES_V5)
+            v5_ind_ids = list(dict.fromkeys(i for _, ids in v5_prof_defs.values() for i in ids))
+            v5_specs = [aspid_v3.SPECS[i] for i in v5_ind_ids]
+            v5_prof_objs = {n: p for n, (p, _) in v5_prof_defs.items()}
         meta_profiles = {n: {"tiers": p.tiers, "version": p.version, "description": p.description}
                          for n, p in v5_prof_objs.items()}
         meta_indicators = [{"id": s.id, "kind": s.kind, "levels": list(s.levels), "bounds": list(s.bounds),
@@ -432,10 +472,19 @@ def _run_body(
         filtered_map: dict[str, str] = {}
         known_results_list: list[str] = []
         for x in items:
-            if "outcome" in x or "v5" not in x:
+            if "outcome" in x:
                 continue
             card = x["card"]
             cid = card.id
+            if candidate:
+                score = candidate_results[cid]
+                x["indicators"] = {key: axis.mu for key, axis in score.axes.items()}
+                x["outcome"] = "ranked" if score.gate == "pass" else "filtered"
+                if score.gate != "pass":
+                    filtered_map[cid] = score.gate_reason or "filtered"
+                continue
+            if "v5" not in x:
+                continue
             v5d = x["v5"]
             ex_v5 = v3_extra.extras(
                 card,
@@ -472,13 +521,16 @@ def _run_body(
                 x["outcome"] = "ranked"
 
         ranked_objs = {}
-        for pname in v5_prof_defs:
-            r_obj = aspid_v3.rank_v5(v5_inputs, pname, K=K, seed=0, k_top=k_top)
+        for pname in v5_prof_objs:
+            if candidate:
+                r_obj = v62_candidate.rank_candidate(candidate_results, pname, K=K, seed=0, k_top=k_top)
+            else:
+                r_obj = aspid_v3.rank_v5(v5_inputs, pname, K=K, seed=0, k_top=k_top)
             if r_obj is not None:
                 ranked_objs[pname] = r_obj
         profiles = {name: view(r) for name, r in ranked_objs.items()}
         autonomous = dict(profiles)
-        passed_ids = [cid for cid, (v5d, _) in v5_inputs.items() if v5d.get("gate") == "pass"]
+        passed_ids = [x["card"].id for x in items if x.get("outcome") == "ranked"]
         robust_ids = (
             sorted(h for h in passed_ids if all(r.p_topk.get(h, 0.0) >= 0.5 for r in ranked_objs.values()))
             if ranked_objs else []
@@ -539,6 +591,7 @@ def _run_body(
                        **({"v3": x["v3"], "v3_alternatives": x.get("v3_alternatives", {})} if "v3" in x else {}),
                        **({"v4": x["v4"]} if "v4" in x else {}),
                        **({"v5": x["v5"]} if "v5" in x else {}),
+                       **({"v62_candidate": x["v62_candidate"]} if "v62_candidate" in x else {}),
                        **({"novelty_v52": x["novelty_v52"]} if "novelty_v52" in x else {}),
                        **({"external_dossier": x["external_dossier"]} if "external_dossier" in x else {}),
                        **({"paper_outcomes": x["paper_outcomes"]} if "paper_outcomes" in x else {}),
@@ -551,6 +604,21 @@ def _run_body(
             "expert_skipped": expert_skipped,
             "filtered": filtered_map, "known_results": known_results_list,
             "calls": log}
+    if candidate:
+        from hyparena.reports.uncertainty_report import build_uncertainty_json
+        settings = {
+            "policy_id": policy_id, "method_version": v62_candidate.VERSION,
+            "K": K, "seed": 0, "k_top": k_top, "as_of": as_of,
+            "normalize_version": norm_version if cards is None else None,
+            "cards_reused": cards is not None, "verify_version": verify_version,
+            "smooth_config": asdict(candidate_cfg), "include_sensitivity": True,
+            "indicators_sha256": iset, "fake": fake,
+        }
+        result["meta"].update(settings)
+        result["v62_uncertainty"] = build_uncertainty_json(
+            candidate_results, profiles, meta=settings,
+            titles={x["card"].id: x["text"] for x in items if "v62_candidate" in x},
+        )
     from hyparena.reports.usage import summarize as _usage
     result["usage"] = _usage(log)                       # calls, tokens, seconds and USD per stage (configs/runs/prices.yaml)
     result["top_distinct"] = diversity.top_distinct(result, result["proximity"])
@@ -704,6 +772,8 @@ def main() -> None:
     ap.add_argument("--paste", required=True, help="text file with hypotheses (numbered or separated by blank lines)")
     ap.add_argument("--writer", default="unknown")
     ap.add_argument("--config", default="configs/runs/v2.yaml")
+    ap.add_argument("--policy-id", choices=PIPELINE_POLICIES, help="override YAML policy_id (default: legacy)")
+    ap.add_argument("--uncertainty-html", type=Path, help="write a standalone v62_candidate report")
     ap.add_argument("--normalizer-family", default="google")
     ap.add_argument("--fake", action="store_true")
     ap.add_argument("--as-of", default=None)
@@ -717,14 +787,27 @@ def main() -> None:
     ap.add_argument("--spec", default=None, help="committed spec in specs/ fixed before the run (hash goes into the meta)")
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
+    try:
+        policy_id = _resolve_policy(yaml.safe_load(Path(args.config).read_text()) or {}, args.policy_id)
+    except ValueError as exc:
+        ap.error(str(exc))
+    if args.uncertainty_html:
+        if policy_id != "v62_candidate":
+            ap.error("--uncertainty-html requires v62_candidate")
+        if args.uncertainty_html.resolve() == Path(args.out).resolve():
+            ap.error("--uncertainty-html and --out must be different paths")
     texts = split_hypotheses(Path(args.paste).read_text(encoding="utf-8"))
     res = run(texts, args.writer, args.config, args.fake, args.as_of, args.K, args.k_top, args.max_calls,
               normalizer_family=args.normalizer_family, on_stage=lambda m: print(m, flush=True), expert=args.expert,
               verifiers=args.verifiers.split(",") if args.verifiers else None, informativeness=args.informativeness,
               cards=[x["card"] for x in json.loads(Path(args.cards_from).read_text())["items"]] if args.cards_from else None,
-              spec=args.spec)
+              spec=args.spec, policy_id=policy_id)
     Path(args.out).parent.mkdir(parents=True, exist_ok=True)
     Path(args.out).write_text(json.dumps(res, ensure_ascii=False, indent=1, default=str))
+    if args.uncertainty_html:
+        from hyparena.reports.uncertainty_report import render_uncertainty_html
+        args.uncertainty_html.parent.mkdir(parents=True, exist_ok=True)
+        args.uncertainty_html.write_text(render_uncertainty_html(res["v62_uncertainty"]), encoding="utf-8")
     if res["meta"].get("knowledge"):
         from hyparena.search.knowledge import hand_over
         print("handed over:", hand_over(Path(args.out)), flush=True)

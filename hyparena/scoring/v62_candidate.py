@@ -1155,6 +1155,18 @@ def leave_one_unit_out_sensitivity(
     return res.sensitivity
 
 
+def candidate_profiles() -> dict[str, aspid.Profile]:
+    """Expose the exact ranking tiers for run metadata and prespec checks."""
+    return {
+        name: aspid.Profile(name=f"candidate_{name}", version=VERSION, tiers=copy.deepcopy(tiers))
+        for name, tiers in smooth_v62._SMOOTH_PROFILE_TIERS.items()
+    }
+
+
+def candidate_indicators() -> list[aspid.IndicatorSpec]:
+    return list(smooth_v62._SMOOTH_SPECS.values())
+
+
 def rank_candidate(
     results: Mapping[str, CandidateResult],
     profile: str,
@@ -1164,9 +1176,8 @@ def rank_candidate(
     k_top: int = 5,
 ) -> Optional[aspid.AggregationResult]:
     """Rank `CandidateResult` objects using native `(lo, hi)` interval sampling in `aspid.aggregate`."""
-    tiers = smooth_v62._SMOOTH_PROFILE_TIERS[profile]
-    ids = [ind for tier in tiers for ind in tier]
-    prof = aspid.Profile(name=f"candidate_{profile}", version=VERSION, tiers=tiers)
+    prof = candidate_profiles()[profile]
+    ids = [ind for tier in prof.tiers for ind in tier]
     vals: dict[str, dict[str, object]] = {}
     for unit, res in results.items():
         if res.gate != "pass":

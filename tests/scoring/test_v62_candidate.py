@@ -559,7 +559,7 @@ def test_candidate_is_opt_in_via_rules_v5_and_isolated_from_legacy():
     assert isinstance(via_v5, v62_candidate.CandidateResult)
     assert via_v5.as_dict() == direct.as_dict()
 
-    # Only rules_v5.py (opt-in dispatch) may reference v62_candidate inside hyparena/
+    # Only the opt-in dispatch and pipeline may use the candidate.
     package = Path(v62_candidate.__file__).parents[1]
     users = [
         p.name
@@ -567,4 +567,4 @@ def test_candidate_is_opt_in_via_rules_v5_and_isolated_from_legacy():
         if p.name != "v62_candidate.py"
         and re.search(r"scoring\.v62_candidate|\bv62_candidate\b", p.read_text(encoding="utf-8"))
     ]
-    assert users == ["rules_v5.py"]
+    assert sorted(users) == ["pipeline.py", "rules_v5.py"]
