@@ -218,8 +218,25 @@ def evaluate(
     separate_unknown: bool = False,
     choice: tuple[str, str] | None = None,
     search_log: dict | None = None,
+    **v62_kwargs,
 ) -> V5Result:
-    """Legacy by default. Both v62a (applicability) and participants (P1b) build on P1a separately."""
+    """Legacy by default. Opt-in policies: `identity_only`, `participants`, `v62a`, and `v62_candidate`."""
+    if policy_id == "v62_candidate":
+        if separate_unknown or choice is not None or search_log is not None:
+            raise ValueError("separate_unknown, choice and search_log are not used by v62_candidate")
+        from hyparena.scoring import v62_candidate
+        return v62_candidate.evaluate_candidate(
+            card,
+            ver_claims,
+            alt_verifications,
+            implementation=implementation,
+            as_of=as_of,
+            experiment_text=experiment_text,
+            participant_plan=participant_plan,
+            **v62_kwargs,
+        )
+    if v62_kwargs:
+        raise TypeError(f"Unexpected keyword arguments for policy {policy_id!r}: {sorted(v62_kwargs)}")
     checks = applicability.Checks() if policy_id == applicability.POLICY else None
     raw_claims = ver_claims
     if search_log is not None and checks is None:

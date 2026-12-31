@@ -541,11 +541,25 @@ def test_gate_3a_no_null_pooling_and_3c_asymmetric_gap_role_and_3b_multi_study()
     assert "multi_study_not_excluded:c1" in r_3b_strict.warnings
 
 
-def test_candidate_is_strictly_isolated_from_production_policies():
-    card = _card()
-    with pytest.raises(ValueError, match="Unknown scoring policy"):
-        rules_v5.evaluate(card, [], policy_id="v62_candidate")
+def test_candidate_is_opt_in_via_rules_v5_and_isolated_from_legacy():
+    from unittest.mock import patch
 
+    card = _card()
+    rec = _rec("PMID:9501", trial="NCT00009501", n_total=120)
+    cv = ClaimVerification(id="c1", evidence=[rec])
+
+    # Default legacy policy NEVER invokes v62_candidate
+    with patch.object(v62_candidate, "evaluate_candidate", side_effect=AssertionError("must not run in legacy")):
+        leg = rules_v5.evaluate(card, [cv])
+    assert leg.gate == "pass"
+
+    # Explicit opt-in policy_id="v62_candidate" dispatches cleanly and matches direct call
+    via_v5 = rules_v5.evaluate(card, [cv], policy_id="v62_candidate")
+    direct = v62_candidate.evaluate_candidate(card, [cv])
+    assert isinstance(via_v5, v62_candidate.CandidateResult)
+    assert via_v5.as_dict() == direct.as_dict()
+
+    # Only rules_v5.py (opt-in dispatch) may reference v62_candidate inside hyparena/
     package = Path(v62_candidate.__file__).parents[1]
     users = [
         p.name
@@ -553,4 +567,4 @@ def test_candidate_is_strictly_isolated_from_production_policies():
         if p.name != "v62_candidate.py"
         and re.search(r"scoring\.v62_candidate|\bv62_candidate\b", p.read_text(encoding="utf-8"))
     ]
-    assert users == []
+    assert users == ["rules_v5.py"]

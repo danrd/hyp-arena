@@ -717,6 +717,9 @@ def verify_claim(client, family: str, avoid: frozenset, claim, card: HypothesisC
             continue                                      # never keep a quote that is not in the source
         review = pubmed.is_review(a)
         qm, match_states = _extract_match_fields(r)
+        result_ref = _text(r.get("result_ref"))
+        if result_ref:
+            match_states["result_ref"] = result_ref[:80]
         qm = _context_match(qm, claim, card, quote)
         prog = r.get("program") or ""
         rec = EvidenceRecord(

@@ -28,7 +28,7 @@ from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, Hypot
 from hyparena.normalization.group_topology import Statement
 from hyparena.reading import implementation as impl_mod
 from hyparena.scoring import combined, exclusion, field_state
-from hyparena.scoring import aspid, rules_v3 as r3, rules_v32 as r32, rules_v4, smooth_v62, v3_extra
+from hyparena.scoring import aspid, participants, rules_v3 as r3, rules_v32 as r32, rules_v4, smooth_v62, v3_extra
 from hyparena.scoring.smooth_v62 import AxisEstimate, SmoothConfig, _clamp
 
 POLICY = "v62_candidate"
@@ -813,9 +813,47 @@ def evaluate_candidate(
         warnings.append(f"shared_unit_across_links:{u_key[:12]}")
 
     # 4. Layer 1 strict exclusion evaluation (margins + estimates + necessity + balance warnings)
+    # Auto-read verified v25 CI intervals (`effect_numbers`) and v21 card `premise_necessity` when not overridden
+    eff_estimates = dict(estimates or {})
+    for p in assembly.view.places:
+        if p.path.startswith("alternatives[") or p.reference in eff_estimates:
+            continue
+        rec = assembly.row(p.path)
+        nums = rec.effect_numbers or {}
+        if all(nums.get(k) for k in ("ci_low", "ci_high", "ci_scale", "ci_orientation")):
+            scale = str(nums["ci_scale"]).strip().lower()
+            orient = str(nums["ci_orientation"]).strip().lower()
+            kind = "ratio" if scale in ("ratio", "hr", "or", "rr") else "difference"
+            try:
+                lo_f = float(str(nums["ci_low"]).replace("−", "-"))
+                hi_f = float(str(nums["ci_high"]).replace("−", "-"))
+            except ValueError:
+                continue
+            if lo_f <= hi_f and (kind != "ratio" or lo_f > 0.0) and orient in ("forward", "reverse"):
+                eff_estimates[p.reference] = {
+                    "lower": str(lo_f),
+                    "upper": str(hi_f),
+                    "orientation": orient,
+                    "measure": scale,
+                    "kind": kind,
+                    "source_ref": f"record:{p.reference}:effect_numbers",
+                }
+
+    eff_necessity = dict(necessity or {})
+    for cl in bg_claims:
+        if cl.id in eff_necessity:
+            continue
+        pn = str((cl.qualifiers or {}).get("premise_necessity") or "").strip().lower()
+        pn_span = str((cl.qualifiers or {}).get("premise_necessity_span") or cl.source_span or "").strip()
+        if pn in ("necessary", "not_necessary") and pn_span:
+            eff_necessity[cl.id] = {
+                "state": pn,
+                "source_ref": f"card:{cl.id}:premise_necessity",
+            }
+
     eff_margins = dict(margins or {})
     default_margin_claims: set[str] = set()
-    if cfg.default_margin_smd is not None and estimates:
+    if cfg.default_margin_smd is not None and eff_estimates:
         for cl in [*bg_claims, *chain_claims]:
             if cl.id not in eff_margins:
                 eff_margins[cl.id] = {
@@ -830,8 +868,8 @@ def evaluate_candidate(
         c_copy,
         assembly,
         margins=eff_margins or None,
-        estimates=estimates,
-        necessity=necessity,
+        estimates=eff_estimates or None,
+        necessity=eff_necessity or None,
         balance=balance_for_exclusion,
     )
     findings_by_claim: dict[str, list[exclusion.Finding]] = defaultdict(list)

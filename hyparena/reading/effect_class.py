@@ -297,6 +297,15 @@ def clean_numbers(numbers, source: str) -> dict[str, str]:
     for k in ("unit", "ratio_kind"):
         if isinstance(numbers.get(k), str) and numbers[k].strip() and out:
             out[k] = numbers[k].strip()[:40]
+    if "ci_low" in out and "ci_high" in out:
+        for k, allowed in (
+            ("ci_level", {"90%", "95%", "99%"}),
+            ("ci_scale", {"smd", "difference", "ratio", "hr", "or", "rr", "percent"}),
+            ("ci_orientation", {"forward", "reverse"}),
+        ):
+            val = str(numbers.get(k) or "").strip().lower()
+            if val in allowed:
+                out[k] = val
     return out
 
 
