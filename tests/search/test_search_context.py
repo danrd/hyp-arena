@@ -12,6 +12,10 @@ CARD = HypothesisCard.model_validate({
 
 
 def _seen(monkeypatch):
+    from hyparena.search import search_vocab
+
+    # Only the context sent to the query writer is under test.
+    monkeypatch.setattr(search_vocab, "mesh_terms", lambda *a, **kw: [])
     seen = {}
 
     def fake_ask(client, **k):
