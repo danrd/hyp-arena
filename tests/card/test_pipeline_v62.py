@@ -108,6 +108,13 @@ def test_candidate_config_cli_and_repeat_match_direct_interval_rank(cli, monkeyp
         hyp = report["hyps"][card.id]
         assert hyp["gate"] == score.gate
         assert hyp["sensitivity"]["n_units_tested"] == 2
+        trace = hyp["layer1_summary"]["decision_trace"]
+        assert trace["balanced"] and trace["n_inputs"] == sum(trace["counts"].values()) == 2
+        assert trace["n_copies"] == 0 and all(row["reference"] for row in trace["rows"])
+        link = hyp["links"]["c1"]
+        for key in ("F", "A"):
+            assert f"[{link[key + '_lo']:.4f}, {link[key + '_hi']:.4f}]" in html
+    assert 'data-section="decision-trace"' in html and "seed=0" in html
     assert set(run["ranking"]["funding"]["order"]) == {"H-0001", "H-0003"}
     assert run["filtered"] == {"H-0002": "unsafe_protocol"}
     assert report["hyps"]["H-0002"]["aspid"] == {}

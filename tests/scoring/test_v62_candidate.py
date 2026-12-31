@@ -265,6 +265,16 @@ def test_exclusion_gate_and_safety_gate_integration():
     assert res_blocked.gate == "pass"
     assert any("blocked_by_direct_plus:c1" in w for w in res_blocked.warnings)
 
+    from hyparena.reports.uncertainty_report import build_uncertainty_json, render_uncertainty_html
+    payload = build_uncertainty_json({"H": res_blocked})
+    entry = payload["hyps"]["H"]["layer1_summary"]["exclusion_claims"][0]
+    assert entry["blocked"]
+    assert entry["blocking"] == [{"path": "claims[0].evidence[0]", "n_total": 120}]
+    assert entry["refuting"] == [{"path": "claims[0].counterevidence[0]", "n_total": 250}]
+    html = render_uncertainty_html(payload)
+    assert "N=120" in html and "N=250" in html
+    assert "blocked_by_direct_plus" in html
+
     # 4. Unsafe protocol stays hard-filtered independently
     unsafe_card = _card()
     unsafe_card.decisive_experiment.safety_flags = ["irreversible_no_ltfu"]
@@ -568,3 +578,38 @@ def test_candidate_is_opt_in_via_rules_v5_and_isolated_from_legacy():
         and re.search(r"scoring\.v62_candidate|\bv62_candidate\b", p.read_text(encoding="utf-8"))
     ]
     assert sorted(users) == ["pipeline.py", "rules_v5.py"]
+
+
+def test_decision_trace_reconciles_synthetic_grid_and_d6_copies():
+    from dataclasses import replace
+    from hyparena.scoring import combined
+    from scripts.validation import combined_order_grid as grid
+
+    step = grid.load()
+    cases = grid.manifest(step)
+    for name, case in cases.items():
+        args, _ = grid.inputs(step, case)
+        assembly = combined.assemble(*args)
+        trace = v62_candidate._decision_trace(assembly)
+        assert trace["balanced"], name
+        assert trace["n_inputs"] == len(grid.rows_of(args)), name
+        assert trace["n_inputs"] + trace["n_copies"] == sum(trace["counts"].values()), name
+        assert all(row["unit"] for row in trace["rows"])
+        assert [(r["path"], r["outcome"], r["reason"]) for r in trace["rows"]] == [
+            (d.path, d.outcome, d.reason) for d in assembly.decisions
+        ]
+
+    args, _ = grid.inputs(step, cases["d6_beside_disjoint"])
+    assembly = combined.assemble(*args)
+    score = v62_candidate.evaluate_candidate(*args[:3], participant_plan=args[3], statements=args[4],
+                                             precision=args[5], readings=args[6], criticality=args[7])
+    trace = score.layer1_summary["decision_trace"]
+    assert trace["n_copies"] == 1
+    copy, = [r for r in trace["rows"] if r["parent_path"]]
+    parent, = [r for r in trace["rows"] if r["path"] == copy["parent_path"]]
+    assert copy["unit"] == parent["unit"] and copy["reference"] == parent["reference"]
+    # Equal totals must not hide one lost row and one repeated decision.
+    a, b, *rest = assembly.decisions
+    broken = replace(assembly, decisions=(a, a, *rest))
+    bad = v62_candidate._decision_trace(broken)
+    assert not bad["balanced"] and bad["missing"] == [b.path] and bad["extra"] == [a.path]

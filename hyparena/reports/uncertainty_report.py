@@ -152,6 +152,65 @@ def build_uncertainty_json(
     }
 
 
+def _sample_sizes(findings: list[dict]) -> str:
+    return "<br>".join(
+        f'<code>{_esc(row["path"])}</code> N={_esc(row["n_total"]) if row.get("n_total") is not None else "?"}'
+        for row in findings
+    ) or "—"
+
+
+def _render_layer1(layer: Mapping[str, Any], links: Mapping[str, Any]) -> str:
+    """Present stored gate evidence and row decisions without reconstructing scores."""
+    parts = []
+    claims = layer.get("exclusion_claims") or []
+    if claims:
+        parts.append(
+            '<h4>' + _bi("Основания решения по тезисам", "Gate evidence by claim") + '</h4>'
+            '<table class="tbl"><thead><tr>'
+            f'<th>{_bi("Тезис", "Claim")}</th><th>F [lo, hi]</th><th>A [lo, hi]</th>'
+            f'<th>{_bi("Решение", "Decision")}</th>'
+            f'<th>{_bi("Прямой плюс", "Direct support")}</th>'
+            f'<th>{_bi("Опровержение", "Refutation")}</th></tr></thead><tbody>'
+        )
+        for claim in claims:
+            cid = claim["claim_id"]
+            link = links.get(cid, {})
+            bounds = []
+            for side in ("F", "A"):
+                lo, hi = link.get(side + "_lo"), link.get(side + "_hi")
+                bounds.append(f"[{lo:.4f}, {hi:.4f}]" if lo is not None and hi is not None else "—")
+            blocked = " · blocked_by_direct_plus" if claim.get("blocked") else ""
+            parts.append(
+                f'<tr><td>{_esc(cid)}</td><td>{bounds[0]}</td><td>{bounds[1]}</td>'
+                f'<td>{_esc(claim.get("outcome", ""))}{blocked}</td>'
+                f'<td>{_sample_sizes(claim.get("blocking") or [])}</td>'
+                f'<td>{_sample_sizes(claim.get("refuting") or [])}</td></tr>'
+            )
+        parts.append('</tbody></table>')
+    trace = layer.get("decision_trace")
+    if trace:
+        state = _bi("Учёт сходится", "Reconciled") if trace["balanced"] else _bi("Расхождение", "Mismatch")
+        counts = " · ".join(f'{_esc(key)}={_esc(n)}' for key, n in trace["counts"].items())
+        parts.append(
+            f'<details data-section="decision-trace"><summary>{state} · '
+            f'{_bi("Входы", "Inputs")}={_esc(trace["n_inputs"])} · D6={_esc(trace["n_copies"])} · {counts}</summary>'
+            '<table class="tbl"><thead><tr>'
+            f'<th>{_bi("Путь и источник", "Path and source")}</th>'
+            f'<th>{_bi("Тезис", "Claim")}</th><th>{_bi("Этап", "Stage")}</th>'
+            f'<th>{_bi("Решение", "Decision")}</th><th>{_bi("Причина и вопросы", "Reason and questions")}</th>'
+            '</tr></thead><tbody>'
+        )
+        for row in trace["rows"]:
+            reasons = [row["reason"], *row["details"], *row["questions"]]
+            parts.append(
+                f'<tr><td><code>{_esc(row["path"])}</code><br>{_esc(row["reference"] or "—")}</td>'
+                f'<td>{_esc(row["claim_id"])}</td><td>{_esc(row["stage"])}</td>'
+                f'<td>{_esc(row["outcome"])}</td><td>{_esc(", ".join(filter(None, reasons)) or "—")}</td></tr>'
+            )
+        parts.append('</tbody></table></details>')
+    return "\n".join(parts)
+
+
 def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[list[str]] = None) -> str:
     """Render a compact HTML card for one hypothesis showing `(mu, [lo, hi], ASPID std, 4 sources of u)`."""
     u_sum = hyp_data.get("uncertainty_summary") or {}
@@ -228,6 +287,8 @@ def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[
         parts.append('</tbody></table>')
 
     l1 = hyp_data.get("layer1_summary") or {}
+    if l1:
+        parts.append(_render_layer1(l1, hyp_data.get("links") or {}))
     shared = l1.get("shared_units_across_links") or {}
     if shared:
         shared_txt = "; ".join(f'{_esc(u[:12])} ({", ".join(_esc(c) for c in cids)})' for u, cids in shared.items())
@@ -240,12 +301,12 @@ def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[
     sens = hyp_data.get("sensitivity") or {}
     if sens.get("n_units_tested"):
         dep_badge = (
-            ' · <b>' + _bi("зависит от 1 исследования", "single-study dependent") + '</b>'
+            ' · <b>' + _bi("зависит от одного наблюдения", "single-unit dependent") + '</b>'
             if sens.get("single_unit_dependent") else ""
         )
         parts.append(
             '<p class="muted" data-flag="sensitivity" style="font-size:.82rem;margin-top:4px">'
-            + _bi("Чувствительность (снятие 1 наблюдения, T15): ", "Leave-one-unit-out sensitivity (T15): ")
+            + _bi("Снятие одного наблюдения · ", "Leave-one-unit-out sensitivity · ")
             + f'max |Δchain|={float(sens.get("max_abs_delta_chain_state", 0.0)):.3f}, '
             + f'max |ΔI|={float(sens.get("max_abs_delta_I", 0.0)):.3f}'
             + dep_badge
@@ -268,7 +329,7 @@ def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[
 _STANDALONE_CSS = """
 body{font-family:system-ui,-apple-system,sans-serif;max-width:1100px;margin:24px auto;padding:0 16px;color:#111827;background:#fafafa}
 h1,h2,h4{margin:0 0 10px 0}
-.card{background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:14px;margin-bottom:14px}
+.card{overflow-x:auto;background:#fff;border:1px solid #e5e7eb;border-radius:8px;padding:14px;margin-bottom:14px}
 .tbl{width:100%;border-collapse:collapse}
 .tbl th,.tbl td{border-bottom:1px solid #e5e7eb;padding:6px 8px;text-align:left;vertical-align:top}
 .tbl th{background:#f9fafb;font-weight:600}
@@ -297,6 +358,20 @@ def render_uncertainty_html(payload: Mapping[str, Any]) -> str:
         f'<h1>{_esc(title)}</h1>',
         f'<p class="muted">schema={_esc(payload.get("schema", ""))} · hypotheses={len(hyps)} · profiles={", ".join(_esc(p) for p in profiles) or "none"}</p>',
     ]
+
+    if meta.get("policy_id"):
+        settings = " · ".join(
+            f"{key}={_esc(meta[key])}" for key in ("policy_id", "method_version", "K", "seed", "k_top", "as_of",
+                                                 "verify_version", "normalize_version", "cards_reused", "fake")
+            if meta.get(key) is not None
+        )
+        out.append(f'<p class="muted">{settings}</p>')
+        out.append('<p>' + _bi(
+            "Границы отражают допустимые сценарии. Квантили и std описывают розыгрыши ASPID. "
+            "Эти интервалы не являются доверительными интервалами эффекта.",
+            "Bounds reflect admissible scenarios. Quantiles and std describe ASPID draws. "
+            "These intervals are not effect confidence intervals.",
+        ) + '</p>')
 
     for prof in profiles:
         p_ru, p_en = PROFILE_LABELS.get(prof, (prof, prof))

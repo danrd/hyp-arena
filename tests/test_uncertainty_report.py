@@ -214,3 +214,18 @@ def test_report_html_renders_optional_v62_uncertainty_and_keeps_legacy_clean():
     assert 'data-flag="shared-units"' in v62_html
     assert 'data-flag="sensitivity"' in v62_html
     assert "missing_n_total" in v62_html
+
+
+def test_unknown_sample_size_and_escaped_decision_paths():
+    layer = {
+        "exclusion_claims": [{
+            "claim_id": "c<&>", "blocked": True, "outcome": "not_excluded",
+            "blocking": [{"path": "plus<script>", "n_total": None}],
+            "refuting": [{"path": "minus", "n_total": 150}],
+        }]
+    }
+    payload = uncertainty_report.build_uncertainty_json({"H": {"layer1_summary": layer}})
+    html = uncertainty_report.render_uncertainty_html(payload)
+    assert "N=?" in html and "N=150" in html and "N=0" not in html
+    assert "plus&lt;script&gt;" in html and "c&lt;&amp;&gt;" in html
+    assert "<script>" not in html

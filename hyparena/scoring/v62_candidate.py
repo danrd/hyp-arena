@@ -18,7 +18,7 @@ Strictly isolated from production `rules_v5.evaluate` (`legacy`, `identity_only`
 from __future__ import annotations
 
 import copy
-from collections import defaultdict
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
 from typing import Any, Optional
@@ -654,6 +654,29 @@ def _candidate_informativeness(
     )
 
 
+def _decision_trace(assembly: combined.Assembly) -> dict[str, Any]:
+    """Reconcile original paths and actual D6 copies independently of the decision counts."""
+    sources = {place.path: place.reference for place in assembly.view.places}
+    copies = {f"{r.path} -> {r.claim_id}": r.path for r in assembly.routes if r.reason == "routed"}
+    expected = Counter(place.path for place in assembly.view.places)
+    expected.update(f"{r.path} -> {r.claim_id}" for r in assembly.routes if r.reason == "routed")
+    observed = Counter(d.path for d in assembly.decisions)
+    rows = []
+    for d in assembly.decisions:
+        parent = copies.get(d.path)
+        rows.append({**asdict(d), "parent_path": parent, "reference": sources.get(parent or d.path)})
+    return {
+        "n_inputs": len(assembly.view.places),
+        "n_copies": expected.total() - len(assembly.view.places),
+        "counts": dict(sorted(Counter(d.outcome for d in assembly.decisions).items())),
+        "balanced": observed == expected and all(n == 1 for n in observed.values()),
+        "missing": sorted((expected - observed).elements()),
+        "extra": sorted((observed - expected).elements()),
+        "rows": rows,
+        "routes": [asdict(r) for r in assembly.routes],
+    }
+
+
 def evaluate_candidate(
     card: HypothesisCard,
     ver_claims: list[ClaimVerification],
@@ -906,6 +929,8 @@ def evaluate_candidate(
             "layer1_outcome": cr.outcome,
             "questions": list(cr.questions),
             "blocked": res_blocked,
+            "blocking": [{"path": path, "n_total": n} for path, n in cr.blocking],
+            "refuting": [{"path": path, "n_total": n} for path, n in cr.refuting],
             "warnings": list(cr.warnings),
         })
 
@@ -991,6 +1016,7 @@ def evaluate_candidate(
         "n_multi_study_units": sum(1 for u in assembly.view.topology.index.units if len(u.study_ids) > 1),
         "shared_units_across_links": shared_units_across_links,
         "exclusion_claims": resolved_excl_claims,
+        "decision_trace": _decision_trace(assembly),
     }
 
     sensitivity_out: dict[str, Any] = {}
