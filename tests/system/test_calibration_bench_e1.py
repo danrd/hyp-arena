@@ -180,7 +180,7 @@ def test_report_v2_renders_v5_adequacy_and_diagnostics():
     assert "Диагностика эксперимента" in html_out
 
 
-def test_pipeline_accepts_method_v5_fake_end_to_end():
+def test_pipeline_accepts_method_v5_fake_end_to_end(empty_literature):
     """Verify `pipeline.run` with `configs/runs/v5-flash.yaml` (`method: v5`, `normalize_version: v20`)
     runs cleanly in fake mode and records `METHOD_V5_VERSION`."""
     from hyparena import METHOD_V5_VERSION

@@ -629,7 +629,7 @@ def test_cross_link_uses_local_medcpt_when_enabled(monkeypatch):
     assert read == [["2", "3"]]
 
 
-def test_pipeline_v5_ranks_with_profiles_v5_and_v6_meta():
+def test_pipeline_v5_ranks_with_profiles_v5_and_v6_meta(empty_literature):
     from hyparena import METHOD_V5_VERSION
 
     res = pipeline.run(

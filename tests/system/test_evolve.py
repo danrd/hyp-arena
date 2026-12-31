@@ -43,7 +43,7 @@ def test_informativeness_is_capped_at_four(monkeypatch):
     assert informativeness.discriminated(None, "google", TEXT, card, ver)["n"] == min(4, len(ids))
 
 
-def test_the_pipeline_flag_writes_informativeness_into_extra():
+def test_the_pipeline_flag_writes_informativeness_into_extra(empty_literature):
     res = run([TEXT], config="configs/runs/v2-flash.yaml", fake=True, dedup=False, informativeness=True)
     assert res["items"][0]["extra"]["informativeness"] in range(0, 5)
     assert res["items"][0]["indicators"]["informativeness"] is not None
@@ -77,7 +77,7 @@ def test_children_get_fresh_ids_everywhere():
     assert new["origin"] == "evolved" and new["parent"] == "H-0001" and new["round"] == 1 and res["calls"] == [{"k": 1}]
 
 
-def test_one_round_of_evolution_with_the_fake_client_ranks_the_child_with_its_parents():
+def test_one_round_of_evolution_with_the_fake_client_ranks_the_child_with_its_parents(empty_literature):
     parent = run([TEXT, TEXT.replace("Resveratrol", "Metformin")], config="configs/runs/v2-flash.yaml", fake=True, dedup=False)
     res = evolve.evolve(parent, "configs/runs/v2-flash.yaml", rounds=1, parents=1, children=1, writer="google", verifiers=["deepseek"],
                         max_calls=400, fake=True)
@@ -88,7 +88,7 @@ def test_one_round_of_evolution_with_the_fake_client_ranks_the_child_with_its_pa
     assert c["n_children"] == 1 and c["children"][0]["place"] is not None
 
 
-def test_the_evolution_bundle_carries_the_lineage_and_the_honest_facts(tmp_path):
+def test_the_evolution_bundle_carries_the_lineage_and_the_honest_facts(tmp_path, empty_literature):
     import json
     from hyparena.reports import site
     parent = run([TEXT, TEXT.replace("Resveratrol", "Metformin")], config="configs/runs/v2-flash.yaml", fake=True, dedup=False)
@@ -96,7 +96,9 @@ def test_the_evolution_bundle_carries_the_lineage_and_the_honest_facts(tmp_path)
                         max_calls=400, fake=True)
     f = tmp_path / "evo.json"
     f.write_text(json.dumps(res, default=str))
-    b = site.export_evolution(str(f), "data/negatives/drugage/g003.json")
+    pool = tmp_path / "pool.json"
+    pool.write_text(json.dumps({"hypotheses": [{"id": 1, "title": "Parent A"}, {"id": 2, "title": "Parent B"}]}))
+    b = site.export_evolution(str(f), str(pool))
     s = b["summary"]
     assert s["kind"] == "evolution" and s["n_children"] == 1 and s["n_parents"] == 2 and "tied_with_best" in s and s["parents_top"]
     kid = next(h for h in b["hypotheses"] if h.get("parent"))

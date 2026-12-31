@@ -84,7 +84,7 @@ def test_shadow_compares_and_changes_nothing(service):
         assert knowledge.summary(knowledge.shadow(result, k))["errors"] == 2      # a refusal is counted, the run goes on
 
 
-def test_a_run_with_the_shadow_has_the_same_scores(service, tmp_path, monkeypatch):
+def test_a_run_with_the_shadow_has_the_same_scores(service, tmp_path, empty_literature):
     texts = ["Rapamycin extends lifespan in mice through mTORC1 inhibition.", "Metformin lowers fasting glucose in adults with type 2 diabetes."]
     plain = pipeline.run(texts, fake=True, K=200)
     config = tmp_path / "c.yaml"

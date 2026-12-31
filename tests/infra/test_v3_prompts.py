@@ -39,10 +39,8 @@ def test_proposed_alternatives_keep_only_listed_support():
     assert len(alts) == 1 and alts[0].support_pmids == ["123"]       # 99999999 was not read; p2 eliminated by both is dropped
 
 
-def test_v3_pipeline_runs_with_the_fake_llm(monkeypatch):
+def test_v3_pipeline_runs_with_the_fake_llm(empty_literature):
     from hyparena.pipeline import run
-    from hyparena.tools import pubmed
-    monkeypatch.setattr(pubmed, "search", lambda *args, **kwargs: [])
     text = "Older adults will store more heat than younger adults during a prolonged simulated heatwave, because sweating declines."
     res = run([text], writer="human_registry", config="configs/runs/v3-flash.yaml", fake=True, as_of="2020-01-01", max_calls=60,
               verifiers=["deepseek"])
