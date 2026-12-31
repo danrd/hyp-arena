@@ -1216,6 +1216,10 @@ python -m scripts.validation.score_jumps_grid --out /tmp/v62-score-jumps.json
    - **Потолок косвенных (`S9`):** в `SmoothConfig` добавлен открытый параметр `indirect_side_cap = 0,60` — суммарный прирост от косвенных (`related`/D6) записей поверх прямых на одной стороне звена ограничен умеренным потолком (проверено на `20` непересекающихся косвенных записях).
    - **Одна запись на нескольких звеньях (`S2`) + чувствительность снятия 1 наблюдения (`T15`):** по решению Даниила вес на повторных звеньях не режется; вместо этого добавлен явный флаг `shared_units_across_links` (в `layer1_summary`, `warnings` и HTML/JSON `uncertainty_report`) и функция `leave_one_unit_out_sensitivity` (снимает одну единицу сразу со всех звеньев и альтернатив, подсвечивая `single_unit_dependent`, `max_abs_delta_chain_state`, `max_abs_delta_I`).
    - **Запасной порог `δ` (открыт к калибровке):** в `SmoothConfig` добавлен опциональный `default_margin_smd` (по умолчанию `None`, без изменения строгого контракта [`exclusion.py`](../../hyparena/scoring/exclusion.py)); при задании передаёт запасную границу в `exclusion.evaluate` только при отсутствии явной `margin` и ставит обязательный флаг `default_margin_used:<claim_id>`.
+   - **Правила краевых случаев ворот (`_resolve_candidate_claim_exclusion` в `v62_candidate.py`, решения Даниила от 31.12.2026):**
+     - **3а (`null_pooling`):** слабые нули **не** объединяются для мощности в жёстких воротах (`not_excluded` + флаг `null_pooling_disabled:<claim_id>`).
+     - **3в (`gap_role`, асимметрично):** прямая запись с подтверждённым пробелом по полю `not_essential` **может блокировать** исключение (`blocked_by_direct_plus_with_gap:<claim_id>`), но **не может исключать** гипотезу (`refutation_with_gap_not_excluded:<claim_id>`).
+     - **3б (`multiple_study_ids`):** вынесен конфигурируемый флаг `allow_multi_study_in_gate` (по умолчанию консервативный `False` — не исключает в одиночку, `multi_study_not_excluded:<claim_id>`; ждёт уточнения формулировки Даниила). Проверено `627 passed, 0 failed` (`test_v62_candidate.py`, `test_exclusion.py`, `test_combined.py`).
 
 ##### I.5. Открытые вопросы, не утверждено
 

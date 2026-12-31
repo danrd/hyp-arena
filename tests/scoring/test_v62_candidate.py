@@ -443,6 +443,104 @@ def test_optional_default_margin_smd_fires_with_flag_without_touching_exclusion_
     assert "default_margin_used:c1" in res_fb.warnings
 
 
+def test_gate_3a_no_null_pooling_and_3c_asymmetric_gap_role_and_3b_multi_study():
+    """31.12 gate rules: no pooling of weak nulls (3a), non-essential gap blocks but never excludes (3c),
+    and configurable multi-NCT handling (3b, conservative False by default)."""
+    card = _card()
+    margin = {"c1": dict(operator=">=", value="0.30", measure="smd", source_ref="protocol")}
+    all_given = {k: dict(state="given") for k in ("intervention", "outcome", "species", "population", "comparator")}
+
+    # 3a: two disjoint non-excluding direct nulls -> never pooled to exclude
+    n1 = _rec("PMID:9001", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=0.02 (-0.33 to 0.37)",
+              effect_class="none", trial="NCT00009001", n_total=60)
+    n2 = _rec("PMID:9002", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=-0.01 (-0.36 to 0.34)",
+              effect_class="none", trial="NCT00009002", n_total=60)
+    r_3a = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[n1, n2])],
+        participant_plan={
+            "PMID:9001": dict(source_ref="t1", observation="o1", blocks=["G1"]),
+            "PMID:9002": dict(source_ref="t2", observation="o2", blocks=["G2"]),
+        },
+        readings={"c1": {"PMID:9001": dict(fields=all_given), "PMID:9002": dict(fields=all_given)}},
+        margins=margin,
+        estimates={
+            "PMID:9001": dict(lower="-0.33", upper="0.37", orientation="forward", measure="smd", source_ref="t1"),
+            "PMID:9002": dict(lower="-0.36", upper="0.34", orientation="forward", measure="smd", source_ref="t2"),
+        },
+    )
+    assert r_3a.gate == "pass"
+    assert "null_pooling_disabled:c1" in r_3a.warnings
+    assert "exclusion_undecided:c1" not in r_3a.warnings
+
+    # 3c part 1: direct negative with confirmed non-essential population gap CANNOT exclude
+    gap_reading = dict(
+        fields={k: dict(state="given") for k in ("intervention", "outcome", "species", "comparator")}
+        | {"population": dict(state="missing")},
+        available=("fulltext",),
+        attempts=(dict(field="population", source_ref="fulltext", outcome="no_information"),),
+    )
+    crit = {"c1": {"population": dict(state="not_essential", source_ref="protocol")}}
+    minus_gap = _rec("PMID:9003", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=0.01 (-0.10 to 0.12)",
+                     effect_class="none", trial="NCT00009003", n_total=250,
+                     qualifiers_match={"intervention_match": "exact", "species": "yes", "comparator": "yes"})
+    r_3c_minus = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[minus_gap])],
+        readings={"c1": {"PMID:9003": gap_reading}},
+        criticality=crit,
+        margins=margin,
+        estimates={"PMID:9003": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t3")},
+    )
+    assert r_3c_minus.gate == "pass"
+    assert "refutation_with_gap_not_excluded:c1" in r_3c_minus.warnings
+
+    # 3c part 2: direct positive with confirmed non-essential population gap CAN block a full direct negative
+    minus_full = _rec("PMID:9004", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=0.01 (-0.10 to 0.12)",
+                      effect_class="none", trial="NCT00009004", n_total=250)
+    plus_gap = _rec("PMID:9005", effect="decrease", relation="direct_support", effect_reported="SMD=-0.50",
+                    effect_class="medium", trial="NCT00009005", n_total=120,
+                    qualifiers_match={"intervention_match": "exact", "species": "yes", "comparator": "yes"})
+    r_3c_block = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", evidence=[plus_gap], counterevidence=[minus_full])],
+        participant_plan={
+            "PMID:9004": dict(source_ref="t4", observation="o4", blocks=["G4"]),
+            "PMID:9005": dict(source_ref="t5", observation="o5", blocks=["G5"]),
+        },
+        readings={"c1": {"PMID:9004": dict(fields=all_given), "PMID:9005": gap_reading}},
+        criticality=crit,
+        margins=margin,
+        estimates={"PMID:9004": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t4")},
+    )
+    assert r_3c_block.gate == "pass"
+    assert "blocked_by_direct_plus_with_gap:c1" in r_3c_block.warnings
+
+    # 3b: multi-NCT record conservative default (False -> pass) vs opt-in (True -> filtered)
+    multi = _rec("PMID:9006", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=0.01 (-0.10 to 0.12)",
+                 effect_class="none", trial="NCT00009006", reports_trial="NCT00009007", n_total=300)
+    r_3b_safe = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[multi])],
+        readings={"c1": {"PMID:9006": dict(fields=all_given)}},
+        margins=margin,
+        estimates={"PMID:9006": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t6")},
+    )
+    assert r_3b_safe.gate == "pass"
+    assert "multi_study_not_excluded:c1" in r_3b_safe.warnings
+
+    r_3b_allow = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[multi])],
+        readings={"c1": {"PMID:9006": dict(fields=all_given)}},
+        margins=margin,
+        estimates={"PMID:9006": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t6")},
+        cfg=smooth_v62.SmoothConfig(allow_multi_study_in_gate=True),
+    )
+    assert r_3b_allow.gate == "filtered"
+    assert "multi_study_excluded:c1" in r_3b_allow.warnings
+
+
 def test_candidate_is_strictly_isolated_from_production_policies():
     card = _card()
     with pytest.raises(ValueError, match="Unknown scoring policy"):

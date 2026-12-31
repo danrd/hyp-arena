@@ -386,6 +386,56 @@ def _extract_claim_units(
     return f_units, a_units, direct_plus, direct_minus
 
 
+def _resolve_candidate_claim_exclusion(
+    cr: exclusion.ClaimResult,
+    claim_findings: list[exclusion.Finding],
+    cfg: SmoothConfig,
+) -> tuple[str, bool, list[str]]:
+    """Apply Daniil's 31.12 gate policy on top of `exclusion.ClaimResult` without mutating `exclusion.py`:
+
+    - 3a (no null pooling): multiple non-excluding nulls never pool to exclude (`not_excluded`).
+    - 3c (asymmetric `gap_role`): a direct positive with a confirmed non-essential gap CAN block
+      exclusion; a direct negative with a gap NEVER excludes.
+    - 3b (`multiple_study_ids`): conservative default (`allow_multi_study_in_gate=False`) does
+      not exclude on a multi-NCT record alone; can be flipped if explicitly enabled.
+    Returns `(resolved_outcome, blocked_flag, extra_warnings)`.
+    """
+    extra: list[str] = []
+    qset = set(cr.questions)
+    plus_direct = [f for f in claim_findings if f.direct and f.side == "evidence"]
+    minus_excludes = [f for f in claim_findings if f.direct and f.side == "counterevidence" and f.precision == "excludes"]
+
+    # 3c: a direct positive with only a non-essential `gap_role` question blocks exclusion
+    gap_blocking_plus = [f for f in plus_direct if f.gaps and set(f.questions) <= {"gap_role"}]
+    clean_plus = [f for f in plus_direct if not f.questions]
+    if clean_plus or gap_blocking_plus:
+        has_refuting = bool(minus_excludes)
+        if gap_blocking_plus and not clean_plus and has_refuting:
+            extra.append(f"blocked_by_direct_plus_with_gap:{cr.claim_id}")
+        return "not_excluded", bool(cr.blocked_by_direct_plus or (has_refuting and bool(gap_blocking_plus))), extra
+
+    # 3a: never pool weak nulls to exclude
+    if cr.outcome == "undecided" and qset == {"null_pooling"}:
+        extra.append(f"null_pooling_disabled:{cr.claim_id}")
+        return "not_excluded", False, extra
+
+    # 3c: a direct negative with a non-essential gap cannot exclude
+    if cr.outcome == "undecided" and qset <= {"gap_role", "null_pooling"}:
+        if any(f.gaps for f in minus_excludes):
+            extra.append(f"refutation_with_gap_not_excluded:{cr.claim_id}")
+        return "not_excluded", False, extra
+
+    # 3b: multi-study record (`multiple_study_ids`)
+    if cr.outcome == "undecided" and qset == {"multiple_study_ids"}:
+        if cfg.allow_multi_study_in_gate and any(set(f.questions) == {"multiple_study_ids"} for f in minus_excludes):
+            extra.append(f"multi_study_excluded:{cr.claim_id}")
+            return "excluded", False, extra
+        extra.append(f"multi_study_not_excluded:{cr.claim_id}")
+        return "not_excluded", False, extra
+
+    return cr.outcome, cr.blocked_by_direct_plus, extra
+
+
 def _decision_claim_id(assembly: combined.Assembly, path: str) -> str:
     for d in assembly.decisions:
         if d.path == path:
@@ -783,23 +833,42 @@ def evaluate_candidate(
         necessity=necessity,
         balance=balance_for_exclusion,
     )
+    findings_by_claim: dict[str, list[exclusion.Finding]] = defaultdict(list)
+    for f in excl.findings:
+        findings_by_claim[f.claim_id].append(f)
+
+    resolved_excl_claims: list[dict[str, Any]] = []
     for cr in excl.claims:
+        res_outcome, res_blocked, extra_w = _resolve_candidate_claim_exclusion(
+            cr, findings_by_claim[cr.claim_id], cfg
+        )
         for w_name in cr.warnings:
             warnings.append(f"{w_name}:{cr.claim_id}")
-        if cr.claim_id in default_margin_claims and (cr.refuting or cr.outcome == "excluded" or cr.blocked_by_direct_plus):
+        warnings.extend(extra_w)
+        if cr.claim_id in default_margin_claims and (cr.refuting or res_outcome == "excluded" or res_blocked):
             warnings.append(f"default_margin_used:{cr.claim_id}")
-        if cr.blocked_by_direct_plus:
+        if res_blocked:
             warnings.append(f"blocked_by_direct_plus:{cr.claim_id}")
             max_plus_n = max((n or 0 for _, n in cr.blocking), default=0)
             max_minus_n = max((n or 0 for _, n in cr.refuting), default=0)
             if max_minus_n > 0 and max_plus_n < cfg.weak_block_n_ratio * max_minus_n:
                 warnings.append(f"weak_direct_plus_block:{cr.claim_id}")
                 chain_u_disp = max(chain_u_disp, 0.80)
-        if cr.outcome == "excluded" and gate == "pass":
+        if res_outcome == "excluded" and gate == "pass":
             gate = "filtered"
             gate_reason = "refuted_background" if cr.role == "background" else "refuted_chain"
-        elif cr.outcome == "undecided" and cr.questions:
+        elif res_outcome == "undecided" and cr.questions:
             warnings.append(f"exclusion_undecided:{cr.claim_id}")
+        resolved_excl_claims.append({
+            "claim_id": cr.claim_id,
+            "role": cr.role,
+            "refutation": cr.refutation,
+            "outcome": res_outcome,
+            "layer1_outcome": cr.outcome,
+            "questions": list(cr.questions),
+            "blocked": res_blocked,
+            "warnings": list(cr.warnings),
+        })
 
     # Optional fallback explicit CI + cfg.delta gate when external margins/estimates are not provided
     if gate == "pass" and cfg.delta is not None and not margins and not estimates:
@@ -882,18 +951,7 @@ def evaluate_candidate(
         "n_unattested": len(assembly.unattested),
         "n_multi_study_units": sum(1 for u in assembly.view.topology.index.units if len(u.study_ids) > 1),
         "shared_units_across_links": shared_units_across_links,
-        "exclusion_claims": [
-            {
-                "claim_id": c.claim_id,
-                "role": c.role,
-                "refutation": c.refutation,
-                "outcome": c.outcome,
-                "questions": list(c.questions),
-                "blocked": c.blocked_by_direct_plus,
-                "warnings": list(c.warnings),
-            }
-            for c in excl.claims
-        ],
+        "exclusion_claims": resolved_excl_claims,
     }
 
     sensitivity_out: dict[str, Any] = {}
