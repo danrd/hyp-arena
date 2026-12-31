@@ -135,10 +135,14 @@ def test_threats_v5_prefers_structured_v20_fields():
     assert ck_c["worst_domain_risk"] == "high"
 
 
-def test_report_v2_renders_v5_adequacy_and_diagnostics():
+def test_report_v2_renders_v5_adequacy_and_diagnostics(monkeypatch):
     """End-to-end check that `report_html.build` + `report_v2.render` supports `method='v5'` with zero errors."""
     from hyparena.reports import report_html as rh, report_v2
+    from hyparena.tools import clinicaltrials
 
+    # An unresolved synthetic compound with a cutoff would otherwise query the trial registry.
+    monkeypatch.setattr(clinicaltrials, "compound_phase",
+                        lambda *a, **kw: {"matched": False, "max_phase": None, "ncts": []})
     cb._disable_network_lookups()
     c1 = cb.build_synthetic_case("H01", system="human", duration_class="months")
     c2 = cb.build_synthetic_case("H02", system="mouse", duration_class="weeks", tested_scope="prerequisite")

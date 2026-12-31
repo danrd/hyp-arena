@@ -80,8 +80,10 @@ def offline_compounds(monkeypatch):
 def empty_literature(monkeypatch):
     """Isolate fake pipeline tests that check orchestration, not source retrieval."""
     from hyparena.reading import verifier
+    from hyparena.search import search_vocab
     from hyparena.tools import pubmed
 
+    monkeypatch.setattr(search_vocab, "mesh_terms", lambda *a, **kw: [])
     monkeypatch.setattr(pubmed, "search", lambda *a, **kw: [])
     monkeypatch.setattr(pubmed, "fetch", lambda *a, **kw: {})
     monkeypatch.setattr(verifier, "drugage_records", lambda *a, **kw: ([], []))
