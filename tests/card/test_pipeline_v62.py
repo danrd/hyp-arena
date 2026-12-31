@@ -165,3 +165,22 @@ def test_prespec_policy_mismatch_precedes_client(cli, tmp_path, monkeypatch):
     spec.write_text("policy_id: legacy\n")
     with pytest.raises(ValueError, match="policy_id"):
         pipeline.run([], config=str(CONFIG), fake=True, spec=str(spec), policy_id="v62_candidate")
+
+
+def test_saved_report_replays_in_separate_process_and_rejects_legacy(cli, tmp_path):
+    import subprocess
+    from hyparena.reports import report_html
+
+    candidate, html = cli("--policy-id", "v62_candidate", html=True)
+    output = tmp_path / "replay.html"
+    command = [sys.executable, "-m", "hyparena.reports.report_html", "--from-run",
+               str(tmp_path / "run.json"), "--out", str(output)]
+    subprocess.run(command, check=True, timeout=30)
+    assert output.read_bytes() == html.encode("utf-8")
+    with pytest.raises(ValueError, match="--from-run"):
+        report_html.build({"H": candidate}, {}, [], {}, {"method": "v5"})
+
+    cli()
+    failed = subprocess.run(command, capture_output=True, text=True, timeout=30)
+    assert failed.returncode == 2 and "v62_uncertainty.v1" in failed.stderr
+    assert output.read_bytes() == html.encode("utf-8")

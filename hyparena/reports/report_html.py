@@ -1,6 +1,7 @@
 """Pool report as one HTML page: a snapshot of the site for one pool (user decision 2026-11-06).
 
     python -m hyparena.reports.report_html prospective --n 60 --out REPORT.html
+    python -m hyparena.reports.report_html --from-run candidate.json --out REPORT.html
 
 Built by code from the saved run, the frozen scores and the rules (no model call): fixed wording, only numbers and names
 change, so two reports always read the same way. Layout: how to read (what the numbers mean) -> the table of all hypotheses
@@ -265,6 +266,8 @@ def _link_novelty_basis(record, claim) -> dict:
 
 
 def build(run: dict, scores: dict, units: list[dict], texts: dict[str, str], meta: dict) -> dict:
+    if any("v62_uncertainty" in r for r in run.values()):
+        raise ValueError("Cannot recompute interval runs as a legacy pool. Render the original run with --from-run.")
     is_v5_pool = str(meta.get("method") or "").startswith(("v5", "v6"))
     is_v4_pool = str(meta.get("method") or "").startswith("v4")
     is_v4_or_v5_pool = is_v4_pool or is_v5_pool
@@ -946,6 +949,9 @@ def glossary() -> str:
 
 
 def render(rep: dict) -> str:
+    if "v62_uncertainty" in rep:
+        from hyparena.reports.uncertainty_report import render_uncertainty_html
+        return render_uncertainty_html(rep["v62_uncertainty"])
     m, H = rep["meta"], rep["hyps"]
     head_out = out = ['<!doctype html><html lang="ru" data-lang="ru"><head><meta charset="utf-8">',
            '<meta name="viewport" content="width=device-width, initial-scale=1">',
@@ -1306,12 +1312,25 @@ def prospective(n: int = 60) -> tuple[dict, str]:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("pool", choices=["prospective"])
+    ap.add_argument("pool", nargs="?", choices=["prospective"])
+    ap.add_argument("--from-run", type=Path, help="render a saved pipeline uncertainty report without rescoring")
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--out", default="")
     a = ap.parse_args()
-    rep, default = prospective(a.n)
-    out = Path(a.out or default)
+    if bool(a.pool) == bool(a.from_run):
+        ap.error("specify either prospective or --from-run")
+    if a.from_run:
+        out = Path(a.out) if a.out else a.from_run.with_suffix(".html")
+        if out.resolve() == a.from_run.resolve():
+            ap.error("input and output paths must differ")
+        rep = json.loads(a.from_run.read_text(encoding="utf-8"))
+        payload = rep.get("v62_uncertainty") if isinstance(rep, dict) else None
+        if not isinstance(payload, dict) or payload.get("schema") != "hyparena.v62_uncertainty.v1":
+            ap.error("expected a pipeline run with v62_uncertainty.v1")
+        out.parent.mkdir(parents=True, exist_ok=True)
+    else:
+        rep, default = prospective(a.n)
+        out = Path(a.out or default)
     out.write_text(render(rep), encoding="utf-8")
     print(out, round(out.stat().st_size / 1024), "KB")
 
