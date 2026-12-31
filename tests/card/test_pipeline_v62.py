@@ -27,6 +27,9 @@ def _forbidden(*args, **kwargs):
 def cli(tmp_path, monkeypatch):
     def verify(client, families, writer, card, **kwargs):
         records = pair("support", 160, "independent")[1]
+        # Only the first synthetic record states its comparator. Keep the second incomplete.
+        records[0]["qualifiers_match"] = {**records[0]["qualifiers_match"], "comparator": "yes"}
+        records[0]["fields"] = {"result_ref": "synthetic_primary"}
         return Verification(card_id=card.id, claims=[ClaimVerification(id="c1", evidence=records)])
 
     monkeypatch.setattr(socket.socket, "connect", _forbidden)
@@ -113,6 +116,10 @@ def test_candidate_config_cli_and_repeat_match_direct_interval_rank(cli, monkeyp
         trace = hyp["layer1_summary"]["decision_trace"]
         assert trace["balanced"] and trace["n_inputs"] == sum(trace["counts"].values()) == 2
         assert trace["n_copies"] == 0 and all(row["reference"] for row in trace["rows"])
+        assert trace["rows"][0]["reference"] == "PMID:95000001#synthetic_primary"
+        assert trace["rows"][1]["outcome"] == "technical"
+        assert "comparator:technical:missing" in trace["rows"][1]["details"]
+        assert "comparator:technical:missing" in html
         link = hyp["links"]["c1"]
         for key in ("F", "A"):
             assert f"[{link[key + '_lo']:.4f}, {link[key + '_hi']:.4f}]" in html
