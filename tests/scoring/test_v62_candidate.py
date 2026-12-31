@@ -516,29 +516,29 @@ def test_gate_3a_no_null_pooling_and_3c_asymmetric_gap_role_and_3b_multi_study()
     assert r_3c_block.gate == "pass"
     assert "blocked_by_direct_plus_with_gap:c1" in r_3c_block.warnings
 
-    # 3b: multi-NCT record conservative default (False -> pass) vs opt-in (True -> filtered)
+    # 3b: multi-NCT record admitted in gate by default (True -> filtered) vs opt-out (False -> pass)
     multi = _rec("PMID:9006", effect="no_effect", relation="direct_contradiction", effect_reported="SMD=0.01 (-0.10 to 0.12)",
                  effect_class="none", trial="NCT00009006", reports_trial="NCT00009007", n_total=300)
-    r_3b_safe = v62_candidate.evaluate_candidate(
+    r_3b_default = v62_candidate.evaluate_candidate(
         card,
         [ClaimVerification(id="c1", counterevidence=[multi])],
         readings={"c1": {"PMID:9006": dict(fields=all_given)}},
         margins=margin,
         estimates={"PMID:9006": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t6")},
     )
-    assert r_3b_safe.gate == "pass"
-    assert "multi_study_not_excluded:c1" in r_3b_safe.warnings
+    assert r_3b_default.gate == "filtered"
+    assert "multi_study_excluded:c1" in r_3b_default.warnings
 
-    r_3b_allow = v62_candidate.evaluate_candidate(
+    r_3b_strict = v62_candidate.evaluate_candidate(
         card,
         [ClaimVerification(id="c1", counterevidence=[multi])],
         readings={"c1": {"PMID:9006": dict(fields=all_given)}},
         margins=margin,
         estimates={"PMID:9006": dict(lower="-0.10", upper="0.12", orientation="forward", measure="smd", source_ref="t6")},
-        cfg=smooth_v62.SmoothConfig(allow_multi_study_in_gate=True),
+        cfg=smooth_v62.SmoothConfig(allow_multi_study_in_gate=False),
     )
-    assert r_3b_allow.gate == "filtered"
-    assert "multi_study_excluded:c1" in r_3b_allow.warnings
+    assert r_3b_strict.gate == "pass"
+    assert "multi_study_not_excluded:c1" in r_3b_strict.warnings
 
 
 def test_candidate_is_strictly_isolated_from_production_policies():

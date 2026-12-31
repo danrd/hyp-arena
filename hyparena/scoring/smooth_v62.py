@@ -96,7 +96,7 @@ class SmoothConfig:
     delta_orientation: str = "forward"
     default_margin_smd: Optional[float] = None
     indirect_side_cap: Optional[float] = 0.60
-    allow_multi_study_in_gate: bool = False
+    allow_multi_study_in_gate: bool = True
     weak_block_n_ratio: float = 0.10
 
 

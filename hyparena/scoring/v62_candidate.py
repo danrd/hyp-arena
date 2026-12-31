@@ -405,14 +405,15 @@ def _resolve_candidate_claim_exclusion(
     plus_direct = [f for f in claim_findings if f.direct and f.side == "evidence"]
     minus_excludes = [f for f in claim_findings if f.direct and f.side == "counterevidence" and f.precision == "excludes"]
 
-    # 3c: a direct positive with only a non-essential `gap_role` question blocks exclusion
-    gap_blocking_plus = [f for f in plus_direct if f.gaps and set(f.questions) <= {"gap_role"}]
-    clean_plus = [f for f in plus_direct if not f.questions]
+    # 3b/3c: a direct positive with only non-essential `gap_role` (or allowed `multiple_study_ids`) blocks exclusion
+    allowed_plus_q = {"gap_role"} | ({"multiple_study_ids"} if cfg.allow_multi_study_in_gate else set())
+    clean_plus = [f for f in plus_direct if not f.questions or (cfg.allow_multi_study_in_gate and set(f.questions) == {"multiple_study_ids"})]
+    gap_blocking_plus = [f for f in plus_direct if f.gaps and set(f.questions) <= allowed_plus_q]
     if clean_plus or gap_blocking_plus:
         has_refuting = bool(minus_excludes)
         if gap_blocking_plus and not clean_plus and has_refuting:
             extra.append(f"blocked_by_direct_plus_with_gap:{cr.claim_id}")
-        return "not_excluded", bool(cr.blocked_by_direct_plus or (has_refuting and bool(gap_blocking_plus))), extra
+        return "not_excluded", bool(cr.blocked_by_direct_plus or (has_refuting and (bool(clean_plus) or bool(gap_blocking_plus)))), extra
 
     # 3a: never pool weak nulls to exclude
     if cr.outcome == "undecided" and qset == {"null_pooling"}:
