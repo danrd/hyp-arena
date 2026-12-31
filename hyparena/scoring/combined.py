@@ -374,6 +374,11 @@ def _select(candidates: dict[str, _Candidate], related: Callable[[str, str], str
     return status
 
 
+def _d6_readings(rows: list[_Reading]) -> list[_Reading]:
+    """Snapshot the admitted background rows before routing copies."""
+    return [r for r in rows if r.side == "evidence"]
+
+
 def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
              alternatives: dict[str, ClaimVerification] | None = None, participant_plan: dict | None = None,
              statements: Iterable[Statement] = (), precision: dict | None = None,
@@ -496,7 +501,7 @@ def assemble(card: HypothesisCard, claims: Iterable[ClaimVerification],
     for place, cv, _, _ in places:
         if place not in background:
             continue
-        for r in [r for r in admitted[place] if r.side == "evidence"]:
+        for r in _d6_readings(admitted[place]):
             checks = applicability.Checks()
             empty = [ClaimVerification(id=cid) for cid in outcomes]
             rules_v4._route_background_null_trials_to_outcome(

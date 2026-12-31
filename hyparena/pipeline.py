@@ -389,6 +389,16 @@ def _run_body(
                 ).as_dict()
             elif method == "v5":
                 from hyparena.scoring import rules_v5
+                if candidate:
+                    # Keep retrieval and the implementation reader on their original inputs.
+                    claims, alt_ver, positions = v62_candidate.ordered_verifications(
+                        x["verification"].claims, alt_ver,
+                    )
+                    x["verification"] = x["verification"].model_copy(update={"claims": claims})
+                    # The auxiliary profile lists conflicts in verification order too.
+                    x["verification"].evidence_profile = _rules.evidence_profile(card, x["verification"])
+                    x["v3_alternatives"] = {k: v.model_dump(by_alias=True) for k, v in alt_ver.items()}
+                    x["v62_input_positions"] = positions
                 score = rules_v5.evaluate(
                     card, x["verification"].claims, alt_ver,
                     implementation=x.get("implementation_readiness"),
@@ -591,7 +601,8 @@ def _run_body(
                        **({"v3": x["v3"], "v3_alternatives": x.get("v3_alternatives", {})} if "v3" in x else {}),
                        **({"v4": x["v4"]} if "v4" in x else {}),
                        **({"v5": x["v5"]} if "v5" in x else {}),
-                       **({"v62_candidate": x["v62_candidate"]} if "v62_candidate" in x else {}),
+                       **({"v62_candidate": x["v62_candidate"], "v62_input_positions": x["v62_input_positions"]}
+                          if "v62_candidate" in x else {}),
                        **({"novelty_v52": x["novelty_v52"]} if "novelty_v52" in x else {}),
                        **({"external_dossier": x["external_dossier"]} if "external_dossier" in x else {}),
                        **({"paper_outcomes": x["paper_outcomes"]} if "paper_outcomes" in x else {}),

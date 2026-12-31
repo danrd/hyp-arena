@@ -18,6 +18,7 @@ Strictly isolated from production `rules_v5.evaluate` (`legacy`, `identity_only`
 from __future__ import annotations
 
 import copy
+import json
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -654,6 +655,38 @@ def _candidate_informativeness(
     )
 
 
+def ordered_verifications(
+    claims: list[ClaimVerification], alternatives: dict[str, ClaimVerification],
+) -> tuple[list[ClaimVerification], dict[str, ClaimVerification], dict[str, str]]:
+    """Give pipeline rows stable paths and retain each original position, including repeats.
+
+    Called after reading and before scoring. The card's causal chain, input objects,
+    evidence side, and ordering of hypotheses in the pool are never changed.
+    """
+    positions: dict[str, str] = {}
+
+    def key(pair: tuple[int, EvidenceRecord]) -> tuple[str, str]:
+        record = pair[1]
+        return (participants.reference(record),
+                json.dumps(record.model_dump(mode="json"), sort_keys=True, ensure_ascii=False))
+
+    def ordered(cv: ClaimVerification, target: str, source: str) -> ClaimVerification:
+        positions[target] = source
+        updates = {}
+        for side in ("evidence", "counterevidence", "no_stance"):
+            rows = sorted(enumerate(getattr(cv, side)), key=key)
+            updates[side] = [record for _, record in rows]
+            for i, (j, _) in enumerate(rows):
+                positions[f"{target}.{side}[{i}]"] = f"{source}.{side}[{j}]"
+        return cv.model_copy(update=updates)
+
+    by_id = sorted(enumerate(claims), key=lambda item: item[1].id)
+    canonical = [ordered(cv, f"claims[{i}]", f"claims[{j}]") for i, (j, cv) in enumerate(by_id)]
+    alts = {name: ordered(cv, f"alternatives[{name}]", f"alternatives[{name}]")
+            for name, cv in sorted(alternatives.items())}
+    return canonical, alts, positions
+
+
 def _decision_trace(assembly: combined.Assembly) -> dict[str, Any]:
     """Reconcile original paths and actual D6 copies independently of the decision counts."""
     sources = {place.path: place.reference for place in assembly.view.places}
@@ -975,7 +1008,7 @@ def evaluate_candidate(
         u_search=chain_u_search,
         u_inputs=round(chain_u_in, 4),
         u_dispersion=round(chain_u_disp, 4),
-        reasons=tuple(dict.fromkeys(chain_reasons)),
+        reasons=tuple(sorted(set(chain_reasons))),
     )
     scope_axis = AxisEstimate(
         mu=round(max(scope_candidates_mu, default=0.0), 4),

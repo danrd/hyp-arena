@@ -76,6 +76,7 @@ def test_default_is_legacy_and_cli_can_restore_it(cli, monkeypatch):
     explicit, _ = cli("--policy-id", "legacy", settings={"policy_id": "v62_candidate"})
     assert default["meta"]["method_version"] == "v6.0"
     assert "v62_uncertainty" not in default
+    assert all("v62_input_positions" not in item for item in default["items"])
     assert "v5" in default["items"][0] and "v62_candidate" not in default["items"][0]
     assert default["ranking"]
     for key in ("items", "ranking", "robust", "filtered"):
@@ -209,3 +210,54 @@ def test_pasted_text_uses_configured_prompts(cli, monkeypatch, normalize, verify
     assert run["meta"]["normalize_version"] == normalize
     assert run["meta"]["verify_version"] == verify
     assert not run["meta"]["cards_reused"]
+
+
+def _mixed_claim(order, flip=False):
+    plus = pair("support", 160, "independent")[1]
+    plus[0]["fields"] = {"result_ref": "a"}
+    plus.append({**plus[0], "fields": {"result_ref": "b"}, "n_total": 85})
+    minus = pair("null", 80, "independent")[1]
+    for i, record in enumerate(minus, 3):
+        record.update(record_id=f"PMID:9500000{i}", cohort_or_trial_id=f"NCT0000000{i}")
+    return ClaimVerification(id="c1", evidence=[plus[i] for i in order],
+                             counterevidence=minus[::-1] if flip else minus)
+
+
+def test_record_permutations_keep_scores_provenance_rankings_and_html(cli, monkeypatch):
+    from itertools import permutations, product
+
+    def run(claim):
+        def verify(client, families, writer, card, **kwargs):
+            return Verification(card_id=card.id, claims=[claim.model_copy(deep=True)])
+
+        monkeypatch.setattr(pipeline, "verify", verify)
+        return cli("--policy-id", "v62_candidate", html=True)
+
+    original = _mixed_claim((0, 1, 2))
+    baseline, report = run(original)
+    assert len(baseline["ranking"]) == 3 and baseline["filtered"] == {"H-0002": "unsafe_protocol"}
+    for order, flip in product(permutations(range(3)), (False, True)):
+        claim = _mixed_claim(order, flip)
+        current, html = run(claim)
+        for key in ("ranking", "ranking_autonomous", "filtered", "robust", "top_distinct"):
+            assert current[key] == baseline[key], (order, flip, key)
+        for item, before in zip(current["items"], baseline["items"], strict=True):
+            assert item["v62_candidate"] == before["v62_candidate"], (order, flip)
+            assert {k: v for k, v in item.items() if k != "v62_input_positions"} == {
+                k: v for k, v in before.items() if k != "v62_input_positions"
+            }
+            positions = item["v62_input_positions"]
+            for side in ("evidence", "counterevidence"):
+                source_rows = getattr(claim, side)
+                saved = item["verification"]["claims"][0][side]
+                for i, record in enumerate(saved):
+                    source = positions[f"claims[0].{side}[{i}]"]
+                    j = int(source.rsplit("[", 1)[1][:-1])
+                    assert source == f"claims[0].{side}[{j}]"
+                    assert record["record_id"] == source_rows[j].record_id
+                    assert record["fields"] == source_rows[j].fields
+        assert current["v62_uncertainty"] == baseline["v62_uncertainty"]
+        assert html == report
+    smaller, smaller_html = run(_mixed_claim((0, 1)))
+    assert smaller["v62_uncertainty"] != baseline["v62_uncertainty"]
+    assert smaller_html != report
