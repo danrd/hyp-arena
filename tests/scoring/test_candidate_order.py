@@ -30,6 +30,30 @@ def _score(args, *, ordered=True):
 @pytest.mark.parametrize("name", CASES)
 def test_candidate_replay_order_and_routing(name):
     args, _ = grid.inputs(STEP, CASES[name])
+    _check_replay(args)
+
+
+def test_two_d6_copies_keep_distinct_parents_when_routing_order_changes():
+    args, _ = grid.inputs(STEP, CASES["d6_beside_disjoint"])
+    _, claims, _, plan, _, precision, readings, _ = args
+    first, = claims[1].evidence
+    second = first.model_copy(deep=True, update={"record_id": "PMID:98000003",
+                                                "cohort_or_trial_id": "NCT00000003",
+                                                "lab_or_cohort": "synthetic D"})
+    claims[1].evidence.append(second)
+    plan[second.record_id] = dict(source_ref="synthetic D", observation="od", blocks=["D"])
+    precision[second.record_id] = dict(state="informative", source_ref="synthetic D")
+    for cid in ("c1", "b1"):
+        readings[cid][second.record_id] = readings[cid][first.record_id].copy()
+    trace = _score(args)["layer1_summary"]["decision_trace"]
+    assert (trace["n_inputs"], trace["n_copies"], len(trace["rows"])) == (3, 2, 5)
+    copies = [row for row in trace["rows"] if row["parent_path"]]
+    assert len({row["parent_path"] for row in copies}) == 2
+    assert {row["reference"] for row in copies} == {first.record_id, second.record_id}
+    _check_replay(args)
+
+
+def _check_replay(args):
     original = grid.snapshot(args)
     card, claims, alts, *rest = args
     base = _score(args)
