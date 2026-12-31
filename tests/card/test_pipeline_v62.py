@@ -35,7 +35,7 @@ def cli(tmp_path, monkeypatch):
     monkeypatch.setattr(pubmed, "fetch", lambda *args, **kwargs: {})
     monkeypatch.setattr(pipeline.proximity, "relations", lambda *args: [])
 
-    def invoke(*args, settings=None, flags=(False, True, False), html=False):
+    def invoke(*args, settings=None, flags=(False, True, False), html=False, reuse=True):
         cfg = CONFIG
         if settings:
             cfg = tmp_path / "run.yaml"
@@ -54,8 +54,10 @@ def cli(tmp_path, monkeypatch):
         paste.write_text("\n\n".join(f"Example {i} <synthetic>" for i in range(len(flags))))
         output = tmp_path / "run.json"
         report = tmp_path / "diagnostics" / "report.html"
-        argv = ["hyparena.pipeline", "--config", str(cfg), "--fake", "--cards-from", str(inputs),
+        argv = ["hyparena.pipeline", "--config", str(cfg), "--fake",
                 "--paste", str(paste), "--K", "128", "--k-top", "1", "--out", str(output), *args]
+        if reuse:
+            argv.extend(["--cards-from", str(inputs)])
         if html:
             argv.extend(["--uncertainty-html", str(report)])
         monkeypatch.setattr(sys, "argv", argv)
@@ -184,3 +186,19 @@ def test_saved_report_replays_in_separate_process_and_rejects_legacy(cli, tmp_pa
     failed = subprocess.run(command, capture_output=True, text=True, timeout=30)
     assert failed.returncode == 2 and "v62_uncertainty.v1" in failed.stderr
     assert output.read_bytes() == html.encode("utf-8")
+
+@pytest.mark.parametrize("normalize,verify", [("v20", "v24"), ("v21", "v25")])
+def test_pasted_text_uses_configured_prompts(cli, monkeypatch, normalize, verify):
+    from unittest.mock import Mock
+    normalizer = Mock(wraps=pipeline.normalize)
+    verifier = Mock(wraps=pipeline.verify)
+    monkeypatch.setattr(pipeline, "normalize", normalizer)
+    monkeypatch.setattr(pipeline, "verify", verifier)
+    run, _ = cli("--policy-id", "v62_candidate", flags=(False,), reuse=False,
+                 settings={"normalize_version": normalize, "verify_version": verify})
+    assert normalizer.call_args.kwargs["version"] == normalize
+    assert verifier.call_args.kwargs["template_version"] == verify
+    assert run["items"][0]["outcome"] == "ranked"
+    assert run["meta"]["normalize_version"] == normalize
+    assert run["meta"]["verify_version"] == verify
+    assert not run["meta"]["cards_reused"]
