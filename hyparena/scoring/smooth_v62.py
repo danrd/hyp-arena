@@ -487,6 +487,50 @@ def project_v52_smooth(
     return AxisEstimate(mu=mu, lo=mu, hi=mu)
 
 
+def novelty_estimate_from_v52(
+    nv52: Optional[dict[str, Any]],
+    cfg: SmoothConfig = SmoothConfig(),
+) -> Optional[AxisEstimate]:
+    """Convert an `assess_novelty_v52` payload into a smooth `(mu, [lo, hi], u)` `AxisEstimate`."""
+    if not isinstance(nv52, dict):
+        return None
+    cp = nv52.get("closest_precedent")
+    claim_sys = str(nv52.get("claim_system") or "").strip()
+    if isinstance(cp, dict) and claim_sys:
+        bib = nv52.get("biblio") if isinstance(nv52.get("biblio"), dict) else {}
+        est = project_v52_smooth(
+            claim_sys,
+            str(cp.get("prior_system") or "none"),
+            str(cp.get("prior_condition_match") or "none"),
+            str(cp.get("prior_factor_match") or "none"),
+            str(cp.get("precedent_maturity") or "none"),
+            biblio_novelty=bib.get("biblio_novelty"),
+            n_xy=int(bib.get("n_xy") or 0),
+            n_xy_rct=int(bib.get("n_xy_rct") or 0),
+            cfg=cfg,
+        )
+        if nv52.get("thin_packet"):
+            lo = round(min(est.lo, _clamp(est.mu - 0.25)), 4)
+            u_search = round(max(est.u_search, 0.70), 4)
+            reasons = tuple(dict.fromkeys((*est.reasons, "low_thin_packet")))
+            return AxisEstimate(
+                mu=est.mu,
+                lo=lo,
+                hi=est.hi,
+                u_criterion=est.u_criterion,
+                u_search=u_search,
+                u_inputs=est.u_inputs,
+                u_dispersion=est.u_dispersion,
+                reasons=reasons,
+            )
+        return est
+    raw_score = nv52.get("novelty_score")
+    if raw_score is not None:
+        val = round(_clamp(float(raw_score)), 4)
+        return AxisEstimate(mu=val, lo=val, hi=val)
+    return None
+
+
 def _smooth_feasibility(
     card: HypothesisCard,
     as_of: str,

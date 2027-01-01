@@ -261,3 +261,69 @@ def test_record_permutations_keep_scores_provenance_rankings_and_html(cli, monke
     smaller, smaller_html = run(_mixed_claim((0, 1)))
     assert smaller["v62_uncertainty"] != baseline["v62_uncertainty"]
     assert smaller_html != report
+
+
+def test_candidate_live_novelty_v52_wires_into_n_axis(tmp_path, monkeypatch):
+    """Non-fake pipeline run in v62_candidate calls assess_novelty_v52(policy_id='v62a')
+    and passes smooth AxisEstimate into candidate scoring instead of leaving N unknown."""
+    from types import SimpleNamespace
+    from hyparena.alternatives import alternatives_v3
+    from hyparena.novelty import novelty_v52
+    from hyparena.reading import implementation as impl_mod
+
+    called = {}
+
+    class _DummyClient:
+        calls = 0
+        failures = 0
+
+    def fake_verify(client, families, writer, card, **kwargs):
+        records = pair("support", 160, "independent")[1]
+        records[0]["qualifiers_match"] = {**records[0]["qualifiers_match"], "comparator": "yes"}
+        return Verification(card_id=card.id, claims=[ClaimVerification(id="c1", evidence=records)])
+
+    def fake_novelty(client, card, cvs, alt_ver, **kwargs):
+        called["policy_id"] = kwargs.get("policy_id")
+        return {
+            "novelty_score": 0.62,
+            "claim_system": "human_in_vivo",
+            "closest_precedent": {
+                "prior_system": "animal_in_vivo",
+                "prior_condition_match": "same_condition",
+                "prior_factor_match": "exact_or_partial",
+                "precedent_maturity": "early_same_level",
+            },
+            "biblio": {"biblio_novelty": 0.70, "n_xy": 5, "n_xy_rct": 0},
+            "thin_packet": False,
+        }
+
+    monkeypatch.setattr(socket.socket, "connect", _forbidden)
+    monkeypatch.setattr(pipeline, "build_client", lambda *a, **k: (_DummyClient(), [SimpleNamespace(family="google")], None))
+    monkeypatch.setattr(pipeline, "verify", fake_verify)
+    monkeypatch.setattr(pubmed, "fetch", lambda *a, **k: {})
+    monkeypatch.setattr(pipeline.proximity, "relations", lambda *a: [])
+    monkeypatch.setattr(impl_mod, "assess", lambda *a, **k: {})
+    monkeypatch.setattr(alternatives_v3, "propose", lambda *a, **k: [])
+    monkeypatch.setattr(novelty_v52, "assess_novelty_v52", fake_novelty)
+
+    card = make_base_card()
+    card.id = "H-0001"
+    card.decisive_experiment.n_planned = 160
+    cfg = tmp_path / "live_nov.yaml"
+    cfg.write_text(yaml.safe_dump({**yaml.safe_load(CONFIG.read_text()), "external_sources": False}))
+    res = pipeline.run(
+        ["Example hypothesis"],
+        config=str(cfg),
+        fake=False,
+        K=128,
+        k_top=1,
+        cards=[card.model_dump(by_alias=True)],
+        policy_id="v62_candidate",
+    )
+    assert called["policy_id"] == "v62a"
+    item = res["items"][0]
+    assert item["novelty_v52"]["claim_system"] == "human_in_vivo"
+    n_axis = item["v62_candidate"]["axes"]["N"]
+    assert "novelty_unknown" not in n_axis["reasons"]
+    assert item["v62_candidate"]["novelty_score"] == n_axis["mu"]
+    assert 0.40 < n_axis["mu"] < 0.70

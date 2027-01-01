@@ -26,6 +26,7 @@ from typing import Any, Optional
 
 from hyparena.alternatives import alternatives_v3
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
+from hyparena.normalization import record_links
 from hyparena.normalization.group_topology import Statement
 from hyparena.reading import implementation as impl_mod
 from hyparena.scoring import combined, exclusion, field_state
@@ -790,6 +791,8 @@ def evaluate_candidate(
     balance_for_exclusion: dict[str, dict[str, str]] = {}
     direct_by_claim: dict[str, tuple[list[EvidenceRecord], list[EvidenceRecord]]] = {}
     unit_to_chain_claims: dict[str, set[str]] = defaultdict(set)
+    pub_to_chain_claims: dict[str, set[str]] = defaultdict(set)
+    unit_by_key = {u.key: u for u in assembly.view.topology.index.units}
 
     for cl in [*bg_claims, *chain_claims]:
         is_bg = rules_v4._is_pure_background(cl)
@@ -841,6 +844,12 @@ def evaluate_candidate(
         if not is_bg:
             for u_key in (*f_units.keys(), *a_units.keys()):
                 unit_to_chain_claims[u_key].add(cl.id)
+                u_obj = unit_by_key.get(u_key)
+                if u_obj is not None:
+                    for rid in u_obj.record_ids:
+                        pub = record_links.publication(rid)
+                        if pub:
+                            pub_to_chain_claims[pub].add(cl.id)
             slot_mus.append(bounds["s_mu"])
             slot_los.append(bounds["s_lo"])
             slot_his.append(bounds["s_hi"])
@@ -859,7 +868,7 @@ def evaluate_candidate(
                 scope_candidates_lo.append(mult * max(0.0, bounds["s_lo"]))
                 scope_candidates_hi.append(mult * max(0.0, bounds["s_hi"]))
 
-    # S2: flag units reused across multiple chain claims (weight stays unchanged; surfaced via flag + sensitivity)
+    # S2: flag units and publications reused across multiple chain claims (weight stays unchanged; surfaced via flag + sensitivity)
     shared_units_across_links = {
         u_key: sorted(cids)
         for u_key, cids in sorted(unit_to_chain_claims.items())
@@ -867,6 +876,13 @@ def evaluate_candidate(
     }
     for u_key in shared_units_across_links:
         warnings.append(f"shared_unit_across_links:{u_key[:12]}")
+    shared_publications_across_links = {
+        pub: sorted(cids)
+        for pub, cids in sorted(pub_to_chain_claims.items())
+        if len(cids) >= 2
+    }
+    for pub in shared_publications_across_links:
+        warnings.append(f"shared_publication_across_links:{pub}")
 
     # 4. Layer 1 strict exclusion evaluation (margins + estimates + necessity + balance warnings)
     # Auto-read verified v25 CI intervals (`effect_numbers`) and v21 card `premise_necessity` when not overridden
@@ -1048,6 +1064,7 @@ def evaluate_candidate(
         "n_unattested": len(assembly.unattested),
         "n_multi_study_units": sum(1 for u in assembly.view.topology.index.units if len(u.study_ids) > 1),
         "shared_units_across_links": shared_units_across_links,
+        "shared_publications_across_links": shared_publications_across_links,
         "exclusion_claims": resolved_excl_claims,
         "decision_trace": _decision_trace(assembly),
     }

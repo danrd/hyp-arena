@@ -53,6 +53,19 @@ def test_a_run_after_the_commit_verifies(repo):
     assert prespec.verify(entry) == []
 
 
+def test_nested_spec_uses_posix_paths_and_verifies_backslash_entries(repo):
+    path, git = repo
+    nested = path / "specs" / "scoring" / "nested.yaml"
+    nested.parent.mkdir(parents=True)
+    nested.write_text(SPEC, encoding="utf-8")
+    git("add", "specs/scoring/nested.yaml")
+    git("commit", "-qm", "nested spec")
+    entry = prespec.stamp(nested)
+    assert entry["file"] == "specs/scoring/nested.yaml"
+    assert prespec.verify(entry) == []
+    assert prespec.verify({**entry, "file": r"specs\scoring\nested.yaml"}) == []
+
+
 def test_a_run_that_started_before_the_commit_fails(repo):
     entry = prespec.stamp("spec.yaml")
     early = datetime.fromisoformat(entry["committed_at"]) - timedelta(hours=1)

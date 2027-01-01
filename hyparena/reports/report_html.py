@@ -1331,7 +1331,7 @@ def main() -> None:
     else:
         rep, default = prospective(a.n)
         out = Path(a.out or default)
-    out.write_text(render(rep), encoding="utf-8")
+    out.write_text(render(rep), encoding="utf-8", newline="\n")
     print(out, round(out.stat().st_size / 1024), "KB")
 
 

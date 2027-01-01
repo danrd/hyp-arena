@@ -399,17 +399,12 @@ def _run_body(
                     x["verification"].evidence_profile = _rules.evidence_profile(card, x["verification"])
                     x["v3_alternatives"] = {k: v.model_dump(by_alias=True) for k, v in alt_ver.items()}
                     x["v62_input_positions"] = positions
-                score = rules_v5.evaluate(
-                    card, x["verification"].claims, alt_ver,
-                    implementation=x.get("implementation_readiness"),
-                    as_of=as_of or "", experiment_text=x["text"],
-                    **({"policy_id": policy_id, "cfg": candidate_cfg, "include_sensitivity": True}
-                       if candidate else {}),
-                )
-                if candidate:
-                    candidate_results[card.id] = score
-                    x["v62_candidate"] = score.as_dict()
                 else:
+                    score = rules_v5.evaluate(
+                        card, x["verification"].claims, alt_ver,
+                        implementation=x.get("implementation_readiness"),
+                        as_of=as_of or "", experiment_text=x["text"],
+                    )
                     x["v5"] = score.as_dict()
         if sources is not None and hasattr(sources, "intervention_dossier"):
             dossier_trace: list[dict] = []
@@ -419,7 +414,7 @@ def _run_body(
                 x["external_dossier"] = dossier
             except Exception as exc:                      # noqa: BLE001 - external API trouble never fails a card
                 x["external_dossier"] = {"status": "error", "error": str(exc), "provenance": dossier_trace}
-        if method == "v5" and not candidate and not fake and novelty_version and novelty_version != "v34":
+        if method == "v5" and not fake and novelty_version and novelty_version != "v34":
             from hyparena.novelty import novelty_v52 as _nv52
             vfam = (verifiers or families)[0] if (verifiers or families) else None
             ct_info = (x.get("external_dossier") or {}).get("ctgov") or {}
@@ -439,7 +434,20 @@ def _run_body(
                 version=novelty_version,
                 posted_trials=ct_posted,
                 unposted_trials=ct_unposted,
+                policy_id="v62a" if candidate else "legacy",
             )
+        if v3_like and method == "v5" and candidate:
+            from hyparena.scoring import rules_v5, smooth_v62
+            nov_est = smooth_v62.novelty_estimate_from_v52(x.get("novelty_v52"), candidate_cfg)
+            score = rules_v5.evaluate(
+                card, x["verification"].claims, alt_ver,
+                implementation=x.get("implementation_readiness"),
+                as_of=as_of or "", experiment_text=x["text"],
+                policy_id=policy_id, cfg=candidate_cfg,
+                novelty_estimate=nov_est, include_sensitivity=True,
+            )
+            candidate_results[card.id] = score
+            x["v62_candidate"] = score.as_dict()
         if check_alternatives and legacy and x["verification"].evidence_profile.gate == "pass":
             alternatives.check(client, checker, card, x["verification"], avoid=frozenset({writer}), log=log)
         x["extra"] = _extra(card, as_of)
@@ -818,7 +826,7 @@ def main() -> None:
     if args.uncertainty_html:
         from hyparena.reports.uncertainty_report import render_uncertainty_html
         args.uncertainty_html.parent.mkdir(parents=True, exist_ok=True)
-        args.uncertainty_html.write_text(render_uncertainty_html(res["v62_uncertainty"]), encoding="utf-8")
+        args.uncertainty_html.write_text(render_uncertainty_html(res["v62_uncertainty"]), encoding="utf-8", newline="\n")
     if res["meta"].get("knowledge"):
         from hyparena.search.knowledge import hand_over
         print("handed over:", hand_over(Path(args.out)), flush=True)

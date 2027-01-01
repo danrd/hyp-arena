@@ -35,19 +35,19 @@ def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProc
 
 
 def load(path: str | Path) -> dict:
-    return yaml.safe_load(Path(path).read_text())
+    return yaml.safe_load(Path(path).read_text(encoding="utf-8"))
 
 
 def stamp(path: str | Path, repo: str | Path = ".") -> dict:
     """The meta entry for a run on this spec; raises `SpecNotCommitted` unless the file is committed and unchanged."""
     path, repo = Path(path), Path(repo)
-    rel = str(path.resolve().relative_to(repo.resolve()))
+    rel = path.resolve().relative_to(repo.resolve()).as_posix()
     if _git(repo, "ls-files", "--error-unmatch", rel, check=False).returncode:
         raise SpecNotCommitted(f"{rel} is not tracked by git: commit the spec before the run")
     if _git(repo, "status", "--porcelain", "--", rel).stdout.strip():
         raise SpecNotCommitted(f"{rel} has uncommitted changes: commit the spec before the run")
     commit, committed_at = _git(repo, "log", "-1", "--format=%H %cI", "--", rel).stdout.split()
-    return {"file": rel, "sha256": digest(path.read_text()), "commit": commit, "committed_at": committed_at,
+    return {"file": rel, "sha256": digest(path.read_text(encoding="utf-8")), "commit": commit, "committed_at": committed_at,
             "stamped_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}
 
 
@@ -71,7 +71,8 @@ def begin(path: str | Path, given: dict, repo: str | Path = ".") -> dict:
 def verify(entry: dict, repo: str | Path = ".") -> list[str]:
     """Problems with a run's `meta.spec` entry; an empty list means the order is as declared."""
     repo, out = Path(repo), []
-    commit, rel = entry.get("commit", ""), entry.get("file", "")
+    commit = entry.get("commit", "")
+    rel = str(entry.get("file", "")).replace("\\", "/")
     shown = _git(repo, "show", f"{commit}:{rel}", check=False) if commit else None
     if shown is None or shown.returncode:
         return [f"commit {commit[:10] or '?'} does not hold {rel or '?'} in this repository"]
@@ -87,7 +88,7 @@ def verify(entry: dict, repo: str | Path = ".") -> list[str]:
 
 
 def check_run(path: str | Path, repo: str | Path = ".") -> list[str]:
-    spec = (json.loads(Path(path).read_text()).get("meta") or {}).get("spec")
+    spec = (json.loads(Path(path).read_text(encoding="utf-8")).get("meta") or {}).get("spec")
     return verify(spec, repo) if spec else ["the run names no spec"]
 
 

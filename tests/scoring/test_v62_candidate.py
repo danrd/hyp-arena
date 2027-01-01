@@ -613,3 +613,83 @@ def test_decision_trace_reconciles_synthetic_grid_and_d6_copies():
     broken = replace(assembly, decisions=(a, a, *rest))
     bad = v62_candidate._decision_trace(broken)
     assert not bad["balanced"] and bad["missing"] == [b.path] and bad["extra"] == [a.path]
+
+
+def test_s2_shared_publication_across_links_detected_even_with_distinct_units():
+    """S2: Two different quotes/results from the same PMID on c1 and c2 are distinct units
+    without result_ref, yet must be surfaced in `shared_publications_across_links` and HTML."""
+    from hyparena.reports import uncertainty_report
+
+    c1 = Claim(
+        id="c1",
+        subject=Entity(label="DrugX", type="intervention"),
+        relation="suppresses",
+        object=Entity(label="MarkerM", type="biomarker"),
+        role="mechanism",
+        link="pathway",
+        part="chain",
+    )
+    c2 = Claim(
+        id="c2",
+        subject=Entity(label="DrugX", type="intervention"),
+        relation="suppresses",
+        object=Entity(label="EndpointY", type="outcome", hallmark="cellular_senescence"),
+        role="outcome",
+        link="outcome",
+        part="chain",
+    )
+    card = _card(claims=[c1, c2])
+    rec1 = _rec("PMID:7701", trial="", n_total=120, effect_reported="SMD = 0.50")
+    rec1.quote = "DrugX lowered MarkerM by 0.50 SD."
+    rec2 = _rec("PMID:7701", trial="", n_total=120, effect_reported="SMD = 0.40")
+    rec2.quote = "DrugX improved EndpointY by 0.40 SD."
+
+    res = v62_candidate.evaluate_candidate(
+        card,
+        [
+            ClaimVerification(id="c1", evidence=[rec1]),
+            ClaimVerification(id="c2", evidence=[rec2]),
+        ],
+    )
+    assert res.layer1_summary["shared_units_across_links"] == {}
+    assert res.layer1_summary["shared_publications_across_links"] == {"PMID:7701": ["c1", "c2"]}
+    assert "shared_publication_across_links:PMID:7701" in res.warnings
+    payload = uncertainty_report.build_uncertainty_json({"H1": res})
+    html = uncertainty_report.render_uncertainty_html(payload)
+    assert 'data-flag="shared-publications"' in html
+    assert "PMID:7701" in html
+
+
+def test_novelty_estimate_from_v52_normal_and_thin_packet():
+    """Smooth adapter converts assess_novelty_v52 dict into AxisEstimate and widens lo on thin_packet."""
+    base_nv52 = {
+        "claim_system": "human_in_vivo",
+        "closest_precedent": {
+            "prior_system": "animal_in_vivo",
+            "prior_condition_match": "same_condition",
+            "prior_factor_match": "exact_or_partial",
+            "precedent_maturity": "early_same_level",
+        },
+        "biblio": {"biblio_novelty": 0.65, "n_xy": 12, "n_xy_rct": 1},
+        "thin_packet": False,
+    }
+    est = smooth_v62.novelty_estimate_from_v52(base_nv52)
+    assert est is not None
+    assert 0.0 < est.mu < 1.0 and est.lo == est.mu == est.hi and est.u_search == 0.0
+
+    thin_nv52 = {
+        "claim_system": "human_in_vivo",
+        "closest_precedent": {
+            "prior_system": "none",
+            "prior_condition_match": "none",
+            "prior_factor_match": "none",
+            "precedent_maturity": "none",
+        },
+        "biblio": None,
+        "thin_packet": True,
+    }
+    est_thin = smooth_v62.novelty_estimate_from_v52(thin_nv52)
+    assert est_thin is not None
+    assert est_thin.lo < est_thin.mu and est_thin.u_search >= 0.70
+    assert "low_thin_packet" in est_thin.reasons
+    assert smooth_v62.novelty_estimate_from_v52(None) is None

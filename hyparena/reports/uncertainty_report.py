@@ -297,6 +297,14 @@ def render_uncertainty_block(hyp_data: Mapping[str, Any], *, profiles: Optional[
             + _bi("Повторное использование одной записи на звеньях (S2): ", "Unit reused across chain links (S2): ")
             + f'<code>{shared_txt}</code></p>'
         )
+    shared_pubs = l1.get("shared_publications_across_links") or {}
+    if shared_pubs:
+        pubs_txt = "; ".join(f'{_esc(p)} ({", ".join(_esc(c) for c in cids)})' for p, cids in shared_pubs.items())
+        parts.append(
+            '<p class="muted" data-flag="shared-publications" style="font-size:.82rem;margin-top:4px">'
+            + _bi("Повторное использование одной публикации на звеньях (S2): ", "Publication reused across chain links (S2): ")
+            + f'<code>{pubs_txt}</code></p>'
+        )
 
     sens = hyp_data.get("sensitivity") or {}
     if sens.get("n_units_tested"):
