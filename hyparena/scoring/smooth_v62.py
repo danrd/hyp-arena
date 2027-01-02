@@ -95,6 +95,9 @@ class SmoothConfig:
     delta_operator: str = ">="
     delta_orientation: str = "forward"
     default_margin_smd: Optional[float] = None
+    default_margin_or: Optional[float] = None
+    default_margin_ratio: Optional[float] = None
+    allow_calculated_smd_ci: bool = True
     indirect_side_cap: Optional[float] = 0.60
     allow_multi_study_in_gate: bool = True
     weak_block_n_ratio: float = 0.10

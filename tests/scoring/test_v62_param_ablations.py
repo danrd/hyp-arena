@@ -314,3 +314,199 @@ def test_lof_knockdown_inversion_admits_support_without_false_flip_on_rescue_or_
     w_bad = smooth_v62.record_weight_smooth(r_bad, c_already_lof, against=True, cfg=smooth_v62.SmoothConfig())
     assert w_bad["mu"] == 0.0 and "sign_conflict" in w_bad["reasons"]
 
+
+def _ratio_null_rct(
+    pmid: str,
+    lo: float,
+    hi: float,
+    scale: str,
+    orient: str = "forward",
+    *,
+    n_total: int = 300,
+    ci_level: str = "95%",
+    trial: str = "NCT09990001",
+) -> EvidenceRecord:
+    return EvidenceRecord(
+        source="PubMed",
+        record_id=pmid,
+        title="Ratio null RCT",
+        year=2024,
+        quote=f"{scale.upper()} = 1.00 ({ci_level} CI {lo} to {hi})",
+        quote_role="finding",
+        design="rct",
+        comparison="between_groups",
+        n_total=n_total,
+        cohort_or_trial_id=trial,
+        effect="no_effect",
+        effect_class="none",
+        relation_to_claim="direct_contradiction",
+        outcome_match="same",
+        qualifiers_match={"intervention_match": "exact", "species": "yes", "population": "yes", "comparator": "yes"},
+        effect_numbers={
+            "ci_low": str(lo),
+            "ci_high": str(hi),
+            "ci_level": ci_level,
+            "ci_scale": scale,
+            "ci_orientation": orient,
+        },
+    )
+
+
+def test_ratio_scale_default_margins_or_hr_rr_and_mixed_claim():
+    """Ratio-scale CIs (OR via Chinn, HR/RR via GRADE anchor, plus explicit overrides) work natively
+    on both forward and reverse orientations, and mixed SMD+ratio claims align without measure_mismatch."""
+    card = make_base_card()
+    cfg40 = smooth_v62.SmoothConfig(default_margin_smd=0.40)
+
+    # Check exact derived thresholds
+    or_m, or_src = v62_candidate.default_ratio_margin("or", cfg40)
+    hr_m, hr_src = v62_candidate.default_ratio_margin("hr", cfg40)
+    assert or_m == pytest.approx(math.exp(0.40 * math.pi / math.sqrt(3.0)), abs=1e-4)
+    assert or_src == "config:default_margin_smd_chinn_or"
+    assert hr_m == pytest.approx(math.exp(0.40 * math.log(1.33) / 0.35), abs=1e-4)
+    assert hr_src == "config:default_margin_smd_grade_ratio"
+    # At d=0.35 GRADE ratio margin is exact 1.33
+    assert v62_candidate.default_ratio_margin("rr", smooth_v62.SmoothConfig(default_margin_smd=0.35))[0] == 1.33
+
+    # 1. Wide OR CI (0.26..4.11, like pilot PMID:19494781) -> inconclusive, does NOT exclude
+    r_wide_or = _ratio_null_rct("PMID:96001", 0.26, 4.11, "or", "forward")
+    res_wide = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_wide_or])], cfg=cfg40)
+    assert res_wide.gate == "pass"
+    assert res_wide.layer1_summary["interval_audit"]["n_literal_ci"] == 1
+    assert res_wide.layer1_summary["interval_audit"]["by_scale"] == {"or": 1}
+
+    # 2. Tight OR CI (0.80..1.25, upper 1.25 < 2.066) -> excludes cleanly on native OR scale
+    r_tight_or = _ratio_null_rct("PMID:96002", 0.80, 1.25, "or", "forward")
+    res_tight = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_tight_or])], cfg=cfg40)
+    assert res_tight.gate == "filtered" and res_tight.gate_reason == "refuted_chain"
+    assert "default_margin_used:c1" in res_tight.warnings
+
+    # 3. Reverse HR CI (protective claim: lower HR favours claim):
+    #    0.82..1.18 -> reciprocal upper 1/0.82 = 1.2195 < 1.385 -> excludes!
+    r_tight_hr = _ratio_null_rct("PMID:96003", 0.82, 1.18, "hr", "reverse")
+    res_hr = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_tight_hr])], cfg=cfg40)
+    assert res_hr.gate == "filtered"
+    #    Tighter explicit ratio margin override (1.15 < 1.2195) -> inconclusive!
+    res_hr_strict = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[r_tight_hr])],
+        cfg=smooth_v62.SmoothConfig(default_margin_ratio=1.15),
+    )
+    assert res_hr_strict.gate == "pass"
+
+    # 4. Non-95% CI (90% CI) is ignored rather than silently evaluated as 95%
+    r_ci90 = _ratio_null_rct("PMID:96004", 0.90, 1.10, "hr", "forward", ci_level="90%")
+    res_ci90 = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_ci90])], cfg=cfg40)
+    assert res_ci90.gate == "pass"
+    assert res_ci90.layer1_summary["interval_audit"]["n_literal_ci"] == 0
+
+    # 5. Mixed-measure claim (wide SMD + tight reverse HR on same claim) -> zero measure_mismatch, HR excludes
+    r_wide_smd = _ci_null_rct("PMID:96005", n_total=40, hw=0.60, trial="NCT09990005")
+    r_tight_hr2 = _ratio_null_rct("PMID:96006", 0.82, 1.18, "hr", "reverse", trial="NCT09990006")
+    res_mix = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[r_wide_smd, r_tight_hr2])],
+        statements=[Statement(a="PMID:96005", b="PMID:96006", state="disjoint", source_ref="test")],
+        cfg=cfg40,
+    )
+    assert res_mix.gate == "filtered"
+    c1_row = next(r for r in res_mix.layer1_summary["exclusion_claims"] if r["claim_id"] == "c1")
+    assert "measure_mismatch" not in c1_row["questions"]
+
+
+def test_h3_calculated_hedges_g_ci_and_null_no_ci_n_only():
+    """H3 Tier 2 calculates Hedges' g 95% CI from verified mean±SD + n_total with safety guards
+    (orientation-safe for nulls, SEM guard, within-group guard, toggleable), and Tier 3 flags
+    null_no_ci_n_only without forcing exclusion."""
+    card = make_base_card()
+    cfg40 = smooth_v62.SmoothConfig(default_margin_smd=0.40, allow_calculated_smd_ci=True)
+
+    def _msd_rec(
+        pmid: str,
+        m1: str,
+        s1: str,
+        m2: str,
+        s2: str,
+        n_total: int,
+        *,
+        comparison: str = "between_groups",
+        quote: str = "Mean +/- SD was reported for both groups.",
+        effect: str = "no_effect",
+        p_val: str | None = None,
+    ) -> EvidenceRecord:
+        nums = {"intervention": m1, "control": m2, "sd_intervention": s1, "sd_control": s2}
+        if p_val is not None:
+            nums["p"] = p_val
+        return EvidenceRecord(
+            source="PubMed",
+            record_id=pmid,
+            title="Mean SD RCT",
+            year=2024,
+            quote=quote,
+            quote_role="finding",
+            design="rct",
+            comparison=comparison,
+            n_total=n_total,
+            cohort_or_trial_id="NCT09990010",
+            effect=effect,
+            effect_class="none" if effect == "no_effect" else "small",
+            relation_to_claim="direct_contradiction",
+            outcome_match="same",
+            qualifiers_match={"intervention_match": "exact", "species": "yes", "population": "yes", "comparator": "yes"},
+            effect_numbers=nums,
+        )
+
+    # 1. Large-N tight null RCT (10.2±5.0 vs 10.0±5.0, N=240): |g|~0.04, h~0.255, upper~0.295 < 0.40 -> excludes!
+    r_big = _msd_rec("PMID:97001", "10.2", "5.0", "10.0", "5.0", n_total=240)
+    res_big = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_big])], cfg=cfg40)
+    assert res_big.gate == "filtered"
+    assert "calculated_ci_used:c1" in res_big.warnings
+    assert res_big.layer1_summary["interval_audit"]["n_calculated_smd_ci"] == 1
+
+    # 2. Disabling allow_calculated_smd_ci falls back to Tier-3 null_no_ci_n_only (no exclusion)
+    res_off = v62_candidate.evaluate_candidate(
+        card,
+        [ClaimVerification(id="c1", counterevidence=[r_big])],
+        cfg=smooth_v62.SmoothConfig(default_margin_smd=0.40, allow_calculated_smd_ci=False),
+    )
+    assert res_off.gate == "pass"
+    assert "null_no_ci_n_only:c1" in res_off.warnings
+    assert res_off.layer1_summary["interval_audit"]["n_null_no_ci_n_only"] == 1
+
+    # 3. Small-N pilot-like RCT (32.67±42.54 vs 23.15±61.23, N=23, p=0.224) -> conservative upper > 1.0 -> stays pass
+    r_small = _msd_rec("PMID:97002", "32.67", "42.54", "23.15", "61.23", n_total=23, p_val="0.224")
+    res_small = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_small])], cfg=cfg40)
+    assert res_small.gate == "pass"
+    assert res_small.layer1_summary["interval_audit"]["n_calculated_smd_ci"] == 1
+
+    # 4. SEM-without-SD guard refuses to treat SEM as SD
+    r_sem = _msd_rec("PMID:97003", "10.2", "0.5", "10.0", "0.5", n_total=240, quote="Values are mean ± SEM.")
+    assert v62_candidate.calculated_smd_ci_from_mean_sd(r_sem, "PMID:97003", side="counterevidence") is None
+
+    # 5. Within-group guard refuses to treat paired SDs as independent two-arm groups
+    r_paired = _msd_rec("PMID:97004", "10.2", "5.0", "10.0", "5.0", n_total=240, comparison="within_group")
+    assert v62_candidate.calculated_smd_ci_from_mean_sd(r_paired, "PMID:97004", side="counterevidence") is None
+
+    # 6. Tier-3 null_no_ci_n_only: null RCT with N=200 and no CI / no SD -> does NOT exclude, emits explicit flag
+    r_nonly = EvidenceRecord(
+        source="PubMed",
+        record_id="PMID:97005",
+        title="Null RCT N only",
+        year=2024,
+        quote="No significant difference between groups (P = 0.61).",
+        quote_role="finding",
+        design="rct",
+        comparison="between_groups",
+        n_total=200,
+        cohort_or_trial_id="NCT09990015",
+        effect="no_effect",
+        effect_class="none",
+        relation_to_claim="direct_contradiction",
+        outcome_match="same",
+        qualifiers_match={"intervention_match": "exact", "species": "yes", "population": "yes", "comparator": "yes"},
+    )
+    res_nonly = v62_candidate.evaluate_candidate(card, [ClaimVerification(id="c1", counterevidence=[r_nonly])], cfg=cfg40)
+    assert res_nonly.gate == "pass"
+    assert "null_no_ci_n_only:c1" in res_nonly.warnings
+    assert res_nonly.layer1_summary["interval_audit"]["n_null_no_ci_n_only"] == 1
+

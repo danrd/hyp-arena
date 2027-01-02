@@ -19,6 +19,8 @@ from __future__ import annotations
 
 import copy
 import json
+import math
+import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping
 from dataclasses import asdict, dataclass, field
@@ -28,7 +30,7 @@ from hyparena.alternatives import alternatives_v3
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord, HypothesisCard
 from hyparena.normalization import record_links
 from hyparena.normalization.group_topology import Statement
-from hyparena.reading import implementation as impl_mod
+from hyparena.reading import effect_class, implementation as impl_mod
 from hyparena.scoring import combined, exclusion, field_state
 from hyparena.scoring import aspid, participants, rules_v3 as r3, rules_v32 as r32, rules_v4, smooth_v62, v3_extra
 from hyparena.scoring.smooth_v62 import AxisEstimate, SmoothConfig, _clamp
@@ -37,6 +39,11 @@ POLICY = "v62_candidate"
 VERSION = "v6.2-candidate"
 
 _EXACT_CLIQUE_LIMIT = 24
+_RATIO_SCALES = frozenset({"or", "hr", "rr", "ratio"})
+_CHINN_FACTOR = math.pi / math.sqrt(3.0)          # Chinn (2000): ln(OR) = d * pi / sqrt(3); d=0.35 -> OR=1.89
+_GRADE_RATIO_SLOPE = math.log(1.33) / 0.35        # GRADE appreciable RR/HR=1.33 anchored at d=0.35 (effect_class.RISK_RATIO)
+_SEM_RE = re.compile(r"\b(?:SEM|S\.E\.M\.|standard\s+errors?)\b", re.I)
+_SD_RE = re.compile(r"\b(?:SD|S\.D\.|standard\s+deviations?)\b", re.I)
 
 
 @dataclass
@@ -711,6 +718,337 @@ def _decision_trace(assembly: combined.Assembly) -> dict[str, Any]:
     }
 
 
+def _parse_num(raw: Any) -> Optional[float]:
+    if raw is None:
+        return None
+    s = str(raw).strip().replace("−", "-").replace("–", "-").rstrip("% ")
+    if not s:
+        return None
+    try:
+        val = float(s)
+    except ValueError:
+        return None
+    return val if math.isfinite(val) else None
+
+
+def _is_p_non_significant(raw_p: Any) -> bool:
+    if raw_p is None:
+        return False
+    s = str(raw_p).strip().lower()
+    if not s:
+        return False
+    if s in ("ns", "n.s.", "not significant"):
+        return True
+    if s.startswith(("<", "≤")):
+        return False
+    cleaned = s.lstrip(">=≥ ").strip()
+    val = _parse_num(cleaned)
+    return val is not None and val >= 0.05
+
+
+def default_ratio_margin(scale: str, cfg: SmoothConfig) -> tuple[Optional[float], str]:
+    """Return `(ratio_margin, source_ref)` (> 1.0) for ratio scales (`or`, `hr`, `rr`, `ratio`).
+
+    Explicit `cfg.default_margin_or` / `cfg.default_margin_ratio` take precedence.
+    Otherwise, when `cfg.default_margin_smd` is set:
+      - `or` uses exact Chinn (2000) equivalence: `exp(d * pi / sqrt(3))` (`d=0.35 -> 1.887`);
+      - `hr`/`rr`/`ratio` uses GRADE appreciable effect anchored at `d=0.35 -> 1.33`
+        (`exp(d * ln(1.33) / 0.35)`, consistent with `effect_class.RISK_RATIO`).
+    """
+    s = (scale or "").strip().lower()
+    if s == "or":
+        if cfg.default_margin_or is not None and cfg.default_margin_or > 1.0:
+            return round(float(cfg.default_margin_or), 4), "config:default_margin_or"
+        if cfg.default_margin_smd is not None and cfg.default_margin_smd > 0.0:
+            return round(math.exp(float(cfg.default_margin_smd) * _CHINN_FACTOR), 4), "config:default_margin_smd_chinn_or"
+    elif s in ("hr", "rr", "ratio"):
+        if cfg.default_margin_ratio is not None and cfg.default_margin_ratio > 1.0:
+            return round(float(cfg.default_margin_ratio), 4), "config:default_margin_ratio"
+        if cfg.default_margin_smd is not None and cfg.default_margin_smd > 0.0:
+            return round(math.exp(float(cfg.default_margin_smd) * _GRADE_RATIO_SLOPE), 4), "config:default_margin_smd_grade_ratio"
+    return None, ""
+
+
+def calculated_smd_ci_from_mean_sd(
+    rec: EvidenceRecord,
+    ref: str,
+    *,
+    side: str = "",
+) -> Optional[dict[str, str]]:
+    """Tier-2 H3 fallback: compute Hedges' g 95% CI from verified verbatim `mean ± SD` + `n_total`.
+
+    Requires between-groups comparison, `n_total >= 6`, finite positive `sd_intervention`/`sd_control`,
+    no literal `ci_low`/`ci_high` already present, and no SEM-without-SD ambiguity.
+    Uses conservative worst-case orientation (`+|g| ± h`) for null/non-significant findings so
+    positive vs negative outcome framing (e.g. 'wound size' vs 'wound reduction %') can never
+    cause a false sign-flip exclusion; uses `-|g| ± h` only for statistically significant
+    opposite-direction `direct_contradiction` rows on the `counterevidence` side.
+    """
+    if rec.comparison != "between_groups" or not rec.n_total or rec.n_total < 6:
+        return None
+    nums = rec.effect_numbers or {}
+    if nums.get("ci_low") is not None and nums.get("ci_high") is not None:
+        return None
+    m1 = _parse_num(nums.get("intervention"))
+    m2 = _parse_num(nums.get("control"))
+    s1 = _parse_num(nums.get("sd_intervention"))
+    s2 = _parse_num(nums.get("sd_control"))
+    if m1 is None or m2 is None or s1 is None or s2 is None or s1 <= 0.0 or s2 <= 0.0:
+        return None
+    txt = f"{rec.quote or ''} {rec.effect_reported or ''}"
+    if _SEM_RE.search(txt) and not _SD_RE.search(txt):
+        return None
+
+    n = int(rec.n_total)
+    df = n - 2
+    sp = math.sqrt((s1 * s1 + s2 * s2) / 2.0)
+    if sp <= 0.0:
+        return None
+    j_corr = 1.0 - 3.0 / (4.0 * df - 1.0)
+    g_abs = j_corr * abs(m1 - m2) / sp
+    se_g = math.sqrt(4.0 / n + (g_abs * g_abs) / (2.0 * n))
+    h = effect_class._t975(df) * se_g
+
+    p_ns = _is_p_non_significant(nums.get("p"))
+    is_confirmed_opposite = (
+        side == "counterevidence"
+        and rec.relation_to_claim == "direct_contradiction"
+        and rec.effect in ("increase", "decrease")
+        and rec.effect_class != "none"
+        and not p_ns
+    )
+    g_signed = -g_abs if is_confirmed_opposite else g_abs
+    lo = g_signed - h
+    hi = g_signed + h
+    return {
+        "lower": f"{lo:.6f}",
+        "upper": f"{hi:.6f}",
+        "orientation": "forward",
+        "measure": "smd",
+        "kind": "difference",
+        "source_ref": f"record:{ref}:calculated_hedges_g_from_mean_sd",
+    }
+
+
+def extract_record_estimate(
+    rec: EvidenceRecord,
+    ref: str,
+    *,
+    side: str = "",
+    allow_calculated_smd: bool = True,
+) -> tuple[Optional[dict[str, str]], str]:
+    """3-tier H3 interval extractor:
+      1. `literal_ci`: verified 95% CI from `rec.effect_numbers` (`smd`, `or`, `hr`, `rr`, `ratio`, `difference`, `percent`).
+      2. `calculated_smd_ci`: Hedges' g 95% CI from verified `mean ± SD` + `n_total` (when enabled).
+      3. `null_no_ci_n_only`: null finding with `n_total > 0` lacking both literal and calculated CI.
+    """
+    nums = rec.effect_numbers or {}
+    if all(nums.get(k) for k in ("ci_low", "ci_high", "ci_scale", "ci_orientation")):
+        ci_level = str(nums.get("ci_level") or "").strip().lower()
+        if ci_level in ("", "95%", "95"):
+            scale = str(nums["ci_scale"]).strip().lower()
+            orient = str(nums["ci_orientation"]).strip().lower()
+            kind = "ratio" if scale in _RATIO_SCALES else "difference"
+            lo_f = _parse_num(nums["ci_low"])
+            hi_f = _parse_num(nums["ci_high"])
+            if (
+                lo_f is not None
+                and hi_f is not None
+                and lo_f <= hi_f
+                and (kind != "ratio" or lo_f > 0.0)
+                and orient in ("forward", "reverse")
+            ):
+                return {
+                    "lower": str(lo_f),
+                    "upper": str(hi_f),
+                    "orientation": orient,
+                    "measure": scale,
+                    "kind": kind,
+                    "source_ref": f"record:{ref}:effect_numbers",
+                }, "literal_ci"
+
+    if allow_calculated_smd:
+        calc = calculated_smd_ci_from_mean_sd(rec, ref, side=side)
+        if calc is not None:
+            return calc, "calculated_smd_ci"
+
+    if rec.effect == "no_effect" and (rec.n_total or 0) > 0:
+        return None, "null_no_ci_n_only"
+    return None, "none"
+
+
+def _place_side(path: str) -> str:
+    return path.rsplit(".", 1)[1].partition("[")[0] if "." in path else ""
+
+
+def _build_default_margins_and_estimates(
+    assembly: combined.Assembly,
+    claims: list[Claim],
+    *,
+    caller_margins: Optional[dict],
+    caller_estimates: Optional[dict],
+    cfg: SmoothConfig,
+) -> tuple[dict[str, Any], dict[str, Any], set[str], set[str], set[str], dict[str, Any]]:
+    """Build effective `(estimates, margins)` respecting caller overrides, ratio margins, and H3 tiers."""
+    caller_est_keys = set((caller_estimates or {}).keys())
+    eff_estimates: dict[str, Any] = dict(caller_estimates or {})
+    calculated_refs: set[str] = set()
+    null_n_only_refs: set[str] = set()
+    literal_refs: set[str] = set()
+    by_scale: Counter[str] = Counter()
+
+    # Group non-alternative places deterministically by reference
+    non_alt_places = sorted(
+        (p for p in assembly.view.places if not p.path.startswith("alternatives[")),
+        key=lambda p: (p.reference, p.path),
+    )
+    sides_by_ref: dict[str, set[str]] = defaultdict(set)
+    for p in non_alt_places:
+        sides_by_ref[p.reference].add(_place_side(p.path))
+
+    seen_refs: set[str] = set()
+    for p in non_alt_places:
+        if p.reference in seen_refs:
+            continue
+        seen_refs.add(p.reference)
+        if p.reference in eff_estimates:
+            est_c = eff_estimates[p.reference]
+            m_c = str(est_c.get("measure") if isinstance(est_c, dict) else getattr(est_c, "measure", "")).lower()
+            if m_c:
+                by_scale[m_c] += 1
+            continue
+        rec = assembly.row(p.path)
+        ref_sides = sides_by_ref[p.reference]
+        unambiguous_side = next(iter(ref_sides)) if len(ref_sides) == 1 else ""
+        est, tier = extract_record_estimate(
+            rec,
+            p.reference,
+            side=unambiguous_side,
+            allow_calculated_smd=cfg.allow_calculated_smd_ci,
+        )
+        if est is not None:
+            eff_estimates[p.reference] = est
+            by_scale[est["measure"]] += 1
+            if tier == "literal_ci":
+                literal_refs.add(p.reference)
+            elif tier == "calculated_smd_ci":
+                calculated_refs.add(p.reference)
+        elif tier == "null_no_ci_n_only":
+            null_n_only_refs.add(p.reference)
+
+    eff_margins: dict[str, Any] = dict(caller_margins or {})
+    default_margin_claims: set[str] = set()
+    has_any_default = any(
+        x is not None
+        for x in (cfg.default_margin_smd, cfg.default_margin_or, cfg.default_margin_ratio)
+    )
+
+    def _margin_for_scale(measure: str, kind: str) -> Optional[dict[str, str]]:
+        if kind == "difference" and measure == "smd":
+            if cfg.default_margin_smd is not None and cfg.default_margin_smd > 0.0:
+                return {
+                    "operator": ">=",
+                    "value": str(cfg.default_margin_smd),
+                    "measure": "smd",
+                    "kind": "difference",
+                    "source_ref": "config:default_margin_smd",
+                }
+            return None
+        if kind == "ratio" and measure in _RATIO_SCALES:
+            r_val, r_src = default_ratio_margin(measure, cfg)
+            if r_val is not None:
+                return {
+                    "operator": ">=",
+                    "value": str(r_val),
+                    "measure": measure,
+                    "kind": "ratio",
+                    "source_ref": r_src,
+                }
+        return None
+
+    if has_any_default and eff_estimates:
+        # Collect per-claim references (prioritizing counterevidence)
+        ce_refs_by_claim: dict[str, list[str]] = defaultdict(list)
+        all_refs_by_claim: dict[str, list[str]] = defaultdict(list)
+        for p in non_alt_places:
+            if p.reference in eff_estimates:
+                all_refs_by_claim[p.claim_id].append(p.reference)
+                if _place_side(p.path) == "counterevidence":
+                    ce_refs_by_claim[p.claim_id].append(p.reference)
+
+        mixed_ratio_refs: dict[str, float] = {}  # ref -> d_ref target for monotonic margin-preserving mapping
+        for cl in sorted(claims, key=lambda c: c.id):
+            if cl.id in eff_margins:
+                continue
+            cand_refs = ce_refs_by_claim.get(cl.id) or all_refs_by_claim.get(cl.id) or []
+            supported_scales: list[tuple[str, str]] = []
+            seen_s: set[tuple[str, str]] = set()
+            for ref in cand_refs:
+                e_obj = eff_estimates[ref]
+                m = str(e_obj.get("measure") if isinstance(e_obj, dict) else getattr(e_obj, "measure", "")).lower()
+                k = str(e_obj.get("kind") if isinstance(e_obj, dict) else getattr(e_obj, "kind", "difference")).lower()
+                if (m, k) not in seen_s and _margin_for_scale(m, k) is not None:
+                    seen_s.add((m, k))
+                    supported_scales.append((m, k))
+
+            if len(supported_scales) == 1:
+                m, k = supported_scales[0]
+                eff_margins[cl.id] = _margin_for_scale(m, k)
+                default_margin_claims.add(cl.id)
+            elif len(supported_scales) >= 2:
+                # Mixed supported scales on one claim (e.g. SMD + HR): align onto canonical SMD margin
+                d_ref = float(cfg.default_margin_smd) if (cfg.default_margin_smd is not None and cfg.default_margin_smd > 0.0) else 0.35
+                eff_margins[cl.id] = {
+                    "operator": ">=",
+                    "value": str(d_ref),
+                    "measure": "smd",
+                    "kind": "difference",
+                    "source_ref": "config:default_margin_smd" if cfg.default_margin_smd is not None else "config:default_margin_mixed_canonical",
+                }
+                default_margin_claims.add(cl.id)
+                for ref in cand_refs:
+                    if ref in caller_est_keys:
+                        continue
+                    e_obj = eff_estimates[ref]
+                    if isinstance(e_obj, dict) and e_obj.get("kind") == "ratio":
+                        mixed_ratio_refs[ref] = d_ref
+            elif cfg.default_margin_smd is not None and cfg.default_margin_smd > 0.0:
+                eff_margins[cl.id] = _margin_for_scale("smd", "difference")
+                default_margin_claims.add(cl.id)
+
+        # Apply exact monotonic margin-preserving mapping ONLY for ratio refs on mixed-measure claims:
+        # d(r) = d_ref * ln(r) / ln(margin_r), so r < margin_r <=> d(r) < d_ref (exact Chinn for OR).
+        for ref, d_ref in sorted(mixed_ratio_refs.items()):
+            e_obj = eff_estimates[ref]
+            scale = str(e_obj["measure"]).lower()
+            r_margin, _ = default_ratio_margin(scale, cfg)
+            if r_margin is None or r_margin <= 1.0:
+                continue
+            lo_r = float(e_obj["lower"])
+            hi_r = float(e_obj["upper"])
+            if lo_r <= 0.0 or hi_r <= 0.0:
+                continue
+            scale_factor = d_ref / math.log(r_margin)
+            eff_estimates[ref] = {
+                "lower": f"{math.log(lo_r) * scale_factor:.6f}",
+                "upper": f"{math.log(hi_r) * scale_factor:.6f}",
+                "orientation": e_obj["orientation"],
+                "measure": "smd",
+                "kind": "difference",
+                "source_ref": f"{e_obj['source_ref']}:margin_mapped_from_{scale}",
+            }
+
+    audit_info = {
+        "n_literal_ci": len(literal_refs),
+        "n_calculated_smd_ci": len(calculated_refs),
+        "n_null_no_ci_n_only": len(null_n_only_refs),
+        "by_scale": dict(sorted(by_scale.items())),
+        "calculated_refs": sorted(calculated_refs),
+        "null_n_only_refs": sorted(null_n_only_refs),
+    }
+    return eff_estimates, eff_margins, default_margin_claims, calculated_refs, null_n_only_refs, audit_info
+
+
 def evaluate_candidate(
     card: HypothesisCard,
     ver_claims: list[ClaimVerification],
@@ -885,31 +1223,22 @@ def evaluate_candidate(
         warnings.append(f"shared_publication_across_links:{pub}")
 
     # 4. Layer 1 strict exclusion evaluation (margins + estimates + necessity + balance warnings)
-    # Auto-read verified v25 CI intervals (`effect_numbers`) and v21 card `premise_necessity` when not overridden
-    eff_estimates = dict(estimates or {})
-    for p in assembly.view.places:
-        if p.path.startswith("alternatives[") or p.reference in eff_estimates:
-            continue
-        rec = assembly.row(p.path)
-        nums = rec.effect_numbers or {}
-        if all(nums.get(k) for k in ("ci_low", "ci_high", "ci_scale", "ci_orientation")):
-            scale = str(nums["ci_scale"]).strip().lower()
-            orient = str(nums["ci_orientation"]).strip().lower()
-            kind = "ratio" if scale in ("ratio", "hr", "or", "rr") else "difference"
-            try:
-                lo_f = float(str(nums["ci_low"]).replace("−", "-"))
-                hi_f = float(str(nums["ci_high"]).replace("−", "-"))
-            except ValueError:
-                continue
-            if lo_f <= hi_f and (kind != "ratio" or lo_f > 0.0) and orient in ("forward", "reverse"):
-                eff_estimates[p.reference] = {
-                    "lower": str(lo_f),
-                    "upper": str(hi_f),
-                    "orientation": orient,
-                    "measure": scale,
-                    "kind": kind,
-                    "source_ref": f"record:{p.reference}:effect_numbers",
-                }
+    # Auto-read verified v25 CI intervals (`effect_numbers`), H3 Tier-2 calculated Hedges' g CIs,
+    # ratio-scale margins (`or`/`hr`/`rr`/`ratio`), and v21 card `premise_necessity` when not overridden.
+    (
+        eff_estimates,
+        eff_margins,
+        default_margin_claims,
+        calculated_refs,
+        null_n_only_refs,
+        interval_audit,
+    ) = _build_default_margins_and_estimates(
+        assembly,
+        [*bg_claims, *chain_claims],
+        caller_margins=margins,
+        caller_estimates=estimates,
+        cfg=cfg,
+    )
 
     eff_necessity = dict(necessity or {})
     for cl in bg_claims:
@@ -923,19 +1252,6 @@ def evaluate_candidate(
                 "source_ref": f"card:{cl.id}:premise_necessity",
             }
 
-    eff_margins = dict(margins or {})
-    default_margin_claims: set[str] = set()
-    if cfg.default_margin_smd is not None and eff_estimates:
-        for cl in [*bg_claims, *chain_claims]:
-            if cl.id not in eff_margins:
-                eff_margins[cl.id] = {
-                    "operator": ">=",
-                    "value": str(cfg.default_margin_smd),
-                    "measure": "smd",
-                    "source_ref": "config:default_margin_smd",
-                }
-                default_margin_claims.add(cl.id)
-
     excl = exclusion.evaluate(
         c_copy,
         assembly,
@@ -944,6 +1260,7 @@ def evaluate_candidate(
         necessity=eff_necessity or None,
         balance=balance_for_exclusion,
     )
+    ref_by_path = {p.path: p.reference for p in assembly.view.places}
     findings_by_claim: dict[str, list[exclusion.Finding]] = defaultdict(list)
     for f in excl.findings:
         findings_by_claim[f.claim_id].append(f)
@@ -958,6 +1275,17 @@ def evaluate_candidate(
         warnings.extend(extra_w)
         if cr.claim_id in default_margin_claims and (cr.refuting or res_outcome == "excluded" or res_blocked):
             warnings.append(f"default_margin_used:{cr.claim_id}")
+        if any(ref_by_path.get(path) in calculated_refs for path, _ in cr.refuting):
+            warnings.append(f"calculated_ci_used:{cr.claim_id}")
+        if any(
+            f.direct
+            and f.side == "counterevidence"
+            and f.precision == "open"
+            and f.detail == "null_precision"
+            and ref_by_path.get(f.path) in null_n_only_refs
+            for f in findings_by_claim[cr.claim_id]
+        ):
+            warnings.append(f"null_no_ci_n_only:{cr.claim_id}")
         if res_blocked:
             warnings.append(f"blocked_by_direct_plus:{cr.claim_id}")
             max_plus_n = max((n or 0 for _, n in cr.blocking), default=0)
@@ -1065,6 +1393,7 @@ def evaluate_candidate(
         "n_multi_study_units": sum(1 for u in assembly.view.topology.index.units if len(u.study_ids) > 1),
         "shared_units_across_links": shared_units_across_links,
         "shared_publications_across_links": shared_publications_across_links,
+        "interval_audit": interval_audit,
         "exclusion_claims": resolved_excl_claims,
         "decision_trace": _decision_trace(assembly),
     }
