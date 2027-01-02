@@ -224,3 +224,93 @@ def test_weak_direct_plus_blocks_exclusion_but_emits_weak_block_warning():
     assert "blocked_by_direct_plus:c1" in res.warnings
     assert "weak_direct_plus_block:c1" in res.warnings
     assert res.axes["chain_state"].u_dispersion >= 0.80
+
+
+def test_lof_knockdown_inversion_admits_support_without_false_flip_on_rescue_or_control():
+    """Loss-of-function perturbation of claim subject flips expected literal direction of object,
+    while rescue/exogenous focal arms and 'vs absence/inhibition' controls are never inverted."""
+    from hyparena.scoring import applicability
+
+    c_prom = Claim(
+        id="c1",
+        subject=Entity(label="PNPLA2", type="pathway"),
+        relation="promotes",
+        object=Entity(label="beta-hydroxybutyrate", type="biomarker"),
+        role="mechanism",
+        link="pathway",
+        part="chain",
+    )
+    c_supp = Claim(
+        id="c2",
+        subject=Entity(label="HMGB1", type="pathway"),
+        relation="suppresses",
+        object=Entity(label="Rac1 activation", type="biomarker"),
+        role="mechanism",
+        link="pathway",
+        part="chain",
+    )
+    c_already_lof = Claim(
+        id="c3",
+        subject=Entity(label="PAI-1 inhibition", type="intervention"),
+        relation="promotes",
+        object=Entity(label="fibroblast apoptosis", type="outcome"),
+        role="outcome",
+        link="outcome",
+        part="chain",
+    )
+
+    def _rec(pmid: str, eff: str, contrast: str, quote: str, rel: str = "direct_support") -> EvidenceRecord:
+        return EvidenceRecord(
+            source="PubMed",
+            record_id=pmid,
+            title="Study",
+            year=2024,
+            quote=quote,
+            quote_role="finding",
+            actual_contrast=contrast,
+            design="cells",
+            comparison="between_groups",
+            n_total=24,
+            effect=eff,
+            effect_class="medium",
+            relation_to_claim=rel,
+            outcome_match="same",
+            qualifiers_match={"intervention_match": "exact", "species": "yes", "population": "yes", "comparator": "yes"},
+        )
+
+    # 1. PNPLA2 knockdown decreases BHB -> valid direct_support for "PNPLA2 promotes BHB"
+    r_kd = _rec("PMID:95001", "decrease", "PNPLA2 knockdown vs control", "PNPLA2 knockdown caused a decline in BHB.")
+    assert applicability.effective_expected_direction(r_kd, c_prom, "increase") == "decrease"
+    out_kd = applicability.Checks().apply(ClaimVerification(id="c1", evidence=[r_kd]), c_prom, "increase")
+    assert len(out_kd.evidence) == 1
+
+    # 2. HMGB1 knockdown increases Rac1 -> valid direct_support for "HMGB1 suppresses Rac1"
+    r_hkd = _rec("PMID:95002", "increase", "HMGB1 knockdown vs control", "Knockdown of HMGB1 enhanced Rac1 activation.")
+    assert applicability.effective_expected_direction(r_hkd, c_supp, "decrease") == "increase"
+    out_hkd = applicability.Checks().apply(ClaimVerification(id="c2", evidence=[r_hkd]), c_supp, "decrease")
+    assert len(out_hkd.evidence) == 1
+
+    # 3. Exogenous rescue in KO background -> NOT inverted ("increase" stays expected)
+    r_res = _rec("PMID:95003", "increase", "exogenous BHB vs untreated in BDH1 KO mice", "Exogenous BHB restored signaling in BDH1 KO mice.")
+    assert applicability.effective_expected_direction(r_res, c_prom, "increase") == "increase"
+    out_res = applicability.Checks().apply(ClaimVerification(id="c1", evidence=[r_res]), c_prom, "increase")
+    assert len(out_res.evidence) == 1
+
+    # 4. Control arm naming "vs absence/inhibition" -> NOT inverted
+    r_ctrl = _rec("PMID:95004", "increase", "uPAR presence vs absence/inhibition", "uPAR mediates efferocytosis.")
+    assert applicability.effective_expected_direction(r_ctrl, c_prom, "increase") == "increase"
+
+    # 5. Claim subject ALREADY LOF ("PAI-1 inhibition") -> NOT double-inverted, genuine sign_conflict still caught
+    r_bad = _rec("PMID:95005", "increase", "PAI-1 siRNA vs control", "Knocking down PAI-1 increased apoptosis.", rel="direct_contradiction")
+    assert applicability.effective_expected_direction(r_bad, c_already_lof, "increase") == "increase"
+    ck_bad = applicability.Checks()
+    out_bad = ck_bad.apply(ClaimVerification(id="c3", counterevidence=[r_bad]), c_already_lof, "increase")
+    assert len(out_bad.counterevidence) == 0
+    assert any(e["reason"] == "sign_conflict" for e in ck_bad.trace)
+
+    # 6. Smooth path agrees with applicability.Checks on both LOF support and genuine sign_conflict
+    w_kd = smooth_v62.record_weight_smooth(r_kd, c_prom, against=False, cfg=smooth_v62.SmoothConfig())
+    assert w_kd["mu"] > 0 and "sign_conflict" not in w_kd["reasons"]
+    w_bad = smooth_v62.record_weight_smooth(r_bad, c_already_lof, against=True, cfg=smooth_v62.SmoothConfig())
+    assert w_bad["mu"] == 0.0 and "sign_conflict" in w_bad["reasons"]
+

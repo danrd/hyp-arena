@@ -286,7 +286,9 @@ def record_weight_smooth(
     rel = guarded.relation_to_claim
     if rel in ("insufficient", "irrelevant"):
         return dict(mu=0.0, lo=0.0, hi=0.0, direct_exact=False, u_criterion=0.0, u_inputs=0.0, reasons=(f"relation:{rel}",))
-    expected_dir = rules_v4._expected_claim_direction(claim)
+    expected_dir = applicability.effective_expected_direction(
+        guarded, claim, rules_v4._expected_claim_direction(claim)
+    )
     eff_str = str(guarded.effect or "").strip().lower()
     if expected_dir in ("increase", "decrease") and eff_str in ("increase", "decrease"):
         if (eff_str == expected_dir) == against:

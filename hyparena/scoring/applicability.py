@@ -1,6 +1,7 @@
 """Opt-in v6.2a checks on current reader fields, before grouping and gates."""
 from collections import Counter
 from dataclasses import dataclass, field
+import re
 
 from hyparena.card.models import Claim, ClaimVerification, EvidenceRecord
 from hyparena.normalization.keys import key
@@ -10,6 +11,68 @@ from hyparena.scoring import rules_v3 as r3
 POLICY = "v62a"
 VERSION = "v6.2a"
 DIRECTIONS = {"increase", "decrease"}
+
+_SUBJECT_ALREADY_LOF = re.compile(
+    r"\b(?:inhibit(?:ion|ing|or|ed)?|block(?:ade|ing|er|ed)?|knockdown|knocking\s+down|"
+    r"knockout|knocked\s+out|ko|deplet(?:ion|ed|ing)|delet(?:ion|ed)|deficien(?:cy|t)|"
+    r"ablat(?:ion|ed)|loss\s+of|antagonist|suppres(?:sion|sor)|silenc(?:ing|ed)|downregulat\w*)\b",
+    re.IGNORECASE,
+)
+_GENETIC_LOF = re.compile(
+    r"\b(?:knockdown|knocking\s+down|knocked\s+down|knockout|knocked\s+out|ko\b|"
+    r"sirna|shrna|deplet(?:ion|ed|ing)|delet(?:ion|ed)|deficien(?:cy|t)|ablat(?:ion|ed)|"
+    r"loss\s+of|silenc(?:ing|ed))\b",
+    re.IGNORECASE,
+)
+_PHARM_LOF = re.compile(
+    r"\b(?:inhibit(?:ion|ing|ed)?|block(?:ade|ing|ed)?|antagoni(?:sm|st|zing))\s+(?:of\s+)?",
+    re.IGNORECASE,
+)
+_GOF_OVERRIDE = re.compile(
+    r"\b(?:exogenous|overexpress\w*|administration\s+of|supplement\w*|replenish\w*|rescue\w*|agonist|activator)\b",
+    re.IGNORECASE,
+)
+_VS_SPLIT = re.compile(r"\s+(?:vs\.?|versus)\s+", re.IGNORECASE)
+
+
+def is_subject_loss_of_function(record: EvidenceRecord, claim: Claim) -> bool:
+    """True when a mechanistic study perturbs the claim's subject by knockdown/KO/depletion/inhibition,
+    inverting the expected literal direction of the measured object relative to a positive/negative claim."""
+    subj = str(getattr(claim.subject, "label", "") or "").strip()
+    if not subj or _SUBJECT_ALREADY_LOF.search(subj):
+        return False
+    contrast = str(record.actual_contrast or "").strip()
+    if contrast:
+        # Inspect only the focal arm (before "vs") so background models ("in BDH1 KO models")
+        # or control arms ("vs absence/inhibition") never trigger false inversion.
+        focal = _VS_SPLIT.split(contrast, maxsplit=1)[0].strip()
+    else:
+        focal = str(record.quote or "").strip()
+    if not focal:
+        return False
+    if _GOF_OVERRIDE.search(focal):
+        return False
+    if _GENETIC_LOF.search(focal):
+        return True
+    subj_tokens = [t for t in re.findall(r"[a-z0-9]{3,}", subj.lower()) if t not in {"the", "and", "for", "with"}]
+    for m in _PHARM_LOF.finditer(focal):
+        window = focal[m.end():m.end() + 45].lower()
+        if any(tok in window for tok in subj_tokens):
+            return True
+    return False
+
+
+def effective_expected_direction(
+    record: EvidenceRecord,
+    claim: Claim,
+    direction: str | None,
+) -> str | None:
+    """Expected literal direction of `record.effect` for supporting `claim`, inverting on subject LOF."""
+    if direction not in DIRECTIONS:
+        return direction
+    if is_subject_loss_of_function(record, claim):
+        return "decrease" if direction == "increase" else "increase"
+    return direction
 
 
 def human_outcome(claim: Claim) -> bool:
@@ -81,9 +144,10 @@ class Checks:
                     self.log(claim, raw, side, "species_mismatch")
                     continue
                 record = verifier.enforce_relation_to_claim(raw, claim)
+                eff_direction = effective_expected_direction(raw, claim, direction)
                 relation = record.relation_to_claim
                 if relation == "related":
-                    if failures := transfer_failures(raw, direction):
+                    if failures := transfer_failures(raw, eff_direction):
                         # Missing, explicitly different and unspecified controls
                         # all fail the check but have different audit implications.
                         qm = raw.qualifiers_match
@@ -92,7 +156,7 @@ class Checks:
                         self.transfer_comparators.setdefault(claim.id, Counter())[state] += 1
                         self.log(claim, record, side, "transfer_not_verified", failed_checks=failures)
                         continue
-                    target = "evidence" if record.effect == direction else "counterevidence"
+                    target = "evidence" if record.effect == eff_direction else "counterevidence"
                     if side not in ("no_stance", target):
                         self.log(claim, record, side, "sign_conflict")
                         continue
@@ -108,8 +172,8 @@ class Checks:
                 if relation is not None and relation != direct:
                     self.log(claim, record, side, "side_conflict")
                     continue
-                if (direction in DIRECTIONS and record.effect in DIRECTIONS
-                        and (record.effect == direction) == against):
+                if (eff_direction in DIRECTIONS and record.effect in DIRECTIONS
+                        and (record.effect == eff_direction) == against):
                     self.log(claim, record, side, "sign_conflict")
                     continue
                 if record.comparison == "unknown":
